@@ -15,6 +15,7 @@ It is a prototype written in Python on top of the Z3 and cvc5 SMT solvers. It ha
 
 ```sh
 python3 -m pip install z3-solver cvc5   # tested with z3 5.5.0, cvc5 1.5.0, Python 3.13, gcc 13 on x86-64 Linux
+cargo install carcara --locked          # optional: the proof checker for proof certificates (tested with 1.2.0)
 python3 -m yorc check examples/loops.yor    # collect evidence, write examples/loops.ledger.json
 python3 -m yorc done examples/loops.yor     # re-derive it in a fresh process and gate on it
 python3 -m yorc explain examples/loops.yor  # every contract in plain English
@@ -79,6 +80,7 @@ A function can't claim more than the functions it calls: a `proved fn` that call
 - **Two solvers, two encodings.** Every obligation Z3 proves is re-asked of cvc5. A bounded symbolic executor, written apart from the main verifier, re-checks every proved function with loops unrolled 4 times. Any disagreement is the verdict `CONFLICT`.
 - **Counterexamples, replayed.** When Z3 finds a counterexample, yor runs it in the interpreter. "Confirmed by running it" means a real bug. "Not reproduced" means the invariant or a callee's contract is too weak to prove a correct program.
 - **Evidence ledger.** `yor check` writes `NAME.ledger.json`: per function, a hash of its text and of the contracts it relies on, the tool versions, every obligation, mutant and test result.
+- **Proof certificates and a separate checker.** `yor check` also writes a proof certificate into the ledger: a cvc5 proof for every verification condition of every proved function. `yor done` hands it to `yorcert/yorcert.py`, a checker written apart from the toolchain that imports nothing from it. The checker parses the source and derives every condition again itself, then accepts a condition only if the proof checker Carcara accepts its proof with no unchecked steps, or else if Z3 and cvc5 both answer unsat. `yor done --require-proofs` refuses unless every condition has a checked proof. See `yorcert/README.md` for what this removes from the trusted base, measured.
 - **Fresh verifier.** `yor done` refuses a missing or stale ledger, then runs `check` again in a new Python process with no environment and no shared state, and compares hashes and verdicts. It refuses unless every function is proved (or trusted, or tested with `--allow-tested`), every proved postcondition has been seen to fail on a broken body, and no contract is vacuous or trivial. Only then does it write `NAME.done.json`, which lists the assumptions, the warnings, and what is not proved.
 
 ## Examples
@@ -120,7 +122,7 @@ Calls are matched by position (`# yor-call k` in the assembly) with the source c
 - **Machine code:** checked per function for every input and loops of any length (arrays included). It stops early only where the source fails or the heap is full. The x86 instruction model in `x86check.py` is tested by running, not proved. The assembler is not trusted: its output is decoded and compared. Trusted instead: yor's decoder and ELF reader, the runtime print and exit routines, Linux (including that it starts the stack above 2^41 and with the direction flag clear) and the CPU. A machine `int` may stop on 64-bit overflow where the mathematical source would continue, and memory is never reclaimed.
 - **Time and memory:** proved in steps (loop iterations plus calls) and stack frames, not CPU cycles. Heap use is bounded only by the arena.
 - **Side channels:** no secret-dependent branch, index, division, `rep` count or memory address, in the source and in the machine code. Caches and speculative execution aren't modeled; `imul` is assumed constant time.
-- **The tools:** Z3 and cvc5 must agree, and two independent encodings must agree, but the parser, type checker and Python are trusted, and there is no small proof-checking kernel.
+- **The tools:** a PROVED verdict rests on the separate checker in `yorcert/` (about 900 lines of Python, standard library only), not on yorc's parser, type checker or verifier. On the examples, 203 of the 238 conditions behind PROVED verdicts are closed by a proof that Carcara checks, with 20 rewrite rules taken as axioms; the other 35, mostly integer division and remainder, need Z3 and cvc5 to agree. The checker is not itself verified, and it follows the same verification method as yorc, so a mistake in that method would be in both.
 - **Contracts:** a contract can still say something other than what you meant. Mutation and `yor explain` help a person check it.
 
 ## Layout
@@ -140,6 +142,8 @@ yorc/compile.py    x86-64 code generator (scalars, arrays, loops, calls)
 yorc/x86check.py   translation validation at loop heads, and the machine-level secret check
 yorc/x86decode.py  ELF reader and x86-64 decoder: checks the assembler's output
 yorc/build.py      build gate: validation, self-test, CPU runs, stack bounds
+yorc/certify.py    proof certificates (cvc5 proofs for the separate checker)
 yorc/cli.py        command line
+yorcert/           the separate checker and its rewrite rules: what a PROVED verdict rests on
 tests/             end-to-end tests
 ```

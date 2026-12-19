@@ -105,6 +105,7 @@ def main(argv=None):
     c.add_argument("--timeout-ms", type=int, default=5000)
     c.add_argument("--cases", type=int, default=200)
     c.add_argument("--no-mutants", action="store_true")
+    c.add_argument("--no-proofs", action="store_true", help="skip the proof certificate")
     r = sub.add_parser("run", help="run main() with every contract checked")
     r.add_argument("file")
     t = sub.add_parser("test", help="property-test one function")
@@ -119,6 +120,8 @@ def main(argv=None):
     d = sub.add_parser("done", help="re-derive all evidence in a fresh process and gate on it")
     d.add_argument("file")
     d.add_argument("--allow-tested", action="store_true")
+    d.add_argument("--require-proofs", action="store_true",
+                   help="refuse unless every verification condition has a proof the proof checker accepts")
     args = ap.parse_args(argv)
 
     try:
@@ -129,12 +132,15 @@ def main(argv=None):
 
     if args.cmd == "check":
         report = gates.check(prog, args.file, timeout_ms=args.timeout_ms, cases=args.cases,
-                             mutants=not args.no_mutants)
+                             mutants=not args.no_mutants, proofs=not args.no_proofs)
         out = args.ledger_out or ledger_path(args.file)
         with open(out, "w") as fh:
             json.dump(report, fh, indent=2, sort_keys=True)
         if not args.quiet:
             print_check(report, sys.stdout)
+            if "proof_certificate" in report:
+                from .certify import summary
+                print(f"proof certificate: {summary(report['proof_certificate'])}")
             print(f"ledger written to {out}")
         bad = [n for n, e in report["functions"].items()
                if e["verdict"] in ("FAILED", "UNKNOWN", "VACUOUS", "CONFLICT", "ASSUMPTION REFUTED")]
@@ -189,7 +195,8 @@ def main(argv=None):
         if os.path.exists(lp):
             with open(lp) as fh:
                 ledger = json.load(fh)
-        ok, lines, cert = gates.done(prog, args.file, ledger, allow_tested=args.allow_tested)
+        ok, lines, cert = gates.done(prog, args.file, ledger, allow_tested=args.allow_tested,
+                                     require_proofs=args.require_proofs)
         print("\n".join(lines))
         if ok:
             cp = os.path.splitext(args.file)[0] + ".done.json"

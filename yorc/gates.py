@@ -19,11 +19,13 @@ from .mutate import mutation_report
 from .symexec import bounded_check
 
 TRUSTED_BASE = [
-    "the yor parser and type checker (source to AST is not verified)",
-    "Z3 and cvc5, which must agree on every proved obligation",
-    "the verifier in verify.py and the bounded re-check in symexec.py, which must agree",
-    "the interpreter in interp.py, which runs tests and replays counterexamples",
-    "the Python runtime that runs all of the above",
+    "yorcert/yorcert.py, the separate checker: it parses the source and derives every verification condition "
+    "itself, so yorc's parser, type checker and verifier are not trusted for PROVED",
+    "for conditions closed by a proof: the Carcara proof checker and the rewrite rules in yorcert/rules.rare",
+    "for the other conditions: Z3 and cvc5, which must both answer unsat",
+    "the Python runtime that runs the checker",
+    "the checks the separate checker does not repeat: the io effect rule and the source-level secret rule "
+    "(yorc's lang.py), and everything about tested, trusted and draft functions",
 ]
 
 NOT_PROVED = [
@@ -81,7 +83,8 @@ def assumptions_of(prog: Program, name: str) -> list:
     return sorted(out)
 
 
-def check(prog: Program, path: str, timeout_ms: int = 5000, cases: int = 200, mutants: bool = True) -> dict:
+def check(prog: Program, path: str, timeout_ms: int = 5000, cases: int = 200, mutants: bool = True,
+          proofs: bool = True) -> dict:
     report = {
         "file": os.path.basename(path),
         "source_sha256": sha(prog.source),
@@ -124,6 +127,9 @@ def check(prog: Program, path: str, timeout_ms: int = 5000, cases: int = 200, mu
         entry["tests"] = run_tests(prog, fn, cases=cases)
         entry["verdict"] = verdict(fn.status, entry, cases)
         report["functions"][name] = entry
+    if proofs:
+        from .certify import make
+        report["proof_certificate"] = make(prog.source, path, timeout_ms=max(timeout_ms, 10000))
     return report
 
 
@@ -165,7 +171,7 @@ def verdict(claim, e, cases):
 
 # ---------------------------------------------------------------- done
 
-def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_root=None):
+def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_root=None, require_proofs=False):
     """Returns (ok, lines, certificate)."""
     lines, problems, warnings = [], [], []
     src_sha = sha(prog.source)
@@ -189,6 +195,28 @@ def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_
     for name in fresh["functions"]:
         if name not in ledger["functions"]:
             problems.append(f"{name}: in the source but missing from the ledger")
+
+    # 1b. the separate checker derives every verification condition again from the
+    #     source and closes each one with a checked proof or with both solvers
+    from .certify import independent_check
+    indep = {}
+    proved_now = [n for n, f in fresh["functions"].items() if f["verdict"] == "PROVED"]
+    if proved_now and "proof_certificate" not in ledger:
+        problems.append("there is no proof certificate in the ledger; run `yor check` without --no-proofs")
+    elif proved_now:
+        res = independent_check(path, ledger.get("proof_certificate"), require_proofs)
+        if res is None:
+            problems.append("the separate checker did not run to completion")
+        else:
+            problems += [f"separate checker: {p}" for p in res["problems"]]
+            indep = res["functions"]
+            for name in proved_now:
+                r = indep.get(name)
+                if r is None:
+                    if not res["problems"]:
+                        problems.append(f"{name}: the separate checker did not certify it")
+                elif not r["ok"]:
+                    problems += [f"{name}: the separate checker can't close it: {o}" for o in r["open"][:4]]
 
     # 2. every claim must be backed, and every function must carry a claim
     acceptable = {"PROVED", "ASSUMED", "DEFINITION"} | ({"TESTED"} if allow_tested else set())
@@ -257,6 +285,10 @@ def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_
             else:
                 strength = "no ensures to test for strength"
             extra = f"{n} obligations proved by Z3, {strength}, {f['tests']['passed']} tests passed"
+            r = indep.get(name)
+            if r:
+                extra += (f"; separate checker: {r['vcs']} VCs, {r['proof']} by checked proof, "
+                          f"{r['solvers']} by Z3 and cvc5")
         elif f["verdict"] in ("TESTED", "WEAK"):
             extra = f"{f['tests']['passed']} tests passed"
         elif f["verdict"] == "ASSUMED":
@@ -287,6 +319,7 @@ def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_
             "warnings": warnings,
             "does_not_prove": NOT_PROVED,
             "trusted_base": TRUSTED_BASE,
+            "separate_checker": {n: {k: r[k] for k in ("vcs", "proof", "solvers")} for n, r in indep.items()},
             "issued_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
     return ok, lines, cert
@@ -299,7 +332,7 @@ def fresh_check(path, pkg_root=None):
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, "fresh.ledger.json")
         code = ("import sys; sys.path.insert(0, sys.argv[1]); from yorc.cli import main; "
-                "sys.exit(main(['check', sys.argv[2], '--ledger-out', sys.argv[3], '--quiet']))")
+                "sys.exit(main(['check', sys.argv[2], '--ledger-out', sys.argv[3], '--quiet', '--no-proofs']))")
         r = subprocess.run([sys.executable, "-E", "-s", "-c", code, pkg_root, os.path.abspath(path), out],
                            env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")}, cwd=tmp,
                            capture_output=True, text=True, timeout=1800)

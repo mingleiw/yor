@@ -1,0 +1,65 @@
+// x02: value of a standard Roman numeral 1..3999, or 0 if s is not one.
+
+// Read one decimal digit written with the symbols one/five/ten starting at
+// pos (the symbols for 1, 5 and 10 times the digit's place). Returns
+// [digit, new position]; digit 0 consumes nothing. Greedy is exact here:
+// the forms are "", O, OO, OOO, OF, F, FO, FOO, FOOO, OT.
+tested fn roman_digit(s: [int], pos: int, one: int, five: int, ten: int) -> [int]
+  requires 0 <= pos && pos <= len(s)
+  ensures len(result) == 2
+  ensures 0 <= result[0] && result[0] <= 9
+  ensures pos <= result[1] && result[1] <= len(s)
+{
+  let n: int = len(s);
+  if pos < n && s[pos] == one {
+    if pos + 1 < n && s[pos + 1] == ten { return [9, pos + 2]; }
+    if pos + 1 < n && s[pos + 1] == five { return [4, pos + 2]; }
+    let p: int = pos;
+    let d: int = 0;
+    while p < n && d < 3 && s[p] == one
+      invariant pos <= p && p <= n
+      invariant d == p - pos && d <= 3
+      decreases n - p
+    {
+      p = p + 1;
+      d = d + 1;
+    }
+    return [d, p];
+  }
+  if pos < n && s[pos] == five {
+    let q: int = pos + 1;
+    let e: int = 5;
+    while q < n && e < 8 && s[q] == one
+      invariant pos + 1 <= q && q <= n
+      invariant e == 4 + q - pos && e <= 8
+      decreases n - q
+    {
+      q = q + 1;
+      e = e + 1;
+    }
+    return [e, q];
+  }
+  return [0, pos];
+}
+
+tested fn roman_value(s: [int]) -> int
+  ensures result >= 0 && result <= 3999
+{
+  // M = 77, D = 68, C = 67, L = 76, X = 88, V = 86, I = 73
+  let n: int = len(s);
+  let pos: int = 0;
+  let th: int = 0;
+  while pos < n && th < 3 && s[pos] == 77
+    invariant 0 <= pos && pos <= n
+    invariant th == pos && th <= 3
+    decreases n - pos
+  {
+    pos = pos + 1;
+    th = th + 1;
+  }
+  let h: [int] = roman_digit(s, pos, 67, 68, 77);
+  let t: [int] = roman_digit(s, h[1], 88, 76, 67);
+  let o: [int] = roman_digit(s, t[1], 73, 86, 88);
+  if o[1] != n { return 0; }
+  return th * 1000 + h[0] * 100 + t[0] * 10 + o[0];
+}

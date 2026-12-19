@@ -1,0 +1,84 @@
+// cnt[d * W + t] = number of d-digit strings (leading zeros allowed) with digit sum t, for t <= s.
+// Built with prefix sums: cnt[d][t] = sum_{j=0..9} cnt[d-1][t-j].
+fn digit_table(s: int) -> [int]
+  requires s >= 0 && s <= 200
+  ensures len(result) == 20 * (s + 1)
+{
+  let w: int = s + 1;
+  let cnt: [int] = [0; 20 * w];
+  cnt[0] = 1;
+  let d: int = 1;
+  while d < 20 {
+    let run: int = 0;
+    let t: int = 0;
+    while t < w {
+      run = run + cnt[(d - 1) * w + t];
+      if t >= 10 { run = run - cnt[(d - 1) * w + t - 10]; }
+      cnt[d * w + t] = run;
+      t = t + 1;
+    }
+    d = d + 1;
+  }
+  return cnt;
+}
+
+// How many x in [0, m] have digit sum s (m >= -1; m == -1 gives 0). m < 10^19.
+fn count_upto(m: int, s: int, cnt: [int]) -> int
+  requires m >= -1 && m < 10000000000000000000
+  requires s >= 0
+  requires len(cnt) == 20 * (s + 1)
+  ensures result >= 0
+{
+  if m < 0 { return 0; }
+  let w: int = s + 1;
+  // digits of m, least significant first
+  let dg: [int] = [0; 20];
+  let nd: int = 0;
+  let x: int = m;
+  while x > 0 {
+    dg[nd] = x % 10;
+    x = x / 10;
+    nd = nd + 1;
+  }
+  let total: int = 0;
+  let used: int = 0;   // digit sum of the prefix fixed so far
+  let p: int = nd - 1;
+  while p >= 0 && used <= s {
+    let dd: int = dg[p];
+    let j: int = 0;
+    while j < dd {
+      let need: int = s - used - j;
+      if need >= 0 { total = total + cnt[p * w + need]; }
+      j = j + 1;
+    }
+    used = used + dd;
+    p = p - 1;
+  }
+  // m itself
+  if p < 0 && used == s { total = total + 1; }
+  return total;
+}
+
+fn digit_sum_count(lo: int, hi: int, s: int) -> int
+  requires lo >= -1000000000000000000 && lo <= hi && hi <= 1000000000000000000
+  requires s >= 0 && s <= 200
+  ensures result >= 0 && result <= hi - lo + 1
+{
+  // |x| <= 10^18, so the digit sum is at most 9 * 18 = 162.
+  if s > 162 { return 0; }
+  let cnt: [int] = digit_table(s);
+  let total: int = 0;
+  // non-negative part: x in [max(lo, 0), hi]
+  if hi >= 0 {
+    let a: int = lo;
+    if a < 0 { a = 0; }
+    total = total + count_upto(hi, s, cnt) - count_upto(a - 1, s, cnt);
+  }
+  // negative part: x in [lo, min(hi, -1)], |x| in [max(-hi, 1), -lo]
+  if lo < 0 {
+    let b: int = 0 - hi;
+    if b < 1 { b = 1; }
+    total = total + count_upto(0 - lo, s, cnt) - count_upto(b - 1, s, cnt);
+  }
+  return total;
+}

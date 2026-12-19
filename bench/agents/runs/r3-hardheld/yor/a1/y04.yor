@@ -1,0 +1,96 @@
+// Parse an IPv6 address into its eight 16-bit groups, or [-1].
+
+pure fn hexval(c: int) -> int =
+  if '0' <= c && c <= '9' then c - '0' else
+  (if 'a' <= c && c <= 'f' then c - 'a' + 10 else
+  (if 'A' <= c && c <= 'F' then c - 'A' + 10 else -1));
+
+// Split s[lo..hi] at ':' into groups of 1 to 4 hex digits.
+// result[0] is the number of groups (0 when lo == hi), or -1 when a group is
+// empty or malformed or there are more than 8; result[1..9] hold the groups.
+tested fn parse_groups(s: [int], lo: int, hi: int) -> [int]
+  requires 0 <= lo && lo <= hi && hi <= len(s)
+  ensures len(result) == 9
+  ensures -1 <= result[0] && result[0] <= 8
+{
+  let out: [int] = [0; 9];
+  if lo == hi {
+    return out;
+  }
+  let count: int = 0;
+  let start: int = lo;
+  let more: bool = true;
+  while more {
+    let j: int = start;
+    let val: int = 0;
+    while j < hi && s[j] != ':' {
+      let h: int = hexval(s[j]);
+      if h < 0 {
+        out[0] = -1;
+        return out;
+      }
+      val = val * 16 + h;
+      j = j + 1;
+    }
+    if j == start || j - start > 4 || count >= 8 {
+      out[0] = -1;
+      return out;
+    }
+    count = count + 1;
+    out[count] = val;
+    if j >= hi {
+      more = false;
+    } else {
+      start = j + 1;
+    }
+  }
+  out[0] = count;
+  return out;
+}
+
+tested fn ipv6(s: [int]) -> [int]
+  ensures len(result) == 8 || (len(result) == 1 && result[0] == -1)
+  ensures len(result) == 8 ==> (forall k in 0..8: 0 <= result[k] && result[k] <= 65535)
+{
+  let n: int = len(s);
+  let dc: int = 0;
+  let p: int = -1;
+  let i: int = 0;
+  while i + 1 < n {
+    if s[i] == ':' && s[i + 1] == ':' {
+      dc = dc + 1;
+      p = i;
+    }
+    i = i + 1;
+  }
+  if dc > 1 {
+    return [-1];
+  }
+  let res: [int] = [0; 8];
+  if dc == 0 {
+    let g: [int] = parse_groups(s, 0, n);
+    if g[0] != 8 {
+      return [-1];
+    }
+    for k in 0..8 {
+      res[k] = g[k + 1];
+    }
+    return res;
+  }
+  let left: [int] = parse_groups(s, 0, p);
+  let right: [int] = parse_groups(s, p + 2, n);
+  if left[0] < 0 || right[0] < 0 {
+    return [-1];
+  }
+  if left[0] + right[0] > 7 {
+    return [-1];
+  }
+  for a in 0..left[0] {
+    res[a] = left[a + 1];
+  }
+  let off: int = 8 - right[0];
+  for b in 0..right[0] {
+    res[off + b] = right[b + 1];
+  }
+  return res;
+}

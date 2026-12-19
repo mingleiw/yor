@@ -1,0 +1,14 @@
+// leaps_upto(n): leap years among 1..n (n >= 0)
+pure fn leaps_upto(n: int) -> int = n / 4 - n / 100 + n / 400;
+
+pure fn is_leap(y: int) -> bool =
+  (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+
+proved fn leap_count(y1: int, y2: int) -> int
+  requires 1 <= y1 && y1 <= y2
+  ensures result == leaps_upto(y2 - 1) - leaps_upto(y1 - 1)
+{
+  let n2: int = y2 - 1;
+  let n1: int = y1 - 1;
+  return (n2 / 4 - n2 / 100 + n2 / 400) - (n1 / 4 - n1 / 100 + n1 / 400);
+}

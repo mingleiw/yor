@@ -1,0 +1,75 @@
+// Free slots: clip busy intervals to [lo, hi), sort by start, sweep.
+
+tested fn free_slots(busy: [int], lo: int, hi: int, minlen: int) -> [int]
+  requires lo <= hi && minlen >= 1
+  ensures len(result) % 2 == 0
+  ensures forall k in 0..len(result) / 2: lo <= result[2 * k] && result[2 * k] < result[2 * k + 1] && result[2 * k + 1] <= hi && result[2 * k + 1] - result[2 * k] >= minlen
+{
+  let m: int = len(busy) / 2;
+  let st: [int] = [0; m];
+  let en: [int] = [0; m];
+  let cnt: int = 0;
+  let i: int = 0;
+  while i < m
+    invariant 0 <= i && i <= m
+    invariant 0 <= cnt && cnt <= i
+    invariant len(st) == m && len(en) == m
+    decreases m - i
+  {
+    let s: int = busy[2 * i];
+    let e: int = busy[2 * i + 1];
+    if s < lo { s = lo; }
+    if e > hi { e = hi; }
+    if s < e {
+      // insertion into st/en kept sorted by start
+      let p: int = cnt;
+      while p > 0 && st[p - 1] > s
+        invariant 0 <= p && p <= cnt
+        decreases p
+      {
+        st[p] = st[p - 1];
+        en[p] = en[p - 1];
+        p = p - 1;
+      }
+      st[p] = s;
+      en[p] = e;
+      cnt = cnt + 1;
+    }
+    i = i + 1;
+  }
+  let out: [int] = [0; 2 * m + 2];
+  let w: int = 0;
+  let cur: int = lo;
+  let j: int = 0;
+  while j < cnt
+    invariant 0 <= j && j <= cnt
+    invariant 0 <= w && w <= 2 * j
+    invariant lo <= cur && cur <= hi
+    decreases cnt - j
+  {
+    if st[j] > cur {
+      if st[j] - cur >= minlen {
+        out[w] = cur;
+        out[w + 1] = st[j];
+        w = w + 2;
+      }
+    }
+    if en[j] > cur { cur = en[j]; }
+    j = j + 1;
+  }
+  if hi > cur && hi - cur >= minlen {
+    out[w] = cur;
+    out[w + 1] = hi;
+    w = w + 2;
+  }
+  let res: [int] = [0; w];
+  let k: int = 0;
+  while k < w
+    invariant 0 <= k && k <= w
+    decreases w - k
+  {
+    res[k] = out[k];
+    k = k + 1;
+  }
+  return res;
+}

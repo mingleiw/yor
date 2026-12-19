@@ -1,0 +1,90 @@
+// LRU cache simulation. keys/vals hold the cached entries ordered from
+// least recently used (index 0) to most recently used (index size - 1).
+tested fn lru(cap: int, ops: [int]) -> [int]
+  requires 0 <= cap && cap <= 10
+  requires len(ops) % 3 == 0 && len(ops) <= 90
+{
+  let m: int = len(ops) / 3;
+  let ngets: int = 0;
+  let t: int = 0;
+  while t < m
+    invariant 0 <= t && t <= m
+    decreases m - t
+  {
+    if ops[3 * t] == 1 { ngets = ngets + 1; }
+    t = t + 1;
+  }
+  let out: [int] = [0; ngets];
+  let no: int = 0;
+  let keys: [int] = [0; cap + 1];
+  let vals: [int] = [0; cap + 1];
+  let size: int = 0;
+  let u: int = 0;
+  while u < m
+    invariant 0 <= u && u <= m
+    decreases m - u
+  {
+    let op: int = ops[3 * u];
+    let key: int = ops[3 * u + 1];
+    let val: int = ops[3 * u + 2];
+    if op == 1 || op == 2 {
+      // find key
+      let pos: int = -1;
+      let f: int = 0;
+      while f < size
+        invariant 0 <= f && f <= size
+        decreases size - f
+      {
+        if keys[f] == key { pos = f; }
+        f = f + 1;
+      }
+      if op == 1 {
+        if pos < 0 {
+          out[no] = -1;
+        } else {
+          let v: int = vals[pos];
+          out[no] = v;
+          // move pos to the end
+          let g: int = pos;
+          while g < size - 1
+            invariant pos <= g && g <= size - 1
+            decreases size - 1 - g
+          {
+            keys[g] = keys[g + 1];
+            vals[g] = vals[g + 1];
+            g = g + 1;
+          }
+          keys[size - 1] = key;
+          vals[size - 1] = v;
+        }
+        no = no + 1;
+      } else {
+        if cap > 0 {
+          let from: int = pos;
+          if pos < 0 {
+            if size < cap {
+              size = size + 1;
+              from = size - 1;
+            } else {
+              from = 0;
+            }
+          }
+          // shift entries after `from` left by one, put key at the end
+          let h: int = from;
+          while h < size - 1
+            invariant from <= h && h <= size - 1
+            decreases size - 1 - h
+          {
+            keys[h] = keys[h + 1];
+            vals[h] = vals[h + 1];
+            h = h + 1;
+          }
+          keys[size - 1] = key;
+          vals[size - 1] = val;
+        }
+      }
+    }
+    u = u + 1;
+  }
+  return out;
+}

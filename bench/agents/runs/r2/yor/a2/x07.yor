@@ -1,0 +1,48 @@
+pure fn is_perm_prefix_ok(r: [int], n: int) -> bool =
+  forall i in 0..n: 1 <= r[i] && r[i] <= n && (forall j in 0..i: r[j] != r[i]);
+
+// k-th (0-based) lexicographic permutation of 1..n via the factorial number system.
+tested fn kth_permutation(n: int, k: int) -> [int]
+  requires n >= 0 && n <= 20
+  requires k >= 0
+  effects { panic }
+  ensures len(result) == n
+  ensures is_perm_prefix_ok(result, n)
+{
+  // fact[i] = i!
+  let fact: [int] = [0; n + 1];
+  fact[0] = 1;
+  let i: int = 1;
+  while i <= n {
+    fact[i] = fact[i - 1] * i;
+    i = i + 1;
+  }
+  let used: [int] = [0; n + 1];
+  let res: [int] = [0; n];
+  let rem: int = k;
+  let pos: int = 0;
+  while pos < n {
+    let block: int = fact[n - 1 - pos];
+    let idx: int = rem / block;
+    rem = rem % block;
+    // pick the (idx)-th (0-based) unused value among 1..n
+    let v: int = 1;
+    let seen: int = 0;
+    let chosen: int = 0;
+    while v <= n && chosen == 0 {
+      if used[v] == 0 {
+        if seen == idx {
+          chosen = v;
+        } else {
+          seen = seen + 1;
+        }
+      }
+      v = v + 1;
+    }
+    if chosen == 0 { panic("k out of range"); }
+    used[chosen] = 1;
+    res[pos] = chosen;
+    pos = pos + 1;
+  }
+  return res;
+}

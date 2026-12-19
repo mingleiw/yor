@@ -1,0 +1,100 @@
+// Count integers in [lo, hi] whose |x| has decimal digit sum s.
+// W[m*(s+1) + r] = number of m-digit strings (leading zeros allowed) with digit sum r, r <= s.
+tested fn ways_table(s: int) -> [int]
+  requires 0 <= s && s <= 200
+  ensures len(result) == 20 * (s + 1)
+{
+  let w: [int] = [0; 20 * (s + 1)];
+  w[0] = 1;
+  let m: int = 1;
+  while m < 19
+    invariant 1 <= m && m <= 19
+    invariant len(w) == 20 * (s + 1)
+    decreases 19 - m
+  {
+    // entries with r > 9*m stay 0
+    let top: int = 9 * m;
+    if top > s { top = s; }
+    let r: int = 0;
+    while r <= top
+      invariant 0 <= r && r <= top + 1
+      decreases top + 1 - r
+    {
+      let v: int = w[(m - 1) * (s + 1) + r];
+      if r >= 1 {
+        v = v + w[m * (s + 1) + r - 1];
+      }
+      if r >= 10 {
+        v = v - w[(m - 1) * (s + 1) + r - 10];
+      }
+      w[m * (s + 1) + r] = v;
+      r = r + 1;
+    }
+    m = m + 1;
+  }
+  return w;
+}
+
+// Number of x in [0, n] with digit sum s (n >= -1; n == -1 gives 0).
+tested fn count_upto(n: int, s: int, w: [int]) -> int
+  requires n >= -1 && n <= 1000000000000000000
+  requires 0 <= s && s <= 200
+  requires len(w) == 20 * (s + 1)
+  ensures result >= 0
+{
+  if n < 0 { return 0; }
+  // digits of n, least significant first
+  let d: [int] = [0; 20];
+  let nd: int = 0;
+  let t: int = n;
+  while t > 0
+    invariant 0 <= nd && nd <= 19
+    invariant t >= 0
+    decreases t
+  {
+    d[nd] = t % 10;
+    t = t / 10;
+    nd = nd + 1;
+  }
+  let total: int = 0;
+  let p: int = 0;
+  let i: int = nd - 1;
+  while i >= 0
+    invariant -1 <= i && i < nd
+    decreases i + 1
+  {
+    let dig: int = d[i];
+    let u: int = 0;
+    while u < dig
+      invariant 0 <= u && u <= dig
+      decreases dig - u
+    {
+      let rest: int = s - p - u;
+      if rest >= 0 {
+        total = total + w[i * (s + 1) + rest];
+      }
+      u = u + 1;
+    }
+    p = p + dig;
+    i = i - 1;
+  }
+  if p == s { total = total + 1; }
+  return total;
+}
+
+tested fn digit_sum_count(lo: int, hi: int, s: int) -> int
+  requires -1000000000000000000 <= lo && lo <= hi && hi <= 1000000000000000000
+  requires 0 <= s && s <= 200
+  ensures result >= 0
+{
+  if s > 171 { return 0; }
+  let w: [int] = ways_table(s);
+  if lo >= 0 {
+    return count_upto(hi, s, w) - count_upto(lo - 1, s, w);
+  }
+  if hi < 0 {
+    return count_upto(0 - lo, s, w) - count_upto(0 - hi - 1, s, w);
+  }
+  // lo < 0 <= hi: negatives have |x| in [1, -lo]
+  return count_upto(0 - lo, s, w) - count_upto(0, s, w) + count_upto(hi, s, w);
+}

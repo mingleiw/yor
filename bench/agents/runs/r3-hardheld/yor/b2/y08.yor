@@ -1,0 +1,51 @@
+pure fn pow10(k: int) -> int
+  requires 0 <= k
+  decreases k
+  = if k <= 0 then 1 else 10 * pow10(k - 1);
+
+// number of decimal digits of x >= 0
+fn ndigits(x: int) -> int
+  ensures result >= 1
+{
+  let d: int = 1;
+  let y: int = x;
+  while y >= 10 {
+    y = y / 10;
+    d = d + 1;
+  }
+  return d;
+}
+
+// count of palindromes in [0, x]; 0 when x < 0
+fn pal_upto(x: int) -> int
+  ensures result >= 0
+{
+  if x < 0 { return 0; }
+  if x < 10 { return x + 1; }
+  let d: int = ndigits(x);
+  // palindromes with fewer than d digits: 10 one-digit ones (0..9), then 9*10^(ceil(L/2)-1) for L >= 2
+  let cnt: int = 10;
+  for len_ in 2..d {
+    cnt = cnt + 9 * pow10((len_ + 1) / 2 - 1);
+  }
+  let k: int = (d + 1) / 2;
+  let h: int = x / pow10(d - k);
+  // palindromes with d digits whose first half is smaller than h
+  cnt = cnt + (h - pow10(k - 1));
+  // build the palindrome from h
+  let pal: int = h;
+  let r: int = h;
+  if d % 2 == 1 { r = r / 10; }
+  while r > 0 {
+    pal = pal * 10 + r % 10;
+    r = r / 10;
+  }
+  if pal <= x { cnt = cnt + 1; }
+  return cnt;
+}
+
+fn palindrome_count(lo: int, hi: int) -> int
+  ensures result >= 0
+{
+  return pal_upto(hi) - pal_upto(lo - 1);
+}

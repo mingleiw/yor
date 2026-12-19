@@ -1,0 +1,23 @@
+tested fn icbrt(n: int) -> int
+  ensures result * result * result <= n
+  ensures (result + 1) * (result + 1) * (result + 1) > n
+{
+  // find lo, hi with lo^3 <= n < hi^3
+  let lo: int = -1;
+  while lo * lo * lo > n {
+    lo = lo * 2;
+  }
+  let hi: int = 1;
+  while hi * hi * hi <= n {
+    hi = hi * 2;
+  }
+  while hi - lo > 1 {
+    let mid: int = (lo + hi) / 2;
+    if mid * mid * mid <= n {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}

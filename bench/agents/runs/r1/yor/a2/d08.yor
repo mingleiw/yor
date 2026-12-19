@@ -1,0 +1,30 @@
+proved fn balanced(s: [int]) -> bool
+{
+  let n: int = len(s);
+  let st: [int] = [0; n];
+  let top: int = 0;
+  let i: int = 0;
+  while i < n
+    invariant 0 <= i && i <= n
+    invariant 0 <= top && top <= i
+    invariant len(st) == n
+    decreases n - i
+  {
+    let c: int = s[i];
+    if c == 40 || c == 91 || c == 123 {
+      st[top] = c;
+      top = top + 1;
+    } else if c == 41 || c == 93 || c == 125 {
+      if top == 0 {
+        return false;
+      }
+      let o: int = st[top - 1];
+      if c == 41 && o != 40 { return false; }
+      if c == 93 && o != 91 { return false; }
+      if c == 125 && o != 123 { return false; }
+      top = top - 1;
+    }
+    i = i + 1;
+  }
+  return top == 0;
+}

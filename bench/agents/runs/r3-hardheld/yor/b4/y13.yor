@@ -1,0 +1,73 @@
+// Run-length encoding of an ASCII string (codes), [-1] on an invalid code.
+
+pure fn valid_code(c: int) -> bool =
+  33 <= c && c <= 126 && !(48 <= c && c <= 57);
+
+pure fn all_valid(s: [int], n: int) -> bool
+  requires 0 <= n && n <= len(s)
+  = forall k in 0..n: valid_code(s[k]);
+
+tested fn rle_encode(s: [int]) -> [int]
+  requires len(s) <= 400
+  ensures !all_valid(s, len(s)) ==> (len(result) == 1 && result[0] == -1)
+  ensures all_valid(s, len(s)) ==> len(result) <= len(s)
+  ensures len(s) == 0 ==> len(result) == 0
+{
+  let n: int = len(s);
+  let ok: bool = true;
+  for i in 0..n {
+    if !valid_code(s[i]) { ok = false; }
+  }
+  if !ok { return [-1]; }
+  // output never longer than the input: a run of length L >= 2 needs
+  // digits(L) + 1 <= L codes
+  let out: [int] = [0; n];
+  let k: int = 0;
+  let i2: int = 0;
+  while i2 < n
+    invariant 0 <= i2 && i2 <= n
+    invariant 0 <= k && k <= i2
+    decreases n - i2
+  {
+    let c: int = s[i2];
+    let j: int = i2;
+    while j < n && s[j] == c
+      invariant i2 <= j && j <= n
+      decreases n - j
+    {
+      j = j + 1;
+    }
+    let run: int = j - i2;
+    if run >= 2 {
+      // decimal digits of run, most significant first
+      let digs: [int] = [0; 4];
+      let nd: int = 0;
+      let r: int = run;
+      while r > 0
+        invariant r >= 0 && nd >= 0
+        decreases r
+      {
+        digs[nd] = 48 + r % 10;
+        nd = nd + 1;
+        r = r / 10;
+      }
+      let t: int = nd - 1;
+      while t >= 0
+        invariant t >= -1
+        decreases t + 1
+      {
+        out[k] = digs[t];
+        k = k + 1;
+        t = t - 1;
+      }
+    }
+    out[k] = c;
+    k = k + 1;
+    i2 = j;
+  }
+  let res: [int] = [0; k];
+  for q in 0..k {
+    res[q] = out[q];
+  }
+  return res;
+}

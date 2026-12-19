@@ -1,0 +1,52 @@
+// Greedy room booking with capacity: accept a request if no point of it is
+// already covered by cap accepted bookings.
+tested fn bookings(req: [int], cap: int) -> [int]
+  ensures len(result) <= len(req) / 2
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] < len(req) / 2
+{
+  let n: int = len(req) / 2;
+  let acc: [bool] = [false; n];
+  let outb: [int] = [0; n];
+  let w: int = 0;
+  for i in 0..n {
+    let s: int = req[2 * i];
+    let e: int = req[2 * i + 1];
+    let ok: bool = true;
+    if s < e {
+      // the coverage of [s, e) by accepted bookings is largest at s or at
+      // the start of some accepted booking inside (s, e)
+      for p in 0..i + 1 {
+        let pt: int = s;
+        let use_it: bool = false;
+        if p == i {
+          use_it = true;
+        } else {
+          if acc[p] && s < req[2 * p] && req[2 * p] < e {
+            pt = req[2 * p];
+            use_it = true;
+          }
+        }
+        if use_it {
+          let cover: int = 0;
+          for j in 0..i {
+            if acc[j] && req[2 * j] <= pt && pt < req[2 * j + 1] {
+              cover = cover + 1;
+            }
+          }
+          if cover >= cap { ok = false; }
+        }
+      }
+    }
+    if ok {
+      acc[i] = true;
+      if w < n { outb[w] = i; }
+      w = w + 1;
+    }
+  }
+  let k: int = if w < n then w else n;
+  let out: [int] = [0; k];
+  for t in 0..k {
+    out[t] = outb[t];
+  }
+  return out;
+}

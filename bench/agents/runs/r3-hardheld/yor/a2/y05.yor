@@ -1,0 +1,82 @@
+// value of a Base32 alphabet character, or -1 if c is not one
+fn b32val(c: int) -> int
+  ensures -1 <= result && result <= 31
+{
+  if 'A' <= c && c <= 'Z' {
+    return c - 'A';
+  }
+  if '2' <= c && c <= '7' {
+    return c - '2' + 26;
+  }
+  return -1;
+}
+
+// decode standard Base32; [-1] if s is not valid
+fn b32(s: [int]) -> [int]
+{
+  let n: int = len(s);
+  if n % 8 != 0 {
+    return [-1];
+  }
+  if n == 0 {
+    return [];
+  }
+  // padding: trailing '=' of the last group
+  let pad: int = 0;
+  let q: int = n - 1;
+  while q >= n - 8 && s[q] == '='
+    decreases q + 1
+  {
+    pad = pad + 1;
+    q = q - 1;
+  }
+  // bytes in the last group for each allowed padding amount
+  let lastbytes: int = -1;
+  if pad == 0 { lastbytes = 5; }
+  if pad == 1 { lastbytes = 4; }
+  if pad == 3 { lastbytes = 3; }
+  if pad == 4 { lastbytes = 2; }
+  if pad == 6 { lastbytes = 1; }
+  if lastbytes < 0 {
+    return [-1];
+  }
+  // every character before the padding must be in the alphabet
+  let data: int = n - pad;
+  for i in 0..data {
+    if b32val(s[i]) < 0 {
+      return [-1];
+    }
+  }
+  let groups: int = n / 8;
+  let out: [int] = [0; (groups - 1) * 5 + lastbytes];
+  let o: int = 0;
+  for g in 0..groups {
+    let chars: int = if g == groups - 1 then 8 - pad else 8;
+    let nbytes: int = if g == groups - 1 then lastbytes else 5;
+    let v: int = 0;
+    for j in 0..chars {
+      v = v * 32 + b32val(s[g * 8 + j]);
+    }
+    // drop the unused low bits; they must be zero
+    let unused: int = chars * 5 - nbytes * 8;
+    let m: int = 1;
+    for u in 0..unused {
+      m = m * 2;
+    }
+    if v % m != 0 {
+      return [-1];
+    }
+    v = v / m;
+    // write nbytes bytes, most significant first
+    let b: int = nbytes - 1;
+    while b >= 0
+      decreases b + 1
+    {
+      out[o + b] = v % 256;
+      v = v / 256;
+      b = b - 1;
+    }
+    o = o + nbytes;
+  }
+  return out;
+}

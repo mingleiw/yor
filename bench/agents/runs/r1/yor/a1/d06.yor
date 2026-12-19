@@ -1,0 +1,33 @@
+proved fn rotate_right(a: [int], k: int) -> [int]
+  ensures len(result) == len(a)
+  ensures len(a) > 0 ==> (forall i in 0..len(a): result[(i + k) % len(a)] == a[i])
+{
+  let n: int = len(a);
+  let b: [int] = [0; n];
+  if n == 0 { return b; }
+  let s: int = k % n;
+  let i: int = 0;
+  while i < n
+    invariant 0 <= i && i <= n
+    invariant 0 <= s && s < n
+    invariant len(b) == n
+    invariant forall j in 0..i: (j + s < n ==> b[j + s] == a[j])
+    invariant forall j in 0..i: (j + s >= n ==> b[j + s - n] == a[j])
+    decreases n - i
+  {
+    if i + s < n {
+      b[i + s] = a[i];
+    } else {
+      b[i + s - n] = a[i];
+    }
+    i = i + 1;
+  }
+  let q: int = k / n;
+  assert k == q * n + s;
+  assert forall j in 0..n: (j + s < n ==> (j + k) % n == j + s);
+  let q1: int = q + 1;
+  assert k + n == q1 * n + s;
+  assert forall j in 0..n: (j + s >= n ==> j + k == q1 * n + (j + s - n));
+  assert forall j in 0..n: (j + s >= n ==> (j + k) % n == j + s - n);
+  return b;
+}

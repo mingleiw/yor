@@ -1,0 +1,17 @@
+proved fn digit_sum(n: int, b: int) -> int
+  requires n >= 0 && b >= 2
+  ensures result >= 0
+  ensures n == 0 ==> result == 0
+{
+  let m: int = n;
+  let s: int = 0;
+  while m > 0
+    invariant m >= 0 && s >= 0
+    invariant n == 0 ==> (s == 0 && m == 0)
+    decreases m
+  {
+    s = s + m % b;
+    m = m / b;
+  }
+  return s;
+}

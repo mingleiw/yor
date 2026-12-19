@@ -1,0 +1,40 @@
+pure fn is_leap(y: int) -> bool =
+  (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+
+pure fn month_len(y: int, m: int) -> int =
+  if m == 2 then (if is_leap(y) then 29 else 28)
+  else (if m == 4 || m == 6 || m == 9 || m == 11 then 30 else 31);
+
+pure fn valid_date(y: int, m: int, d: int) -> bool =
+  1 <= y && y <= 9999 && 1 <= m && m <= 12 && 1 <= d && d <= month_len(y, m);
+
+// days since a fixed epoch: 0001-01-01 is day 1
+tested fn day_number(y: int, m: int, d: int) -> int
+  requires 1 <= y && y <= 9999 && 1 <= m && m <= 12 && 1 <= d && d <= 31
+  ensures result >= 1
+{
+  let py: int = y - 1;
+  let total: int = 365 * py + py / 4 - py / 100 + py / 400;
+  let mm: int = 1;
+  while mm < m
+    invariant 1 <= mm && mm <= m
+    decreases m - mm
+  {
+    total = total + month_len(y, mm);
+    mm = mm + 1;
+  }
+  return total + d;
+}
+
+tested fn days_between(y1: int, m1: int, d1: int, y2: int, m2: int, d2: int) -> [int]
+  requires 1 <= y1 && y1 <= 9999 && -1 <= m1 && m1 <= 13 && 0 <= d1 && d1 <= 32
+  requires 1 <= y2 && y2 <= 9999 && -1 <= m2 && m2 <= 13 && 0 <= d2 && d2 <= 32
+  ensures len(result) == 2
+  ensures result[0] == (if valid_date(y1, m1, d1) && valid_date(y2, m2, d2) then 0 else 1)
+  ensures result[0] == 1 ==> result[1] == 0
+{
+  if !valid_date(y1, m1, d1) || !valid_date(y2, m2, d2) {
+    return [1, 0];
+  }
+  return [0, day_number(y2, m2, d2) - day_number(y1, m1, d1)];
+}

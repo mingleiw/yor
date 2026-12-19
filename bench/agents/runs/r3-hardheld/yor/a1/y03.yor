@@ -1,0 +1,116 @@
+// Evaluate a reverse Polish expression: [0, value] or [code, 0].
+
+pure fn is_digit(c: int) -> bool = '0' <= c && c <= '9';
+pure fn is_op(c: int) -> bool = c == '+' || c == '-' || c == '*' || c == '/' || c == '%';
+pure fn lo64() -> int = 0 - 9223372036854775808;
+pure fn hi64() -> int = 9223372036854775807;
+pure fn in64(v: int) -> bool = lo64() <= v && v <= hi64();
+
+// a divided by b rounded toward negative infinity (b != 0).
+tested fn floor_div(a: int, b: int) -> int
+  requires b != 0
+  ensures b * result <= a || b < 0
+  ensures b > 0 ==> (b * result <= a && a < b * result + b)
+  ensures b < 0 ==> (b * result >= a && a > b * result + b)
+{
+  let q: int = a / b;
+  let r: int = a % b;
+  if b < 0 && r != 0 {
+    q = q - 1;
+  }
+  return q;
+}
+
+tested fn rpn(s: [int]) -> [int]
+  ensures len(result) == 2
+  ensures result[0] == 0 || result[1] == 0
+  ensures 0 <= result[0] && result[0] <= 3
+{
+  let n: int = len(s);
+  let stack: [int] = [0; n + 1];
+  let sp: int = 0;
+  let start: int = 0;
+  let more: bool = true;
+  while more {
+    let j: int = start;
+    while j < n && s[j] != ' ' {
+      j = j + 1;
+    }
+    // the token is s[start..j]
+    if j == start {
+      return [1, 0];
+    }
+    if j == start + 1 && is_op(s[start]) {
+      let c: int = s[start];
+      if sp < 2 {
+        return [1, 0];
+      }
+      let b: int = stack[sp - 1];
+      let a: int = stack[sp - 2];
+      let v: int = 0;
+      if c == '+' {
+        v = a + b;
+      } else {
+        if c == '-' {
+          v = a - b;
+        } else {
+          if c == '*' {
+            v = a * b;
+          } else {
+            if b == 0 {
+              return [2, 0];
+            }
+            let q: int = floor_div(a, b);
+            if c == '/' {
+              v = q;
+            } else {
+              v = a - b * q;
+            }
+          }
+        }
+      }
+      if !in64(v) {
+        return [3, 0];
+      }
+      sp = sp - 2;
+      stack[sp] = v;
+      sp = sp + 1;
+    } else {
+      let k: int = start;
+      let neg: bool = false;
+      if s[k] == '-' {
+        neg = true;
+        k = k + 1;
+      }
+      if k == j {
+        return [1, 0];
+      }
+      let mag: int = 0;
+      while k < j {
+        if !is_digit(s[k]) {
+          return [1, 0];
+        }
+        mag = mag * 10 + (s[k] - '0');
+        k = k + 1;
+      }
+      let lit: int = mag;
+      if neg {
+        lit = 0 - mag;
+      }
+      if !in64(lit) {
+        return [3, 0];
+      }
+      stack[sp] = lit;
+      sp = sp + 1;
+    }
+    if j >= n {
+      more = false;
+    } else {
+      start = j + 1;
+    }
+  }
+  if sp != 1 {
+    return [1, 0];
+  }
+  return [0, stack[0]];
+}

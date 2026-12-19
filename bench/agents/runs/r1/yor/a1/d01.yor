@@ -1,0 +1,42 @@
+pure fn in_range(a: [int]) -> bool =
+  forall k in 0..len(a): 1 <= a[k] && a[k] <= 1000000000;
+
+pure fn occurs(a: [int], n: int, x: int) -> bool =
+  exists k in 0..n: a[k] == x;
+
+// every element of a[0..n] is at most s, or equal to b
+pure fn only_b_above(a: [int], n: int, s: int, b: int) -> bool =
+  forall k in 0..n: a[k] <= s || a[k] == b;
+
+proved fn second_largest(a: [int]) -> int
+  requires in_range(a)
+  ensures result >= 0
+  ensures result == 0 ==> (forall i in 0..len(a): forall j in 0..len(a): a[i] == a[j])
+  ensures result != 0 ==> occurs(a, len(a), result)
+  ensures result != 0 ==> (exists j in 0..len(a): a[j] > result)
+  ensures forall i in 0..len(a): forall j in 0..len(a): (a[i] > result && a[j] > result) ==> a[i] == a[j]
+{
+  let best: int = 0;
+  let second: int = 0;
+  let i: int = 0;
+  while i < len(a)
+    invariant 0 <= i && i <= len(a)
+    invariant i == 0 ==> (best == 0 && second == 0)
+    invariant i > 0 ==> (0 <= second && second < best)
+    invariant i > 0 ==> occurs(a, i, best)
+    invariant forall k in 0..i: a[k] <= best
+    invariant second != 0 ==> occurs(a, i, second)
+    invariant only_b_above(a, i, second, best)
+    decreases len(a) - i
+  {
+    let x: int = a[i];
+    if x > best {
+      second = best;
+      best = x;
+    } else if x < best && x > second {
+      second = x;
+    }
+    i = i + 1;
+  }
+  return second;
+}

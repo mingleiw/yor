@@ -1,0 +1,72 @@
+pure fn is_digit(c: int) -> bool = 48 <= c && c <= 57;
+
+// A version: non-empty, only digits and '.', no empty field.
+tested fn valid_version(s: [int]) -> bool
+{
+  if len(s) == 0 { return false; }
+  let i: int = 0;
+  let field_len: int = 0;
+  while i < len(s)
+    invariant 0 <= i && i <= len(s)
+    decreases len(s) - i
+  {
+    let c: int = s[i];
+    if c == 46 {
+      if field_len == 0 { return false; }
+      field_len = 0;
+    } else if is_digit(c) {
+      field_len = field_len + 1;
+    } else {
+      return false;
+    }
+    i = i + 1;
+  }
+  return field_len > 0;
+}
+
+// Numeric value of the field starting at `start` (0 if start is past the end),
+// and the index just after the field's terminating '.' (or len(s)).
+tested fn next_field(s: [int], start: int) -> [int]
+  requires start >= 0
+  ensures len(result) == 2
+  ensures result[0] >= 0
+{
+  if start >= len(s) { return [0, start]; }
+  let v: int = 0;
+  let i: int = start;
+  while i < len(s) && s[i] != 46
+    invariant start <= i && i <= len(s)
+    decreases len(s) - i
+  {
+    let c: int = s[i];
+    if is_digit(c) { v = v * 10 + (c - 48); }
+    i = i + 1;
+  }
+  if i < len(s) { i = i + 1; }
+  return [v, i];
+}
+
+tested fn version_compare(a: [int], b: [int]) -> int
+  requires len(a) <= 80 && len(b) <= 80
+  requires forall k in 0..len(a): 0 <= a[k] && a[k] <= 127
+  requires forall k in 0..len(b): 0 <= b[k] && b[k] <= 127
+  ensures result == -1 || result == 0 || result == 1 || result == 2
+{
+  if !valid_version(a) || !valid_version(b) { return 2; }
+  let i: int = 0;
+  let j: int = 0;
+  while i < len(a) || j < len(b)
+    invariant 0 <= i && 0 <= j
+    decreases len(a) + len(b) + 2 - i - j
+  {
+    let fa: [int] = next_field(a, i);
+    let fb: [int] = next_field(b, j);
+    if fa[0] < fb[0] { return -1; }
+    if fa[0] > fb[0] { return 1; }
+    let ni: int = fa[1];
+    let nj: int = fb[1];
+    i = ni;
+    j = nj;
+  }
+  return 0;
+}

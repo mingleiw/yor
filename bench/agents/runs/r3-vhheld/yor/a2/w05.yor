@@ -1,0 +1,107 @@
+// Word wrap with soft hyphens. One value per output line: 10 * length + kind.
+
+struct Wrap { out: [int], n: int }
+
+// Wrap the paragraph s[lo..hi) and append its lines to w.
+fn wrap_para(s: [int], lo: int, hi: int, width: int, w0: Wrap) -> Wrap
+  requires 0 <= lo && lo <= hi && hi <= len(s)
+  requires width >= 1
+{
+  let w: Wrap = w0;
+  let line: int = 0;          // length of the current line (0 = empty)
+  let words: int = 0;         // number of non-ignored words
+  let i: int = lo;
+  while i < hi {
+    if s[i] == ' ' {
+      i = i + 1;
+    } else {
+      // the word is s[i..j)
+      let j: int = i;
+      while j < hi && s[j] != ' ' { j = j + 1; }
+      // printed characters count and break points
+      let m: int = 0;
+      let brk: [bool] = [false; j - i + 1];   // brk[k]: break before printed char k
+      let pend: bool = false;                 // a '~' seen since the last printed char
+      for k in i..j {
+        if s[k] == '~' {
+          pend = true;
+        } else {
+          if pend && m > 0 { brk[m] = true; }
+          pend = false;
+          m = m + 1;
+        }
+      }
+      i = j;
+      if m > 0 {
+        words = words + 1;
+        let off: int = 0;        // r = printed[off..m)
+        let done: bool = false;
+        while !done {
+          let rl: int = m - off;
+          if line > 0 && line + 1 + rl <= width {
+            line = line + 1 + rl;
+            done = true;
+          } else {
+            if line == 0 && rl <= width {
+              line = rl;
+              done = true;
+            } else {
+              // step 3: longest p = printed[off..q) with a break at q, off < q < m
+              let best: int = -1;
+              for q in off + 1..m {
+                if brk[q] {
+                  let pl: int = q - off;
+                  let fits: bool = if line > 0 then line + 1 + pl + 1 <= width else pl + 1 <= width;
+                  if fits { best = q; }
+                }
+              }
+              if best >= 0 {
+                let pl2: int = best - off;
+                let nl: int = (if line > 0 then line + 1 else 0) + pl2 + 1;
+                w.out[w.n] = 10 * nl + 1;
+                w.n = w.n + 1;
+                line = 0;
+                off = best;
+              } else {
+                if line > 0 {
+                  w.out[w.n] = 10 * line;
+                  w.n = w.n + 1;
+                  line = 0;
+                } else {
+                  w.out[w.n] = 10 * width + 2;
+                  w.n = w.n + 1;
+                  off = off + width;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  if words == 0 || line > 0 {
+    w.out[w.n] = 10 * line;
+    w.n = w.n + 1;
+  }
+  return w;
+}
+
+fn hyphen_wrap(s: [int], width: int) -> [int]
+  requires len(s) <= 120
+  requires 1 <= width && width <= 40
+  requires forall k in 0..len(s): s[k] == 10 || (32 <= s[k] && s[k] <= 126)
+{
+  let w: Wrap = Wrap { out: [0; 400], n: 0 };
+  let lo: int = 0;
+  for i in 0..len(s) + 1 {
+    if i == len(s) || s[i] == 10 {
+      w = wrap_para(s, lo, i, width, w);
+      lo = i + 1;
+    }
+  }
+  let res: [int] = [0; w.n];
+  for k in 0..w.n {
+    res[k] = w.out[k];
+  }
+  return res;
+}

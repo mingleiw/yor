@@ -1,0 +1,86 @@
+// Maximal free sub-intervals of [lo, hi) not covered by any busy interval,
+// keeping only those of length >= minlen.
+tested fn free_slots(busy: [int], lo: int, hi: int, minlen: int) -> [int]
+  requires len(busy) % 2 == 0
+  requires lo <= hi
+  requires minlen >= 1
+  ensures len(result) % 2 == 0
+  ensures forall k in 0..len(result) / 2: lo <= result[2 * k] && result[2 * k] + minlen <= result[2 * k + 1] && result[2 * k + 1] <= hi
+{
+  let m: int = len(busy) / 2;
+  // clip to [lo, hi) and drop empty intervals
+  let st: [int] = [0; m];
+  let en: [int] = [0; m];
+  let c: int = 0;
+  let i: int = 0;
+  while i < m
+    invariant 0 <= i && i <= m && 0 <= c && c <= i
+    decreases m - i
+  {
+    let s: int = busy[2 * i];
+    let e: int = busy[2 * i + 1];
+    if s < lo { s = lo; }
+    if e > hi { e = hi; }
+    if s < e {
+      st[c] = s;
+      en[c] = e;
+      c = c + 1;
+    }
+    i = i + 1;
+  }
+  // insertion sort by start
+  let a: int = 1;
+  while a < c
+    invariant 1 <= a
+    decreases c - a
+  {
+    let ks: int = st[a];
+    let ke: int = en[a];
+    let b: int = a - 1;
+    while b >= 0 && st[b] > ks
+      invariant -1 <= b && b < a
+      decreases b + 1
+    {
+      st[b + 1] = st[b];
+      en[b + 1] = en[b];
+      b = b - 1;
+    }
+    st[b + 1] = ks;
+    en[b + 1] = ke;
+    a = a + 1;
+  }
+  // sweep
+  let tmp: [int] = [0; 2 * c + 2];
+  let nt: int = 0;
+  let cur: int = lo;
+  let j: int = 0;
+  while j < c
+    invariant 0 <= j && j <= c && 0 <= nt && nt <= 2 * j
+    decreases c - j
+  {
+    if st[j] > cur {
+      if st[j] - cur >= minlen {
+        tmp[nt] = cur;
+        tmp[nt + 1] = st[j];
+        nt = nt + 2;
+      }
+    }
+    if en[j] > cur { cur = en[j]; }
+    j = j + 1;
+  }
+  if hi - cur >= minlen {
+    tmp[nt] = cur;
+    tmp[nt + 1] = hi;
+    nt = nt + 2;
+  }
+  let out: [int] = [0; nt];
+  let k: int = 0;
+  while k < nt
+    invariant 0 <= k && k <= nt
+    decreases nt - k
+  {
+    out[k] = tmp[k];
+    k = k + 1;
+  }
+  return out;
+}

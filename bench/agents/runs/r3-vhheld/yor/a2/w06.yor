@@ -1,0 +1,296 @@
+// A tiny calculator over signed 64-bit integers.
+// Tokens -> (syntax check + shunting-yard to postfix) -> evaluation.
+
+pure fn i64min() -> int = -9223372036854775808;
+pure fn i64max() -> int = 9223372036854775807;
+pure fn two64() -> int = 18446744073709551616;
+pure fn in_range(v: int) -> bool = i64min() <= v && v <= i64max();
+
+// Operator ids: 1 |, 2 ^, 3 &, 4 <<, 5 >>, 6 +, 7 -, 8 *, 9 /, 10 %, 11 **, 12 ~
+// On the operator stack: 20 unary minus, 21 unary ~, 99 '('.
+pure fn prec(op: int) -> int =
+  if op == 1 then 1 else if op == 2 then 2 else if op == 3 then 3
+  else if op == 4 || op == 5 then 4 else if op == 6 || op == 7 then 5
+  else if op == 8 || op == 9 || op == 10 then 6 else if op == 20 || op == 21 then 7
+  else if op == 11 then 8 else 0;
+
+pure fn pow2(b: int) -> int
+  requires 0 <= b
+  decreases b
+  = if b == 0 then 1 else 2 * pow2(b - 1);
+
+// bitwise operation (1 or, 2 xor, 3 and) on 64-bit two's-complement patterns
+fn bitop(op: int, a: int, b: int) -> int {
+  let ua: int = a % two64();
+  let ub: int = b % two64();
+  let r: int = 0;
+  let place: int = 1;
+  for k in 0..64 {
+    let x: int = ua % 2;
+    let y: int = ub % 2;
+    let z: int = 0;
+    if op == 1 { z = if x == 1 || y == 1 then 1 else 0; }
+    if op == 2 { z = if x != y then 1 else 0; }
+    if op == 3 { z = if x == 1 && y == 1 then 1 else 0; }
+    r = r + z * place;
+    place = place * 2;
+    ua = ua / 2;
+    ub = ub / 2;
+  }
+  if r > i64max() { r = r - two64(); }
+  return r;
+}
+
+struct Res { err: int, val: int }
+
+// apply a binary operator; the operands are in range
+fn binop(op: int, a: int, b: int) -> Res {
+  if op == 1 || op == 2 || op == 3 {
+    return Res { err: 0, val: bitop(op, a, b) };
+  }
+  let v: int = 0;
+  if op == 6 { v = a + b; }
+  if op == 7 { v = a - b; }
+  if op == 8 { v = a * b; }
+  if op == 9 || op == 10 {
+    if b == 0 { return Res { err: 2, val: 0 }; }
+    if op == 9 { v = a / b; } else { v = a % b; }
+  }
+  if op == 4 || op == 5 {
+    if b < 0 || b > 63 { return Res { err: 5, val: 0 }; }
+    if op == 4 { v = a * pow2(b); } else { v = a / pow2(b); }
+  }
+  if op == 11 {
+    if b < 0 { return Res { err: 4, val: 0 }; }
+    if a == 0 {
+      v = if b == 0 then 1 else 0;
+    } else {
+      if a == 1 {
+        v = 1;
+      } else {
+        if a == -1 {
+          v = if b % 2 == 0 then 1 else -1;
+        } else {
+          if b > 64 { return Res { err: 3, val: 0 }; }
+          v = 1;
+          for k in 0..b {
+            v = v * a;
+          }
+        }
+      }
+    }
+  }
+  if !in_range(v) { return Res { err: 3, val: 0 }; }
+  return Res { err: 0, val: v };
+}
+
+fn calc_program(s: [int]) -> [int]
+  requires len(s) <= 120
+  requires forall k in 0..len(s): 0 <= s[k] && s[k] <= 127
+{
+  // ---- tokens: kind 1 number, 2 name, 3 operator, 4 '(', 5 ')', 6 ';', 7 '='
+  let n: int = len(s);
+  let tk: [int] = [0; n + 1];
+  let tv: [int] = [0; n + 1];
+  let nt: int = 0;
+  let i: int = 0;
+  while i < n {
+    let c: int = s[i];
+    if c == ' ' {
+      i = i + 1;
+    } else {
+      if '0' <= c && c <= '9' {
+        let v: int = 0;
+        while i < n && '0' <= s[i] && s[i] <= '9' {
+          v = v * 10 + (s[i] - '0');
+          i = i + 1;
+        }
+        tk[nt] = 1;
+        tv[nt] = v;
+        nt = nt + 1;
+      } else {
+        let kind: int = 3;
+        let op: int = 0;
+        let w: int = 1;
+        if 'a' <= c && c <= 'z' { kind = 2; op = c - 'a'; }
+        else {
+          if c == '|' { op = 1; }
+          if c == '^' { op = 2; }
+          if c == '&' { op = 3; }
+          if c == '+' { op = 6; }
+          if c == '-' { op = 7; }
+          if c == '/' { op = 9; }
+          if c == '%' { op = 10; }
+          if c == '~' { op = 12; }
+          if c == '*' {
+            if i + 1 < n && s[i + 1] == '*' { op = 11; w = 2; } else { op = 8; }
+          }
+          if c == '<' {
+            if i + 1 < n && s[i + 1] == '<' { op = 4; w = 2; } else { return [1, 0]; }
+          }
+          if c == '>' {
+            if i + 1 < n && s[i + 1] == '>' { op = 5; w = 2; } else { return [1, 0]; }
+          }
+          if c == '(' { kind = 4; }
+          if c == ')' { kind = 5; }
+          if c == ';' { kind = 6; }
+          if c == '=' { kind = 7; }
+          if kind == 3 && op == 0 { return [1, 0]; }
+        }
+        tk[nt] = kind;
+        tv[nt] = op;
+        nt = nt + 1;
+        i = i + w;
+      }
+    }
+  }
+
+  // ---- parse into postfix code: kind 1 number, 2 variable, 3 binary op,
+  //      4 unary op (20 / 21), 5 store into variable, 6 end of statement
+  let ck: [int] = [0; 2 * nt + 2];
+  let cv: [int] = [0; 2 * nt + 2];
+  let nc: int = 0;
+  let stk: [int] = [0; nt + 1];
+  let sp: int = 0;
+  let p: int = 0;
+  let more: bool = true;      // another statement follows
+  while more {
+    let target: int = -1;
+    if p + 1 < nt && tk[p] == 2 && tk[p + 1] == 7 {
+      target = tv[p];
+      p = p + 2;
+    }
+    let operand: bool = true;   // expecting an operand
+    let stmt_done: bool = false;
+    while !stmt_done {
+      if operand {
+        if p >= nt { return [1, 0]; }
+        let k: int = tk[p];
+        if k == 1 || k == 2 {
+          ck[nc] = k;
+          cv[nc] = tv[p];
+          nc = nc + 1;
+          operand = false;
+        } else {
+          if k == 4 {
+            stk[sp] = 99;
+            sp = sp + 1;
+          } else {
+            if k == 3 && (tv[p] == 7 || tv[p] == 12) {
+              stk[sp] = if tv[p] == 7 then 20 else 21;
+              sp = sp + 1;
+            } else {
+              return [1, 0];
+            }
+          }
+        }
+        p = p + 1;
+      } else {
+        if p >= nt || tk[p] == 6 {
+          // end of statement: pop everything
+          while sp > 0 {
+            let top: int = stk[sp - 1];
+            if top == 99 { return [1, 0]; }
+            ck[nc] = if top >= 20 then 4 else 3;
+            cv[nc] = top;
+            nc = nc + 1;
+            sp = sp - 1;
+          }
+          if target >= 0 {
+            ck[nc] = 5;
+            cv[nc] = target;
+            nc = nc + 1;
+          }
+          ck[nc] = 6;
+          nc = nc + 1;
+          stmt_done = true;
+          if p >= nt { more = false; } else { p = p + 1; }
+        } else {
+          let k2: int = tk[p];
+          if k2 == 5 {
+            let found: bool = false;
+            while !found {
+              if sp == 0 { return [1, 0]; }
+              let top2: int = stk[sp - 1];
+              sp = sp - 1;
+              if top2 == 99 {
+                found = true;
+              } else {
+                ck[nc] = if top2 >= 20 then 4 else 3;
+                cv[nc] = top2;
+                nc = nc + 1;
+              }
+            }
+            p = p + 1;
+          } else {
+            if k2 == 3 && tv[p] != 12 {
+              let o: int = tv[p];
+              let po: int = prec(o);
+              let popping: bool = true;
+              while popping && sp > 0 {
+                let top3: int = stk[sp - 1];
+                let pt: int = prec(top3);
+                let pops: bool = top3 != 99 && (if o == 11 then pt > po else pt >= po);
+                if pops {
+                  ck[nc] = if top3 >= 20 then 4 else 3;
+                  cv[nc] = top3;
+                  nc = nc + 1;
+                  sp = sp - 1;
+                } else {
+                  popping = false;
+                }
+              }
+              stk[sp] = o;
+              sp = sp + 1;
+              operand = true;
+              p = p + 1;
+            } else {
+              return [1, 0];
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // ---- evaluate
+  let vars: [int] = [0; 26];
+  let set: [bool] = [false; 26];
+  let vs: [int] = [0; nc + 1];
+  let vp: int = 0;
+  let last: int = 0;
+  for q in 0..nc {
+    let k3: int = ck[q];
+    if k3 == 1 {
+      if cv[q] > i64max() { return [3, 0]; }
+      vs[vp] = cv[q];
+      vp = vp + 1;
+    }
+    if k3 == 2 {
+      if !set[cv[q]] { return [6, 0]; }
+      vs[vp] = vars[cv[q]];
+      vp = vp + 1;
+    }
+    if k3 == 3 {
+      let r: Res = binop(cv[q], vs[vp - 2], vs[vp - 1]);
+      if r.err != 0 { return [r.err, 0]; }
+      vs[vp - 2] = r.val;
+      vp = vp - 1;
+    }
+    if k3 == 4 {
+      let x: int = vs[vp - 1];
+      let y: int = if cv[q] == 20 then -x else -x - 1;
+      if !in_range(y) { return [3, 0]; }
+      vs[vp - 1] = y;
+    }
+    if k3 == 5 {
+      vars[cv[q]] = vs[vp - 1];
+      set[cv[q]] = true;
+    }
+    if k3 == 6 {
+      last = vs[vp - 1];
+      vp = 0;
+    }
+  }
+  return [0, last];
+}

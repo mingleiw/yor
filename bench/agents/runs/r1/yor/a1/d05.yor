@@ -1,0 +1,25 @@
+proved fn max_subarray(a: [int]) -> int
+  ensures len(a) == 0 ==> result == 0
+  ensures forall k in 0..len(a): a[k] <= result
+{
+  let n: int = len(a);
+  if n == 0 { return 0; }
+  let best: int = a[0];
+  let cur: int = a[0];
+  let i: int = 1;
+  while i < n
+    invariant 1 <= i && i <= n
+    invariant cur <= best
+    invariant forall k in 0..i: a[k] <= best
+    decreases n - i
+  {
+    if cur + a[i] > a[i] {
+      cur = cur + a[i];
+    } else {
+      cur = a[i];
+    }
+    if cur > best { best = cur; }
+    i = i + 1;
+  }
+  return best;
+}

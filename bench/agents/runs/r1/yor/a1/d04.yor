@@ -1,0 +1,29 @@
+pure fn in_i64(a: [int]) -> bool =
+  forall k in 0..len(a): -9223372036854775808 <= a[k] && a[k] <= 9223372036854775807;
+
+proved fn mean_floor(a: [int]) -> int
+  requires len(a) >= 1 && len(a) <= 50
+  requires in_i64(a)
+  ensures exists k in 0..len(a): a[k] <= result
+  ensures exists k in 0..len(a): result <= a[k]
+{
+  let n: int = len(a);
+  let s: int = 0;
+  let lo: int = a[0];
+  let hi: int = a[0];
+  let i: int = 0;
+  while i < n
+    invariant 0 <= i && i <= n
+    invariant exists k in 0..n: a[k] == lo
+    invariant exists k in 0..n: a[k] == hi
+    invariant i * lo <= s && s <= i * hi
+    invariant i == 0 ==> s == 0
+    decreases n - i
+  {
+    if a[i] < lo { lo = a[i]; }
+    if a[i] > hi { hi = a[i]; }
+    s = s + a[i];
+    i = i + 1;
+  }
+  return s / n;
+}

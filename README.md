@@ -20,6 +20,25 @@ It is a prototype written in Python on top of the Z3 and cvc5 SMT solvers. It ha
 
 See "What is proved, and what is still trusted" below.
 
+## Agents writing yor vs Python, TypeScript and Rust
+
+Same model, same prompt apart from the language, same tasks, scored by about 300 hidden tests per task that
+no agent saw; 120 task-runs per language over three rounds, 48 of them on held-out tasks sealed before the
+round that scored them. Full method, raw runs and harness: [bench/agents](bench/agents/README.md).
+
+| Language | Task-runs | Passed all hidden tests | Silent wrong answers | Tool findings before done | Median minutes per task |
+|---|---|---|---|---|---|
+| yor | 120 | 120 | 0 | 19 | 0.75 |
+| Python | 120 | 120 | 0 | 0 | 0.12 |
+| TypeScript | 120 | 120 | 0 | 0 | 0.14 |
+| Rust | 120 | 120 | 0 | 0 | 0.13 |
+
+yor does not beat the other three here. Every language passed every hidden test, including on cron, glob,
+poker, CSV, regex and order-book tasks, because agents in every language wrote a reference and fuzzed
+against it; yor took about five times as long per task, and its "tool findings" were mostly language
+friction, not bugs. The one thing only yor did: its run-time contracts rejected 16 hidden inputs that the
+test generator had produced outside the stated specs, which the other languages accepted silently.
+
 ## Quick start
 
 ```sh
@@ -238,6 +257,6 @@ yorc/certify.py    proof certificates (cvc5 proofs for the separate checker)
 yorc/cli.py        command line
 yorcert/           the separate checker and its rewrite rules: what a PROVED verdict rests on
 tests/             end-to-end tests
-bench/             edit-to-verdict timing
+bench/             edit-to-verdict timing; agents/: the cross-language agent experiment
 skills/yor/        agent skill: how to write yor and act on its verdicts
 ```

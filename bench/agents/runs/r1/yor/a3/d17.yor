@@ -1,0 +1,29 @@
+proved fn vending(events: [int]) -> int
+  ensures result >= 0 && result <= len(events)
+{
+  let credit: int = 0;
+  let sold: int = 0;
+  let i: int = 0;
+  while i < len(events)
+    invariant 0 <= i && i <= len(events)
+    invariant 0 <= sold && sold <= i
+    invariant 0 <= credit && credit <= 200
+    decreases len(events) - i
+  {
+    let e: int = events[i];
+    if e == 1 {
+      if credit + 25 <= 200 { credit = credit + 25; }
+    } else if e == 2 {
+      if credit + 100 <= 200 { credit = credit + 100; }
+    } else if e == 3 {
+      if credit >= 75 {
+        sold = sold + 1;
+        credit = credit - 75;
+      }
+    } else if e == 4 {
+      credit = 0;
+    }
+    i = i + 1;
+  }
+  return sold;
+}

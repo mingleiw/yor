@@ -1,0 +1,50 @@
+// x04: parse a dotted-decimal IPv4 address; -1 when invalid.
+
+tested fn is_digit_at(s: [int], p: int) -> bool
+  requires p >= 0
+  ensures result == (p < len(s) && 48 <= s[p] && s[p] <= 57)
+{
+  if p >= len(s) { return false; }
+  return 48 <= s[p] && s[p] <= 57;
+}
+
+tested fn ipv4(s: [int]) -> int
+  ensures -1 <= result && result <= 4294967295
+  ensures len(s) < 7 ==> result == -1
+{
+  let n: int = len(s);
+  let p: int = 0;
+  let part: int = 0;
+  let total: int = 0;
+  while part < 4
+    invariant 0 <= part && part <= 4
+    invariant 0 <= p && p <= n
+    invariant part > 0 ==> p >= 2 * part - 1
+    invariant 0 <= total
+    decreases 4 - part
+  {
+    if part > 0 {
+      if p >= n { return -1; }
+      if s[p] != 46 { return -1; }
+      p = p + 1;
+    }
+    let start: int = p;
+    let v: int = 0;
+    while is_digit_at(s, p)
+      invariant start <= p && p <= n
+      invariant 0 <= v
+      decreases n - p
+    {
+      v = v * 10 + (s[p] - 48);
+      p = p + 1;
+    }
+    let width: int = p - start;
+    if width < 1 || width > 3 { return -1; }
+    if width > 1 && s[start] == 48 { return -1; }
+    if v > 255 { return -1; }
+    total = total * 256 + v;
+    part = part + 1;
+  }
+  if p != n { return -1; }
+  return total;
+}

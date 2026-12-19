@@ -1,0 +1,221 @@
+struct Ver { ok: bool, d1: int, d2: int, dash: int, plus: int }
+
+pure fn is_digit(c: int) -> bool = '0' <= c && c <= '9';
+
+pure fn is_ident_char(c: int) -> bool =
+  ('0' <= c && c <= '9') || ('A' <= c && c <= 'Z') || ('a' <= c && c <= 'z') || c == '-';
+
+// s[lo..hi] is a non-empty run of digits with no leading zero (unless "0")
+tested fn valid_num(s: [int], lo: int, hi: int) -> bool
+  requires 0 <= lo && lo <= hi && hi <= len(s)
+{
+  if lo >= hi { return false; }
+  let i: int = lo;
+  let ok: bool = true;
+  while i < hi
+    invariant lo <= i && i <= hi
+    decreases hi - i
+  {
+    if !is_digit(s[i]) { ok = false; }
+    i = i + 1;
+  }
+  if ok && hi - lo > 1 && s[lo] == '0' { ok = false; }
+  return ok;
+}
+
+// s[lo..hi] is one or more non-empty identifiers separated by '.';
+// when numeric_rule, an all-digit identifier may not have a leading zero
+tested fn valid_idents(s: [int], lo: int, hi: int, numeric_rule: bool) -> bool
+  requires 0 <= lo && lo <= hi && hi <= len(s)
+{
+  if lo >= hi { return false; }
+  let ok: bool = true;
+  let start: int = lo;
+  let alldig: bool = true;
+  let i: int = lo;
+  while i <= hi
+    invariant lo <= i && i <= hi + 1
+    invariant lo <= start && start <= i
+    decreases hi + 1 - i
+  {
+    if i == hi || s[i] == '.' {
+      if i == start { ok = false; }
+      if numeric_rule && alldig && i - start > 1 && s[start] == '0' { ok = false; }
+      start = i + 1;
+      alldig = true;
+    } else {
+      if !is_ident_char(s[i]) { ok = false; }
+      if !is_digit(s[i]) { alldig = false; }
+    }
+    i = i + 1;
+  }
+  return ok;
+}
+
+tested fn find_from(s: [int], c: int, lo: int, hi: int) -> int
+  requires 0 <= lo && lo <= hi && hi <= len(s)
+  ensures lo <= result && result <= hi
+{
+  let i: int = lo;
+  let r: int = hi;
+  while i < hi
+    invariant lo <= i && i <= hi
+    invariant lo <= r && r <= hi
+    decreases hi - i
+  {
+    if s[i] == c && r == hi { r = i; }
+    i = i + 1;
+  }
+  return r;
+}
+
+tested fn parse_ver(s: [int]) -> Ver
+  ensures result.ok ==> (0 < result.d1 && result.d1 < result.d2 && result.d2 < result.dash
+                         && result.dash <= result.plus && result.plus <= len(s))
+{
+  let bad: Ver = Ver { ok: false, d1: 0, d2: 0, dash: 0, plus: 0 };
+  let n: int = len(s);
+  let plus: int = find_from(s, '+', 0, n);
+  let dash: int = find_from(s, '-', 0, plus);
+  let d1: int = find_from(s, '.', 0, dash);
+  if d1 >= dash { return bad; }
+  let d2: int = find_from(s, '.', d1 + 1, dash);
+  if d2 >= dash { return bad; }
+  if !valid_num(s, 0, d1) { return bad; }
+  if !valid_num(s, d1 + 1, d2) { return bad; }
+  if !valid_num(s, d2 + 1, dash) { return bad; }   // also rejects a third '.'
+  if dash < plus {
+    if !valid_idents(s, dash + 1, plus, true) { return bad; }
+  }
+  if plus < n {
+    if !valid_idents(s, plus + 1, n, false) { return bad; }
+  }
+  return Ver { ok: true, d1: d1, d2: d2, dash: dash, plus: plus };
+}
+
+// compare two digit runs without leading zeros numerically
+tested fn cmp_num(a: [int], alo: int, ahi: int, b: [int], blo: int, bhi: int) -> int
+  requires 0 <= alo && alo <= ahi && ahi <= len(a)
+  requires 0 <= blo && blo <= bhi && bhi <= len(b)
+  ensures -1 <= result && result <= 1
+{
+  if ahi - alo < bhi - blo { return -1; }
+  if ahi - alo > bhi - blo { return 1; }
+  return cmp_lex(a, alo, ahi, b, blo, bhi);
+}
+
+// ASCII order; a proper prefix is lower
+tested fn cmp_lex(a: [int], alo: int, ahi: int, b: [int], blo: int, bhi: int) -> int
+  requires 0 <= alo && alo <= ahi && ahi <= len(a)
+  requires 0 <= blo && blo <= bhi && bhi <= len(b)
+  ensures -1 <= result && result <= 1
+{
+  let i: int = 0;
+  let r: int = 0;
+  while i < ahi - alo && i < bhi - blo && r == 0
+    invariant 0 <= i
+    invariant -1 <= r && r <= 1
+    decreases ahi - alo - i
+  {
+    if a[alo + i] < b[blo + i] { r = -1; }
+    if a[alo + i] > b[blo + i] { r = 1; }
+    i = i + 1;
+  }
+  if r != 0 { return r; }
+  if ahi - alo < bhi - blo { return -1; }
+  if ahi - alo > bhi - blo { return 1; }
+  return 0;
+}
+
+tested fn all_digits(s: [int], lo: int, hi: int) -> bool
+  requires 0 <= lo && lo <= hi && hi <= len(s)
+{
+  let i: int = lo;
+  let ok: bool = true;
+  while i < hi
+    invariant lo <= i && i <= hi
+    decreases hi - i
+  {
+    if !is_digit(s[i]) { ok = false; }
+    i = i + 1;
+  }
+  return ok;
+}
+
+tested fn cmp_ident(a: [int], alo: int, ahi: int, b: [int], blo: int, bhi: int) -> int
+  requires 0 <= alo && alo <= ahi && ahi <= len(a)
+  requires 0 <= blo && blo <= bhi && bhi <= len(b)
+  ensures -1 <= result && result <= 1
+{
+  let na: bool = all_digits(a, alo, ahi);
+  let nb: bool = all_digits(b, blo, bhi);
+  if na && nb { return cmp_num(a, alo, ahi, b, blo, bhi); }
+  if na { return -1; }
+  if nb { return 1; }
+  return cmp_lex(a, alo, ahi, b, blo, bhi);
+}
+
+// compare two valid pre-release lists a[alo..ahi], b[blo..bhi]
+tested fn cmp_pre(a: [int], alo: int, ahi: int, b: [int], blo: int, bhi: int) -> int
+  requires 0 <= alo && alo <= ahi && ahi <= len(a)
+  requires 0 <= blo && blo <= bhi && bhi <= len(b)
+  ensures -1 <= result && result <= 1
+{
+  let i: int = alo;
+  let j: int = blo;
+  let r: int = 0;
+  let more: bool = true;
+  while more
+    invariant alo <= i && i <= ahi + 1
+    invariant blo <= j && j <= bhi + 1
+    invariant -1 <= r && r <= 1
+    decreases (ahi + 1 - i) + (bhi + 1 - j)
+  {
+    if i > ahi && j > bhi {
+      more = false;
+    } else {
+      if i > ahi {
+        r = -1;
+        more = false;
+      } else {
+        if j > bhi {
+          r = 1;
+          more = false;
+        } else {
+          let ie: int = find_from(a, '.', i, ahi);
+          let je: int = find_from(b, '.', j, bhi);
+          let c: int = cmp_ident(a, i, ie, b, j, je);
+          if c != 0 {
+            r = c;
+            more = false;
+          } else {
+            i = ie + 1;
+            j = je + 1;
+          }
+        }
+      }
+    }
+  }
+  return r;
+}
+
+tested fn semver_compare(a: [int], b: [int]) -> int
+  requires 0 <= len(a) && len(a) <= 80 && 0 <= len(b) && len(b) <= 80
+  ensures -1 <= result && result <= 2
+{
+  let va: Ver = parse_ver(a);
+  let vb: Ver = parse_ver(b);
+  if !va.ok || !vb.ok { return 2; }
+  let c: int = cmp_num(a, 0, va.d1, b, 0, vb.d1);
+  if c != 0 { return c; }
+  c = cmp_num(a, va.d1 + 1, va.d2, b, vb.d1 + 1, vb.d2);
+  if c != 0 { return c; }
+  c = cmp_num(a, va.d2 + 1, va.dash, b, vb.d2 + 1, vb.dash);
+  if c != 0 { return c; }
+  let pa: bool = va.dash < va.plus;
+  let pb: bool = vb.dash < vb.plus;
+  if pa && !pb { return -1; }
+  if !pa && pb { return 1; }
+  if !pa && !pb { return 0; }
+  return cmp_pre(a, va.dash + 1, va.plus, b, vb.dash + 1, vb.plus);
+}

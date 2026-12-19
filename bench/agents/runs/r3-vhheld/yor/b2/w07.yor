@@ -1,0 +1,214 @@
+// Limit order book.
+
+pure fn nargs(op: int) -> int =
+  if op == 1 || op == 5 then 3 else if op == 2 || op == 4 then 2 else if op == 3 then 1 else -1;
+
+struct Book {
+  side: [int],
+  price: [int],
+  qty: [int],
+  prio: [int],
+  alive: [bool],
+  nid: int,
+  nprio: int,
+  t: int,
+  q: int,
+  v: int
+}
+
+// index of the best resting order on side `sd` (0 buy: highest price; 1 sell:
+// lowest price; ties by earliest priority), or -1
+tested fn best(b: Book, sd: int) -> int
+  requires len(b.side) == len(b.alive) && len(b.price) == len(b.alive) && len(b.prio) == len(b.alive)
+  requires 0 <= b.nid && b.nid <= len(b.alive)
+  ensures -1 <= result && result < b.nid
+{
+  let bi: int = -1;
+  let k: int = 0;
+  while k < b.nid
+    decreases b.nid - k
+  {
+    if b.alive[k] && b.side[k] == sd {
+      if bi < 0 {
+        bi = k;
+      } else {
+        let better: bool = if sd == 0 then b.price[k] > b.price[bi] || (b.price[k] == b.price[bi] && b.prio[k] < b.prio[bi])
+                           else b.price[k] < b.price[bi] || (b.price[k] == b.price[bi] && b.prio[k] < b.prio[bi]);
+        if better { bi = k; }
+      }
+    }
+    k = k + 1;
+  }
+  return bi;
+}
+
+// match an incoming order (side sd, limit price px unless market) against
+// the book; returns the book with its remaining quantity stored in rem slot
+struct MatchOut {
+  b: Book,
+  rest: int
+}
+
+tested fn do_match(b0: Book, sd: int, px: int, qty0: int, market: bool) -> MatchOut
+  requires len(b0.side) == len(b0.alive) && len(b0.price) == len(b0.alive) && len(b0.prio) == len(b0.alive)
+  requires len(b0.qty) == len(b0.alive)
+  requires 0 <= b0.nid && b0.nid <= len(b0.alive)
+  requires sd == 0 || sd == 1
+  requires qty0 >= 0
+  ensures 0 <= result.rest && result.rest <= qty0
+{
+  let b: Book = b0;
+  let qty: int = qty0;
+  let go: bool = true;
+  while go && qty > 0
+    decreases qty
+  {
+    let o: int = best(b, 1 - sd);
+    if o < 0 {
+      go = false;
+    } else {
+      let ok: bool = market || (if sd == 0 then b.price[o] <= px else b.price[o] >= px);
+      if !ok {
+        go = false;
+      } else {
+        let tq: int = if qty < b.qty[o] then qty else b.qty[o];
+        if tq <= 0 {
+          go = false;
+        } else {
+          b.t = b.t + 1;
+          b.q = b.q + tq;
+          b.v = b.v + tq * b.price[o];
+          qty = qty - tq;
+          b.qty[o] = b.qty[o] - tq;
+          if b.qty[o] == 0 { b.alive[o] = false; }
+        }
+      }
+    }
+  }
+  return MatchOut { b: b, rest: qty };
+}
+
+tested fn order_book(ops: [int]) -> [int]
+  requires len(ops) <= 120
+  requires forall k in 0..len(ops): -10000000000 <= ops[k] && ops[k] <= 10000000000
+  ensures len(result) >= 1
+{
+  let n: int = len(ops);
+  // split into commands
+  let ncmd: int = 0;
+  let p: int = 0;
+  while p < n
+    decreases n - p
+  {
+    let na: int = nargs(ops[p]);
+    if na < 0 { return [-1]; }
+    if p + na >= n { return [-1]; }
+    ncmd = ncmd + 1;
+    p = p + 1 + na;
+  }
+  let status: [int] = [0; ncmd];
+  let b: Book = Book { side: [0; n + 1], price: [0; n + 1], qty: [0; n + 1], prio: [0; n + 1],
+                       alive: [false; n + 1], nid: 0, nprio: 0, t: 0, q: 0, v: 0 };
+  let ci: int = 0;
+  let i: int = 0;
+  while i < n && ci < ncmd
+    decreases n - i
+  {
+    let op: int = ops[i];
+    let na2: int = nargs(op);
+    if op == 1 || op == 5 {
+      let sd: int = ops[i + 1];
+      let px: int = ops[i + 2];
+      let qt: int = ops[i + 3];
+      if (sd == 0 || sd == 1) && 1 <= qt && qt <= 1000000000 && 1 <= px && px <= 1000000 && b.nid < n + 1 {
+        let id: int = b.nid;
+        b.nid = b.nid + 1;
+        let mo: MatchOut = do_match(b, sd, px, qt, false);
+        b = mo.b;
+        b.side[id] = sd;
+        b.price[id] = px;
+        if op == 1 && mo.rest > 0 {
+          b.nprio = b.nprio + 1;
+          b.qty[id] = mo.rest;
+          b.prio[id] = b.nprio;
+          b.alive[id] = true;
+        }
+        status[ci] = 1;
+      }
+    }
+    if op == 2 {
+      let sd2: int = ops[i + 1];
+      let qt2: int = ops[i + 2];
+      if (sd2 == 0 || sd2 == 1) && 1 <= qt2 && qt2 <= 1000000000 && b.nid < n + 1 {
+        if best(b, 1 - sd2) >= 0 {
+          let id2: int = b.nid;
+          b.nid = b.nid + 1;
+          b.side[id2] = sd2;
+          let mo2: MatchOut = do_match(b, sd2, 0, qt2, true);
+          b = mo2.b;
+          status[ci] = 1;
+        }
+      }
+    }
+    if op == 3 {
+      let cid: int = ops[i + 1];
+      if 1 <= cid && cid <= b.nid {
+        if b.alive[cid - 1] {
+          b.alive[cid - 1] = false;
+          status[ci] = 1;
+        }
+      }
+    }
+    if op == 4 {
+      let mid: int = ops[i + 1];
+      let mq: int = ops[i + 2];
+      if 1 <= mid && mid <= b.nid && 1 <= mq && mq <= 1000000000 {
+        if b.alive[mid - 1] {
+          if mq > b.qty[mid - 1] {
+            b.nprio = b.nprio + 1;
+            b.prio[mid - 1] = b.nprio;
+          }
+          b.qty[mid - 1] = mq;
+          status[ci] = 1;
+        }
+      }
+    }
+    ci = ci + 1;
+    i = i + 1 + na2;
+  }
+  let bb: int = 0;
+  let aa: int = 0;
+  let bq: int = 0;
+  let aq: int = 0;
+  let k: int = 0;
+  while k < b.nid
+    decreases b.nid - k
+  {
+    if b.alive[k] {
+      if b.side[k] == 0 {
+        if b.price[k] > bb { bb = b.price[k]; }
+        bq = bq + b.qty[k];
+      } else {
+        if aa == 0 || b.price[k] < aa { aa = b.price[k]; }
+        aq = aq + b.qty[k];
+      }
+    }
+    k = k + 1;
+  }
+  let res: [int] = [0; 7 + ncmd];
+  res[0] = b.t;
+  res[1] = b.q;
+  res[2] = b.v;
+  res[3] = bb;
+  res[4] = aa;
+  res[5] = bq;
+  res[6] = aq;
+  let m: int = 0;
+  while m < ncmd
+    decreases ncmd - m
+  {
+    res[7 + m] = status[m];
+    m = m + 1;
+  }
+  return res;
+}

@@ -1,0 +1,36 @@
+pure fn sorted(a: [int]) -> bool =
+  forall i in 0..len(a): forall j in i..len(a): a[i] <= a[j];
+
+// non-decreasing, stated on neighbours (cheap to check at run time)
+pure fn nondec(b: [int]) -> bool =
+  forall k in 0..len(b) - 1: b[k] <= b[k + 1];
+
+proved fn sorted_squares(a: [int]) -> [int]
+  requires sorted(a)
+  ensures len(result) == len(a)
+  ensures nondec(result)
+{
+  let n: int = len(a);
+  let b: [int] = [0; n];
+  let lo: int = 0;
+  let hi: int = n - 1;
+  while lo <= hi
+    invariant 0 <= lo && lo <= hi + 1 && hi < n
+    invariant len(b) == n
+    invariant forall k in hi - lo + 1..n - 1: b[k] <= b[k + 1]
+    invariant (hi - lo + 1 < n && lo <= hi) ==> (a[lo] * a[lo] <= b[hi - lo + 1] && a[hi] * a[hi] <= b[hi - lo + 1])
+    decreases hi - lo + 1
+  {
+    let pos: int = hi - lo;
+    let x: int = a[lo] * a[lo];
+    let y: int = a[hi] * a[hi];
+    if x > y {
+      b[pos] = x;
+      lo = lo + 1;
+    } else {
+      b[pos] = y;
+      hi = hi - 1;
+    }
+  }
+  return b;
+}

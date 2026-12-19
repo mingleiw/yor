@@ -1,0 +1,230 @@
+// Tokenizer for a small language.
+
+fn tk_digit(c: int) -> bool { return '0' <= c && c <= '9'; }
+
+fn tk_alpha(c: int) -> bool {
+  return ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || c == '_';
+}
+
+fn tk_hex(c: int) -> bool {
+  return tk_digit(c) || ('a' <= c && c <= 'f') || ('A' <= c && c <= 'F');
+}
+
+fn tk_at(s: [int], i: int) -> int {
+  if 0 <= i && i < len(s) { return s[i]; }
+  return -1;
+}
+
+// End of the longest D starting at i (s[i] must be a digit).
+fn tk_dend(s: [int], i: int) -> int {
+  let j: int = i + 1;
+  let going: bool = true;
+  while going {
+    if tk_digit(tk_at(s, j)) {
+      j = j + 1;
+    } else {
+      if tk_at(s, j) == '_' && tk_digit(tk_at(s, j + 1)) {
+        j = j + 2;
+      } else {
+        going = false;
+      }
+    }
+  }
+  return j;
+}
+
+// Number of digits in the D from i to e.
+fn tk_ndig(s: [int], i: int, e: int) -> int {
+  let c: int = 0;
+  let k: int = i;
+  while k < e {
+    if tk_digit(s[k]) { c = c + 1; }
+    k = k + 1;
+  }
+  return c;
+}
+
+// End of an exponent starting at j, or -1 if there is none.
+fn tk_exp(s: [int], j: int) -> int {
+  let c: int = tk_at(s, j);
+  if c != 'e' && c != 'E' { return -1; }
+  let k: int = j + 1;
+  if tk_at(s, k) == '+' || tk_at(s, k) == '-' { k = k + 1; }
+  if !tk_digit(tk_at(s, k)) { return -1; }
+  return tk_dend(s, k);
+}
+
+fn tk_kw(s: [int], i: int, e: int) -> bool {
+  let n: int = e - i;
+  if n == 2 {
+    if s[i] == 'i' && s[i + 1] == 'f' { return true; }
+    if s[i] == 'f' && s[i + 1] == 'n' { return true; }
+    return false;
+  }
+  if n == 3 {
+    if s[i] == 'f' && s[i + 1] == 'o' && s[i + 2] == 'r' { return true; }
+    if s[i] == 'l' && s[i + 1] == 'e' && s[i + 2] == 't' { return true; }
+    return false;
+  }
+  if n == 4 {
+    return s[i] == 'e' && s[i + 1] == 'l' && s[i + 2] == 's' && s[i + 3] == 'e';
+  }
+  if n == 5 {
+    return s[i] == 'w' && s[i + 1] == 'h' && s[i + 2] == 'i' && s[i + 3] == 'l' && s[i + 4] == 'e';
+  }
+  if n == 6 {
+    return s[i] == 'r' && s[i + 1] == 'e' && s[i + 2] == 't' && s[i + 3] == 'u' && s[i + 4] == 'r' && s[i + 5] == 'n';
+  }
+  return false;
+}
+
+// Length of the longest operator at i, or 0.
+fn tk_op(s: [int], i: int) -> int {
+  let a: int = tk_at(s, i);
+  let b: int = tk_at(s, i + 1);
+  let c: int = tk_at(s, i + 2);
+  if a == '<' && b == '<' && c == '=' { return 3; }
+  if a == '>' && b == '>' && c == '=' { return 3; }
+  if a == '.' && b == '.' && c == '.' { return 3; }
+  if b == '=' {
+    if a == '=' || a == '!' || a == '<' || a == '>' || a == '+' || a == '-' || a == '*' || a == '/' { return 2; }
+  }
+  if a == '&' && b == '&' { return 2; }
+  if a == '|' && b == '|' { return 2; }
+  if a == '<' && b == '<' { return 2; }
+  if a == '>' && b == '>' { return 2; }
+  if a == '+' && b == '+' { return 2; }
+  if a == '-' && b == '-' { return 2; }
+  if a == '-' && b == '>' { return 2; }
+  if a == ':' && b == ':' { return 2; }
+  if a == '+' || a == '-' || a == '*' || a == '/' || a == '%' || a == '=' || a == '<' || a == '>' { return 1; }
+  if a == '!' || a == '&' || a == '|' || a == '^' || a == '~' || a == '(' || a == ')' || a == '{' { return 1; }
+  if a == '}' || a == '[' || a == ']' || a == ';' || a == ',' || a == '.' || a == ':' { return 1; }
+  return 0;
+}
+
+fn tokenize(s: [int]) -> [int] {
+  let n: int = len(s);
+  let out: [int] = [0; n + 1];
+  let m: int = 0;
+  let i: int = 0;
+  while i < n {
+    let c: int = s[i];
+    let nx: int = tk_at(s, i + 1);
+    if c == ' ' || c == 9 || c == 10 || c == 13 {
+      i = i + 1;
+    } else { if c == '/' && nx == '/' {
+      let j: int = i + 2;
+      while j < n && s[j] != 10 { j = j + 1; }
+      i = j;
+    } else { if c == '/' && nx == '*' {
+      let j2: int = i + 2;
+      let depth: int = 1;
+      while depth > 0 {
+        if j2 >= n { return [-1, i]; }
+        if s[j2] == '/' && tk_at(s, j2 + 1) == '*' {
+          depth = depth + 1;
+          j2 = j2 + 2;
+        } else { if s[j2] == '*' && tk_at(s, j2 + 1) == '/' {
+          depth = depth - 1;
+          j2 = j2 + 2;
+        } else {
+          j2 = j2 + 1;
+        } }
+      }
+      i = j2;
+    } else { if tk_alpha(c) {
+      let j3: int = i + 1;
+      while j3 < n && (tk_alpha(s[j3]) || tk_digit(s[j3])) { j3 = j3 + 1; }
+      if tk_kw(s, i, j3) {
+        out[m] = 2000 + (j3 - i);
+      } else {
+        out[m] = 1000 + (j3 - i);
+      }
+      m = m + 1;
+      i = j3;
+    } else { if tk_digit(c) {
+      let e: int = 0;
+      let kind: int = 3;
+      let ishex: bool = false;
+      if c == '0' && (nx == 'x' || nx == 'X') && tk_hex(tk_at(s, i + 2)) {
+        ishex = true;
+        e = i + 3;
+        let hgo: bool = true;
+        while hgo {
+          if tk_hex(tk_at(s, e)) {
+            e = e + 1;
+          } else {
+            if tk_at(s, e) == '_' && tk_hex(tk_at(s, e + 1)) {
+              e = e + 2;
+            } else {
+              hgo = false;
+            }
+          }
+        }
+      } else {
+        let d1: int = tk_dend(s, i);
+        e = d1;
+        if tk_at(s, d1) == '.' && tk_digit(tk_at(s, d1 + 1)) {
+          let d2: int = tk_dend(s, d1 + 1);
+          e = d2;
+          kind = 4;
+          let x2: int = tk_exp(s, d2);
+          if x2 >= 0 { e = x2; }
+        } else {
+          let x1: int = tk_exp(s, d1);
+          if x1 >= 0 {
+            e = x1;
+            kind = 4;
+          }
+        }
+        if s[i] == '0' && tk_ndig(s, i, d1) >= 2 { return [-1, i]; }
+      }
+      let after: int = tk_at(s, e);
+      if tk_alpha(after) || tk_digit(after) { return [-1, i]; }
+      out[m] = kind * 1000 + (e - i);
+      m = m + 1;
+      i = e;
+    } else { if c == '"' {
+      let k: int = i + 1;
+      let open: bool = true;
+      while open {
+        if k >= n { return [-1, i]; }
+        let ch: int = s[k];
+        if ch == '"' {
+          open = false;
+        } else { if ch == 10 || ch == 13 {
+          return [-1, k];
+        } else { if ch == '\\' {
+          if k + 1 >= n { return [-1, i]; }
+          let es: int = s[k + 1];
+          if es == 'n' || es == 't' || es == 'r' || es == '0' || es == '\\' || es == '"' {
+            k = k + 2;
+          } else { if es == 'x' && tk_hex(tk_at(s, k + 2)) && tk_hex(tk_at(s, k + 3)) {
+            k = k + 4;
+          } else {
+            return [-1, k];
+          } }
+        } else {
+          k = k + 1;
+        } } }
+      }
+      out[m] = 5000 + (k - i + 1);
+      m = m + 1;
+      i = k + 1;
+    } else {
+      let ol: int = tk_op(s, i);
+      if ol == 0 { return [-1, i]; }
+      out[m] = 6000 + ol;
+      m = m + 1;
+      i = i + ol;
+    } } } } } }
+  }
+  let res: [int] = [0; m];
+  let q: int = 0;
+  while q < m {
+    res[q] = out[q];
+    q = q + 1;
+  }
+  return res;
+}

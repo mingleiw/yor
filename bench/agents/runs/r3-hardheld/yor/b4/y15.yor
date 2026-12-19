@@ -1,0 +1,52 @@
+// Room bookings with capacity: accept a request if every point of it is
+// covered by fewer than cap accepted bookings.
+
+tested fn bookings(req: [int], cap: int) -> [int]
+  requires len(req) % 2 == 0 && len(req) <= 40
+  requires 0 <= cap && cap <= 5
+  ensures len(result) <= len(req) / 2
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] < len(req) / 2
+  ensures forall k in 1..len(result): result[k - 1] < result[k]
+{
+  let n: int = len(req) / 2;
+  let acc: [bool] = [false; n];
+  let cnt: int = 0;
+  for i in 0..n {
+    let s: int = req[2 * i];
+    let e: int = req[2 * i + 1];
+    if s >= e {
+      acc[i] = true;
+      cnt = cnt + 1;
+    } else {
+      // the coverage over [s, e) is maximal at s or at some accepted start
+      // inside (s, e)
+      let ok: bool = true;
+      for p in 0..i + 1 {
+        let pt: int = if p == i then s else req[2 * p];
+        let inside: bool = p == i || (acc[p] && s < pt && pt < e);
+        if inside {
+          let c: int = 0;
+          for j in 0..i {
+            if acc[j] && req[2 * j] <= pt && pt < req[2 * j + 1] {
+              c = c + 1;
+            }
+          }
+          if c >= cap { ok = false; }
+        }
+      }
+      if ok {
+        acc[i] = true;
+        cnt = cnt + 1;
+      }
+    }
+  }
+  let res: [int] = [0; cnt];
+  let k: int = 0;
+  for i2 in 0..n {
+    if acc[i2] && k < cnt {
+      res[k] = i2;
+      k = k + 1;
+    }
+  }
+  return res;
+}

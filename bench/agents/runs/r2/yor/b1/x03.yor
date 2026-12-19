@@ -1,0 +1,179 @@
+// x03: evaluate an integer expression; [0, value] or [code, 0].
+// Phase 1 checks the syntax and turns the text into postfix order with a
+// shunting-yard pass (no recursion, so deep nesting and long unary-minus
+// chains are fine). Phase 2 evaluates the postfix code left to right, which
+// is exactly "left operand completely, then right operand, then the
+// operator", so the first error met is the one the spec wants.
+//
+// Postfix kinds: 0 number, 1 '+', 2 '-', 3 '*', 4 '/', 5 '%', 6 unary minus.
+// Operator stack also holds 7 for '('.
+
+tested fn prec(k: int) -> int
+  ensures result >= 0 && result <= 3
+{
+  if k == 1 || k == 2 { return 1; }
+  if k == 3 || k == 4 || k == 5 { return 2; }
+  if k == 6 { return 3; }
+  return 0;
+}
+
+// floor division, b != 0
+tested fn floor_div(a: int, b: int) -> int
+  requires b != 0
+  ensures b > 0 ==> (b * result <= a && a < b * result + b)
+  ensures b < 0 ==> (b * result >= a && a > b * result + b)
+{
+  let q: int = a / b;   // Euclidean: a == b * q + r with 0 <= r < |b|
+  if b < 0 && a - b * q != 0 { q = q - 1; }
+  return q;
+}
+
+tested fn eval_expr(s: [int]) -> [int]
+  ensures len(result) == 2
+  ensures 0 <= result[0] && result[0] <= 3
+  ensures result[0] != 0 ==> result[1] == 0
+{
+  let n: int = len(s);
+  let maxv: int = 9223372036854775807;
+  let minv: int = 0 - maxv - 1;
+
+  // ---- phase 1: syntax check and postfix conversion ----
+  let outk: [int] = [0; n + 1];
+  let outv: [int] = [0; n + 1];
+  let no: int = 0;
+  let ops: [int] = [0; n + 1];
+  let nops: int = 0;
+  let want_operand: bool = true;
+  let i: int = 0;
+  while i < n
+    invariant 0 <= i && i <= n
+    invariant 0 <= no && no <= i
+    invariant 0 <= nops && nops <= i
+    decreases n - i
+  {
+    let c: int = s[i];
+    if c == 32 {
+      i = i + 1;
+    } else if c >= 48 && c <= 57 {
+      if !want_operand { return [1, 0]; }
+      let v: int = 0;
+      while i < n && s[i] >= 48 && s[i] <= 57
+        invariant 0 <= i && i <= n
+        decreases n - i
+      {
+        v = v * 10 + (s[i] - 48);
+        i = i + 1;
+      }
+      outk[no] = 0;
+      outv[no] = v;
+      no = no + 1;
+      want_operand = false;
+    } else if c == 40 {
+      if !want_operand { return [1, 0]; }
+      ops[nops] = 7;
+      nops = nops + 1;
+      i = i + 1;
+    } else if c == 41 {
+      if want_operand { return [1, 0]; }
+      let found: bool = false;
+      while nops > 0 && !found
+        invariant 0 <= nops
+        decreases nops
+      {
+        nops = nops - 1;
+        if ops[nops] == 7 {
+          found = true;
+        } else {
+          outk[no] = ops[nops];
+          no = no + 1;
+        }
+      }
+      if !found { return [1, 0]; }
+      i = i + 1;
+    } else {
+      let k: int = 0;
+      if c == 43 { k = 1; }
+      if c == 45 { k = 2; }
+      if c == 42 { k = 3; }
+      if c == 47 { k = 4; }
+      if c == 37 { k = 5; }
+      if k == 0 { return [1, 0]; }
+      if want_operand {
+        if k != 2 { return [1, 0]; }
+        // unary minus: prefix, binds tightest, pops nothing
+        ops[nops] = 6;
+        nops = nops + 1;
+      } else {
+        let p: int = prec(k);
+        while nops > 0 && ops[nops - 1] != 7 && prec(ops[nops - 1]) >= p
+          invariant 0 <= nops
+          decreases nops
+        {
+          nops = nops - 1;
+          outk[no] = ops[nops];
+          no = no + 1;
+        }
+        ops[nops] = k;
+        nops = nops + 1;
+        want_operand = true;
+      }
+      i = i + 1;
+    }
+  }
+  if want_operand { return [1, 0]; }
+  while nops > 0
+    invariant 0 <= nops
+    decreases nops
+  {
+    nops = nops - 1;
+    if ops[nops] == 7 { return [1, 0]; }
+    outk[no] = ops[nops];
+    no = no + 1;
+  }
+
+  // ---- phase 2: evaluate the postfix code ----
+  let st: [int] = [0; n + 1];
+  let sp: int = 0;
+  let j: int = 0;
+  while j < no
+    invariant 0 <= j && j <= no
+    invariant 0 <= sp
+    decreases no - j
+  {
+    let k2: int = outk[j];
+    if k2 == 0 {
+      let lit: int = outv[j];
+      if lit > maxv { return [3, 0]; }
+      st[sp] = lit;
+      sp = sp + 1;
+    } else if k2 == 6 {
+      let neg: int = 0 - st[sp - 1];
+      if neg > maxv || neg < minv { return [3, 0]; }
+      st[sp - 1] = neg;
+    } else {
+      let b: int = st[sp - 1];
+      let a: int = st[sp - 2];
+      sp = sp - 1;
+      let r: int = 0;
+      if k2 == 1 {
+        r = a + b;
+      } else if k2 == 2 {
+        r = a - b;
+      } else if k2 == 3 {
+        r = a * b;
+      } else {
+        if b == 0 { return [2, 0]; }
+        let q: int = floor_div(a, b);
+        if k2 == 4 {
+          r = q;
+        } else {
+          r = a - b * q;
+        }
+      }
+      if r > maxv || r < minv { return [3, 0]; }
+      st[sp - 1] = r;
+    }
+    j = j + 1;
+  }
+  return [0, st[0]];
+}

@@ -1,0 +1,25 @@
+// Integer square root by binary search on [lo, hi).
+// Invariant: lo*lo <= n < hi*hi. sqrt(2^63 - 1) < 3037000500.
+proved fn isqrt(n: int) -> int
+  requires 0 <= n && n <= 9223372036854775807
+  ensures result >= 0
+  ensures result * result <= n
+  ensures (result + 1) * (result + 1) > n
+{
+  let lo: int = 0;
+  let hi: int = 3037000500;
+  while hi - lo > 1
+    invariant 0 <= lo && lo < hi
+    invariant lo * lo <= n
+    invariant hi * hi > n
+    decreases hi - lo
+  {
+    let mid: int = lo + (hi - lo) / 2;
+    if mid * mid <= n {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}

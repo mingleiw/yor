@@ -1,0 +1,8 @@
+proved fn midpoint(lo: int, hi: int) -> int
+  requires -9223372036854775808 <= lo && lo <= 9223372036854775807
+  requires -9223372036854775808 <= hi && hi <= 9223372036854775807
+  ensures 2 * result <= lo + hi
+  ensures lo + hi < 2 * result + 2
+{
+  return (lo + hi) / 2;
+}

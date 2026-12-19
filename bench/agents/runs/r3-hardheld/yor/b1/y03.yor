@@ -1,0 +1,117 @@
+pure fn is_digit(c: int) -> bool = '0' <= c && c <= '9';
+pure fn is_op(c: int) -> bool = c == '+' || c == '-' || c == '*' || c == '/' || c == '%';
+
+// Floor division (rounds toward negative infinity); b != 0.
+tested fn floor_div(a: int, b: int) -> int
+  requires b != 0
+  ensures b > 0 ==> b * result <= a && a < b * result + b
+  ensures b < 0 ==> b * result >= a && a > b * result + b
+{
+  let q: int = a / b;
+  let r: int = a - b * q;
+  if b < 0 && r != 0 {
+    return q - 1;
+  }
+  return q;
+}
+
+tested fn rpn(s: [int]) -> [int]
+  requires len(s) <= 120
+  requires forall k in 0..len(s): 0 <= s[k] && s[k] <= 127
+  ensures len(result) == 2
+  ensures 0 <= result[0] && result[0] <= 3
+  ensures result[0] != 0 ==> result[1] == 0
+{
+  let lo: int = -9223372036854775808;
+  let hi: int = 9223372036854775807;
+  let stack: [int] = [0; len(s) + 2];
+  let sp: int = 0;
+  let start: int = 0;
+  while start <= len(s)
+    invariant 0 <= start
+    invariant 0 <= sp && sp <= start / 2 + 1
+    decreases len(s) + 1 - start
+  {
+    // the token is s[start..e]
+    let e: int = start;
+    while e < len(s) && s[e] != ' '
+      invariant start <= e && e <= len(s)
+      decreases len(s) - e
+    {
+      e = e + 1;
+    }
+    let tl: int = e - start;
+    if tl == 0 {
+      return [1, 0];
+    }
+    if tl == 1 && is_op(s[start]) {
+      if sp < 2 {
+        return [1, 0];
+      }
+      let b: int = stack[sp - 1];
+      let a: int = stack[sp - 2];
+      let op: int = s[start];
+      let v: int = 0;
+      if op == '+' {
+        v = a + b;
+      } else {
+        if op == '-' {
+          v = a - b;
+        } else {
+          if op == '*' {
+            v = a * b;
+          } else {
+            if b == 0 {
+              return [2, 0];
+            }
+            let q: int = floor_div(a, b);
+            if op == '/' {
+              v = q;
+            } else {
+              v = a - b * q;
+            }
+          }
+        }
+      }
+      if v < lo || v > hi {
+        return [3, 0];
+      }
+      stack[sp - 2] = v;
+      sp = sp - 1;
+    } else {
+      let p: int = start;
+      let neg: bool = false;
+      if s[p] == '-' {
+        neg = true;
+        p = p + 1;
+      }
+      if p >= e {
+        return [1, 0];
+      }
+      let val: int = 0;
+      while p < e
+        invariant start <= p && p <= e
+        decreases e - p
+      {
+        if !is_digit(s[p]) {
+          return [1, 0];
+        }
+        val = val * 10 + (s[p] - '0');
+        p = p + 1;
+      }
+      if neg {
+        val = 0 - val;
+      }
+      if val < lo || val > hi {
+        return [3, 0];
+      }
+      stack[sp] = val;
+      sp = sp + 1;
+    }
+    start = e + 1;
+  }
+  if sp != 1 {
+    return [1, 0];
+  }
+  return [0, stack[0]];
+}

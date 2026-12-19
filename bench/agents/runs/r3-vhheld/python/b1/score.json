@@ -1,0 +1,34 @@
+{
+ "w01": {
+  "pass": true,
+  "failed": 0,
+  "total": 332,
+  "first_fail": [],
+  "secs": 0.12769412994384766,
+  "claimed": "DONE"
+ },
+ "w02": {
+  "pass": true,
+  "failed": 0,
+  "total": 342,
+  "first_fail": [],
+  "secs": 0.09441351890563965,
+  "claimed": "DONE"
+ },
+ "w03": {
+  "pass": true,
+  "failed": 0,
+  "total": 312,
+  "first_fail": [],
+  "secs": 0.5193908214569092,
+  "claimed": "DONE"
+ },
+ "w04": {
+  "pass": true,
+  "failed": 0,
+  "total": 346,
+  "first_fail": [],
+  "secs": 0.08099913597106934,
+  "claimed": "DONE"
+ }
+}

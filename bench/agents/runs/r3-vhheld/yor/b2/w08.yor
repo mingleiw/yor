@@ -1,0 +1,153 @@
+// ISBN-10 / ISBN-13 to ISBN-13 conversion.
+
+pure fn is_digit(c: int) -> bool = '0' <= c && c <= '9';
+pure fn is_sep(c: int) -> bool = c == '-' || c == ' ';
+
+// true when s starts with the code sequence p
+tested fn has_prefix(s: [int], p: [int]) -> bool
+{
+  if len(p) > len(s) { return false; }
+  let i: int = 0;
+  while i < len(p)
+    decreases len(p) - i
+  {
+    if s[i] != p[i] { return false; }
+    i = i + 1;
+  }
+  return true;
+}
+
+tested fn isbn13(s: [int]) -> int
+  requires len(s) <= 30
+  requires forall k in 0..len(s): 0 <= s[k] && s[k] <= 127
+  ensures result == -1 || result == -2 || result == -3 || result == -4 ||
+          (9780000000000 <= result && result <= 9799999999999)
+{
+  // label: 0 none or "ISBN ", 10 "ISBN-10 ", 13 "ISBN-13 "
+  let label: int = 0;
+  let start: int = 0;
+  if has_prefix(s, "ISBN-10 ") {
+    label = 10;
+    start = 8;
+  } else {
+    if has_prefix(s, "ISBN-13 ") {
+      label = 13;
+      start = 8;
+    } else {
+      if has_prefix(s, "ISBN ") {
+        start = 5;
+      }
+    }
+  }
+  let n: int = len(s);
+  // format checks on the body s[start..n]
+  let hyph: int = 0;
+  let spc: int = 0;
+  let i: int = start;
+  while i < n
+    decreases n - i
+  {
+    let c: int = s[i];
+    if !(is_digit(c) || c == 'X' || is_sep(c)) { return -1; }
+    if c == '-' { hyph = hyph + 1; }
+    if c == ' ' { spc = spc + 1; }
+    i = i + 1;
+  }
+  if hyph > 0 && spc > 0 { return -1; }
+  if n > start {
+    if is_sep(s[start]) || is_sep(s[n - 1]) { return -1; }
+  }
+  let j: int = start;
+  while j + 1 < n
+    decreases n - j
+  {
+    if is_sep(s[j]) && is_sep(s[j + 1]) { return -1; }
+    j = j + 1;
+  }
+  // t = body without separators; groups = lengths of groups
+  let t: [int] = [0; n + 1];
+  let tl: int = 0;
+  let glen: [int] = [0; n + 2];
+  let ng: int = 1;
+  let k: int = start;
+  while k < n
+    decreases n - k
+  {
+    if is_sep(s[k]) {
+      ng = ng + 1;
+    } else {
+      t[tl] = s[k];
+      tl = tl + 1;
+      glen[ng - 1] = glen[ng - 1] + 1;
+    }
+    k = k + 1;
+  }
+  if tl != 10 && tl != 13 { return -1; }
+  let m: int = 0;
+  while m < tl
+    decreases tl - m
+  {
+    if t[m] == 'X' && !(tl == 10 && m == 9) { return -1; }
+    m = m + 1;
+  }
+  if ng > 1 {
+    if tl == 10 {
+      if !(ng == 4 && glen[3] == 1) { return -1; }
+    } else {
+      if !(ng == 5 && glen[0] == 3 && glen[4] == 1) { return -1; }
+    }
+  }
+  // label
+  if label == 10 && tl != 10 { return -4; }
+  if label == 13 && tl != 13 { return -4; }
+  // prefix
+  if tl == 13 {
+    if !(t[0] == '9' && t[1] == '7' && (t[2] == '8' || t[2] == '9')) { return -3; }
+  }
+  if tl == 10 {
+    let sum10: int = 0;
+    let q: int = 0;
+    while q < 10
+      decreases 10 - q
+    {
+      let d: int = if t[q] == 'X' then 10 else t[q] - '0';
+      sum10 = sum10 + (10 - q) * d;
+      q = q + 1;
+    }
+    if sum10 % 11 != 0 { return -2; }
+    // build 978 + first nine
+    let u: [int] = [9, 7, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let w: int = 0;
+    while w < 9
+      decreases 9 - w
+    {
+      u[3 + w] = t[w] - '0';
+      w = w + 1;
+    }
+    let sm: int = 0;
+    let val: int = 0;
+    let z: int = 0;
+    while z < 12
+      decreases 12 - z
+    {
+      sm = sm + u[z] * (if z % 2 == 0 then 1 else 3);
+      val = val * 10 + u[z];
+      z = z + 1;
+    }
+    let chk: int = (10 - sm % 10) % 10;
+    return val * 10 + chk;
+  }
+  let sum13: int = 0;
+  let v13: int = 0;
+  let y: int = 0;
+  while y < 13
+    decreases 13 - y
+  {
+    let d13: int = t[y] - '0';
+    sum13 = sum13 + d13 * (if y % 2 == 0 then 1 else 3);
+    v13 = v13 * 10 + d13;
+    y = y + 1;
+  }
+  if sum13 % 10 != 0 { return -2; }
+  return v13;
+}

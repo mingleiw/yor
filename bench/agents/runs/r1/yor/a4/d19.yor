@@ -1,0 +1,11 @@
+proved fn clamp_add(a: int, b: int, lo: int, hi: int) -> int
+  requires lo <= hi
+  ensures a + b < lo ==> result == lo
+  ensures a + b > hi ==> result == hi
+  ensures (lo <= a + b && a + b <= hi) ==> result == a + b
+{
+  let s: int = a + b;
+  if s < lo { return lo; }
+  if s > hi { return hi; }
+  return s;
+}

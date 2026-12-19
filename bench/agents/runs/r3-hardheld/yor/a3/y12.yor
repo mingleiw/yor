@@ -1,0 +1,58 @@
+// fewest contiguous parts with every part sum <= cap (cap >= every element)
+tested fn parts_needed(a: [int], cap: int) -> int
+  requires len(a) >= 1
+  requires forall k in 0..len(a): 0 <= a[k] && a[k] <= cap
+  ensures 1 <= result && result <= len(a)
+{
+  let parts: int = 1;
+  let cur: int = 0;
+  let i: int = 0;
+  while i < len(a)
+    invariant 0 <= i && i <= len(a)
+    invariant 1 <= parts && parts <= i + 1 && (i == 0 || parts <= i)
+    decreases len(a) - i
+  {
+    if cur + a[i] > cap {
+      parts = parts + 1;
+      cur = a[i];
+    } else {
+      cur = cur + a[i];
+    }
+    i = i + 1;
+  }
+  return parts;
+}
+
+tested fn min_max_partition(a: [int], k: int) -> int
+  requires 1 <= k && k <= len(a) && len(a) <= 60
+  requires forall j in 0..len(a): 0 <= a[j] && a[j] <= 1000000000000
+  ensures result >= 0
+{
+  let lo: int = 0;
+  let hi: int = 0;
+  let i: int = 0;
+  while i < len(a)
+    invariant 0 <= i && i <= len(a)
+    invariant 0 <= lo && lo <= hi
+    invariant forall j in 0..i: a[j] <= lo
+    decreases len(a) - i
+  {
+    if a[i] > lo { lo = a[i]; }
+    hi = hi + a[i];
+    i = i + 1;
+  }
+  // answer in [lo, hi]; parts_needed(a, hi) == 1 <= k
+  while lo < hi
+    invariant 0 <= lo && lo <= hi
+    invariant forall j in 0..len(a): a[j] <= lo
+    decreases hi - lo
+  {
+    let mid: int = (lo + hi) / 2;
+    if parts_needed(a, mid) <= k {
+      hi = mid;
+    } else {
+      lo = mid + 1;
+    }
+  }
+  return lo;
+}

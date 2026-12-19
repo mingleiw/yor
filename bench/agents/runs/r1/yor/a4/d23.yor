@@ -1,0 +1,32 @@
+proved fn balance_index(a: [int]) -> int
+  ensures -1 <= result && result < len(a)
+  ensures len(a) == 0 ==> result == -1
+  ensures len(a) == 1 ==> result == 0
+{
+  let n: int = len(a);
+  let total: int = 0;
+  let i: int = 0;
+  while i < n
+    invariant 0 <= i && i <= n
+    invariant (n == 1 && i == 0) ==> total == 0
+    invariant (n == 1 && i == 1) ==> total == a[0]
+    decreases n - i
+  {
+    total = total + a[i];
+    i = i + 1;
+  }
+  // left = a[0] + ... + a[j-1]; right = a[j+1] + ... + a[n-1]
+  let left: int = 0;
+  let j: int = 0;
+  while j < n
+    invariant 0 <= j && j <= n
+    invariant n == 1 ==> (j == 0 && left == 0 && total == a[0])
+    decreases n - j
+  {
+    let right: int = total - left - a[j];
+    if left == right { return j; }
+    left = left + a[j];
+    j = j + 1;
+  }
+  return -1;
+}

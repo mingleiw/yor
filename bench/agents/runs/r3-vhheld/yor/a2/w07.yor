@@ -1,0 +1,169 @@
+// Limit order book.
+
+struct Ord { id: int, side: int, price: int, qty: int, prio: int, live: bool }
+
+pure fn arity(op: int) -> int =
+  if op == 1 then 3 else if op == 2 then 2 else if op == 3 then 1 else if op == 4 then 2 else if op == 5 then 3 else -1;
+
+fn order_book(ops: [int]) -> [int]
+  requires len(ops) <= 120
+  requires forall k in 0..len(ops): -10000000000 <= ops[k] && ops[k] <= 10000000000
+{
+  // split into commands
+  let ncmd: int = 0;
+  let p: int = 0;
+  let bad: bool = false;
+  while p < len(ops) && !bad {
+    let a: int = arity(ops[p]);
+    if a < 0 || p + a >= len(ops) {
+      bad = true;
+    } else {
+      ncmd = ncmd + 1;
+      p = p + a + 1;
+    }
+  }
+  if bad { return [-1]; }
+
+  let nb: int = 0;
+  // capacity: one slot per command is enough (each order rests at most once)
+  let bk: [Ord] = [Ord { id: 0, side: 0, price: 0, qty: 0, prio: 0, live: false }; ncmd + 1];
+  let nextid: int = 1;
+  let nextprio: int = 1;
+  let trades: int = 0;
+  let tq: int = 0;
+  let tv: int = 0;
+  let status: [int] = [0; ncmd];
+  let c: int = 0;
+  p = 0;
+  while p < len(ops) {
+    let op: int = ops[p];
+    if op == 1 || op == 2 || op == 5 {
+      let side: int = ops[p + 1];
+      let price: int = 0;
+      let qty: int = 0;
+      if op == 2 {
+        qty = ops[p + 2];
+        p = p + 3;
+      } else {
+        price = ops[p + 2];
+        qty = ops[p + 3];
+        p = p + 4;
+      }
+      let ok: bool = (side == 0 || side == 1) && 1 <= qty && qty <= 1000000000;
+      if op != 2 && !(1 <= price && price <= 1000000) { ok = false; }
+      if ok && op == 2 {
+        let any: bool = false;
+        for k in 0..nb {
+          if bk[k].live && bk[k].side != side { any = true; }
+        }
+        if !any { ok = false; }
+      }
+      if ok {
+        status[c] = 1;
+        let myid: int = nextid;
+        nextid = nextid + 1;
+        let left: int = qty;
+        let going: bool = true;
+        while left > 0 && going {
+          // best resting order on the other side
+          let best: int = -1;
+          for k in 0..nb {
+            if bk[k].live && bk[k].side != side {
+              if best < 0 {
+                best = k;
+              } else {
+                let better: bool = false;
+                if side == 0 {
+                  better = bk[k].price < bk[best].price || (bk[k].price == bk[best].price && bk[k].prio < bk[best].prio);
+                } else {
+                  better = bk[k].price > bk[best].price || (bk[k].price == bk[best].price && bk[k].prio < bk[best].prio);
+                }
+                if better { best = k; }
+              }
+            }
+          }
+          if best < 0 {
+            going = false;
+          } else {
+            let can: bool = true;
+            if op != 2 {
+              if side == 0 { can = bk[best].price <= price; } else { can = bk[best].price >= price; }
+            }
+            if !can {
+              going = false;
+            } else {
+              let tqty: int = if left < bk[best].qty then left else bk[best].qty;
+              trades = trades + 1;
+              tq = tq + tqty;
+              tv = tv + tqty * bk[best].price;
+              left = left - tqty;
+              bk[best].qty = bk[best].qty - tqty;
+              if bk[best].qty == 0 { bk[best].live = false; }
+            }
+          }
+        }
+        if op == 1 && left > 0 {
+          bk[nb] = Ord { id: myid, side: side, price: price, qty: left, prio: nextprio, live: true };
+          nb = nb + 1;
+          nextprio = nextprio + 1;
+        }
+      }
+    } else {
+      if op == 3 {
+        let id: int = ops[p + 1];
+        p = p + 2;
+        for k in 0..nb {
+          if bk[k].live && bk[k].id == id {
+            bk[k].live = false;
+            status[c] = 1;
+          }
+        }
+      } else {
+        // op == 4
+        let id2: int = ops[p + 1];
+        let nq: int = ops[p + 2];
+        p = p + 3;
+        if 1 <= nq && nq <= 1000000000 {
+          for k in 0..nb {
+            if bk[k].live && bk[k].id == id2 {
+              status[c] = 1;
+              if nq > bk[k].qty {
+                bk[k].prio = nextprio;
+                nextprio = nextprio + 1;
+              }
+              bk[k].qty = nq;
+            }
+          }
+        }
+      }
+    }
+    c = c + 1;
+  }
+  let bb: int = 0;
+  let aa: int = 0;
+  let bq: int = 0;
+  let aq: int = 0;
+  for k in 0..nb {
+    if bk[k].live {
+      if bk[k].side == 0 {
+        if bk[k].price > bb { bb = bk[k].price; }
+        bq = bq + bk[k].qty;
+      } else {
+        if aa == 0 || bk[k].price < aa { aa = bk[k].price; }
+        aq = aq + bk[k].qty;
+      }
+    }
+  }
+  let res: [int] = [0; 7 + ncmd];
+  res[0] = trades;
+  res[1] = tq;
+  res[2] = tv;
+  res[3] = bb;
+  res[4] = aa;
+  res[5] = bq;
+  res[6] = aq;
+  for k in 0..ncmd {
+    res[7 + k] = status[k];
+  }
+  return res;
+}

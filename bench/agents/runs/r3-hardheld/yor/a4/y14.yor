@@ -1,0 +1,73 @@
+// Least-frequently-used cache simulation; ties broken by least recent use.
+tested fn lfu(cap: int, ops: [int]) -> [int]
+  requires 0 <= cap && cap <= 10
+  ensures len(result) <= len(ops) / 3
+{
+  let c: int = if cap > 0 then cap else 0;
+  let keys: [int] = [0; c];
+  let vals: [int] = [0; c];
+  let cnt: [int] = [0; c];
+  let last: [int] = [0; c];
+  let size: int = 0;
+  let clock: int = 0;
+  let m: int = len(ops) / 3;
+  let outb: [int] = [0; m];
+  let nout: int = 0;
+  for t in 0..m {
+    let op: int = ops[3 * t];
+    let key: int = ops[3 * t + 1];
+    let val: int = ops[3 * t + 2];
+    if op == 1 || op == 2 {
+      let found: int = -1;
+      for i in 0..size {
+        if i < c && keys[i] == key { found = i; }
+      }
+      clock = clock + 1;
+      if op == 1 {
+        if found >= 0 && found < c {
+          if nout < m { outb[nout] = vals[found]; }
+          nout = nout + 1;
+          cnt[found] = cnt[found] + 1;
+          last[found] = clock;
+        } else {
+          if nout < m { outb[nout] = -1; }
+          nout = nout + 1;
+        }
+      } else {
+        if found >= 0 && found < c {
+          vals[found] = val;
+          cnt[found] = cnt[found] + 1;
+          last[found] = clock;
+        } else {
+          if c > 0 {
+            let slot: int = size;
+            if size >= c {
+              // evict smallest count, then least recently used
+              let best: int = 0;
+              for i in 1..c {
+                if cnt[i] < cnt[best] || (cnt[i] == cnt[best] && last[i] < last[best]) {
+                  best = i;
+                }
+              }
+              slot = best;
+            } else {
+              size = size + 1;
+            }
+            if 0 <= slot && slot < c {
+              keys[slot] = key;
+              vals[slot] = val;
+              cnt[slot] = 1;
+              last[slot] = clock;
+            }
+          }
+        }
+      }
+    }
+  }
+  let k: int = if nout < m then nout else m;
+  let out: [int] = [0; k];
+  for i in 0..k {
+    out[i] = outb[i];
+  }
+  return out;
+}

@@ -1,0 +1,343 @@
+// A tiny calculator over signed 64-bit integers.
+// Operator codes used below:
+//   1 **   2 <<   3 >>   4 +   5 -   6 *   7 /   8 %   9 &   10 |   11 ^
+//   12 ~ (unary)  13 =   14 ;   15 (   16 )   17 unary minus
+
+pure fn lo64() -> int = -9223372036854775808;
+pure fn hi64() -> int = 9223372036854775807;
+pure fn in64(x: int) -> bool = lo64() <= x && x <= hi64();
+
+// binding strength of an operator on the stack (higher binds tighter)
+pure fn prec(op: int) -> int =
+  if op == 10 then 1 else if op == 11 then 2 else if op == 9 then 3
+  else if op == 2 || op == 3 then 4 else if op == 4 || op == 5 then 5
+  else if op == 6 || op == 7 || op == 8 then 6 else if op == 12 || op == 17 then 7
+  else if op == 1 then 8 else 0;
+
+pure fn is_binop(op: int) -> bool = 1 <= op && op <= 11;
+
+// 2^b for 0 <= b
+tested fn pow2(b: int) -> int
+  requires 0 <= b && b <= 64
+  ensures result >= 1
+{
+  let r: int = 1;
+  for i in 0..b {
+    r = r * 2;
+  }
+  return r;
+}
+
+// &, |, ^ on 64-bit two's-complement patterns; which is 9, 10 or 11
+tested fn bitop(a: int, b: int, which: int) -> int
+  requires -9223372036854775808 <= a && a <= 9223372036854775807
+  requires -9223372036854775808 <= b && b <= 9223372036854775807
+  requires which == 9 || which == 10 || which == 11
+  ensures in64(result)
+{
+  let m: int = 18446744073709551616;
+  let x: int = a % m;
+  let y: int = b % m;
+  let r: int = 0;
+  let bit: int = 1;
+  for i in 0..64
+    invariant 0 <= r && r < bit
+  {
+    let xb: int = x % 2;
+    let yb: int = y % 2;
+    let rb: int = if which == 9 then (if xb == 1 && yb == 1 then 1 else 0)
+                  else if which == 10 then (if xb == 1 || yb == 1 then 1 else 0)
+                  else (if xb != yb then 1 else 0);
+    r = r + rb * bit;
+    bit = bit * 2;
+    x = x / 2;
+    y = y / 2;
+  }
+  if r >= 9223372036854775808 { return r - m; }
+  return r;
+}
+
+// result of one binary operation: code 0 and a value, or an error code
+struct Res { code: int, val: int }
+
+tested fn apply(op: int, a: int, b: int) -> Res
+  requires 1 <= op && op <= 11
+  requires -9223372036854775808 <= a && a <= 9223372036854775807
+  requires -9223372036854775808 <= b && b <= 9223372036854775807
+  ensures result.code == 0 ==> in64(result.val)
+{
+  let v: int = 0;
+  if op == 4 { v = a + b; }
+  if op == 5 { v = a - b; }
+  if op == 6 { v = a * b; }
+  if op == 7 || op == 8 {
+    if b == 0 { return Res { code: 2, val: 0 }; }
+    if op == 7 { v = a / b; } else { v = a % b; }
+  }
+  if op == 9 || op == 10 || op == 11 { v = bitop(a, b, op); }
+  if op == 2 || op == 3 {
+    if b < 0 || b > 63 { return Res { code: 5, val: 0 }; }
+    if op == 2 { v = a * pow2(b); } else { v = a / pow2(b); }
+  }
+  if op == 1 {
+    if b < 0 { return Res { code: 4, val: 0 }; }
+    if a == 0 {
+      v = if b == 0 then 1 else 0;
+    } else {
+      if a == 1 {
+        v = 1;
+      } else {
+        if a == -1 {
+          v = if b % 2 == 0 then 1 else -1;
+        } else {
+          // |a| >= 2: a ** b >= 2 ** b in size, so b > 64 always overflows
+          if b > 64 { return Res { code: 3, val: 0 }; }
+          let pw: int = 1;
+          for i in 0..b {
+            pw = pw * a;
+          }
+          v = pw;
+        }
+      }
+    }
+  }
+  if !in64(v) { return Res { code: 3, val: 0 }; }
+  return Res { code: 0, val: v };
+}
+
+tested fn calc_program(s: [int]) -> [int]
+  requires len(s) <= 120
+  requires forall k in 0..len(s): 0 <= s[k] && s[k] <= 127
+  ensures len(result) == 2
+  ensures 0 <= result[0] && result[0] <= 6
+  ensures result[0] != 0 ==> result[1] == 0
+  ensures result[0] == 0 ==> in64(result[1])
+{
+  let n: int = len(s);
+  // ---- tokens: kind 0 number, 1 name, 2 operator
+  let tk: [int] = [0; n + 1];
+  let tv: [int] = [0; n + 1];
+  let nt: int = 0;
+  let i: int = 0;
+  while i < n
+    decreases n - i
+  {
+    let c: int = s[i];
+    if c == ' ' {
+      i = i + 1;
+    } else {
+      if '0' <= c && c <= '9' {
+        let num: int = 0;
+        let j: int = i;
+        while j < n && '0' <= s[j] && s[j] <= '9'
+          decreases n - j
+        {
+          num = num * 10 + (s[j] - '0');
+          j = j + 1;
+        }
+        tk[nt] = 0;
+        tv[nt] = num;
+        nt = nt + 1;
+        i = j;
+      } else {
+        if 'a' <= c && c <= 'z' {
+          tk[nt] = 1;
+          tv[nt] = c - 'a';
+          nt = nt + 1;
+          i = i + 1;
+        } else {
+          let nx: int = if i + 1 < n then s[i + 1] else -1;
+          let op: int = 0;
+          let w: int = 1;
+          if c == '*' && nx == '*' { op = 1; w = 2; }
+          else { if c == '<' && nx == '<' { op = 2; w = 2; }
+          else { if c == '>' && nx == '>' { op = 3; w = 2; }
+          else { if c == '+' { op = 4; }
+          else { if c == '-' { op = 5; }
+          else { if c == '*' { op = 6; }
+          else { if c == '/' { op = 7; }
+          else { if c == '%' { op = 8; }
+          else { if c == '&' { op = 9; }
+          else { if c == '|' { op = 10; }
+          else { if c == '^' { op = 11; }
+          else { if c == '~' { op = 12; }
+          else { if c == '=' { op = 13; }
+          else { if c == ';' { op = 14; }
+          else { if c == '(' { op = 15; }
+          else { if c == ')' { op = 16; } } } } } } } } } } } } } } } }
+          if op == 0 { return [1, 0]; }
+          tk[nt] = 2;
+          tv[nt] = op;
+          nt = nt + 1;
+          i = i + w;
+        }
+      }
+    }
+  }
+  // ---- parse every statement to postfix (shunting-yard)
+  // postfix item kinds: 0 literal, 1 variable, 2 binary op, 3 unary op
+  let pk: [int] = [0; nt + 1];
+  let pv: [int] = [0; nt + 1];
+  let np: int = 0;
+  let sstart: [int] = [0; nt + 2];   // postfix start of each statement
+  let send: [int] = [0; nt + 2];     // postfix end
+  let starget: [int] = [0; nt + 2];  // assigned variable, or -1
+  let ns: int = 0;
+  let stack: [int] = [0; nt + 1];
+  let t: int = 0;
+  let more: bool = true;
+  while more
+    decreases nt + 1 - t
+  {
+    // statement is tokens t..e (exclusive), e at ';' or nt
+    let e: int = t;
+    while e < nt && !(tk[e] == 2 && tv[e] == 14)
+      decreases nt - e
+    {
+      e = e + 1;
+    }
+    let a: int = t;
+    starget[ns] = -1;
+    if e - t >= 2 && tk[t] == 1 && tk[t + 1] == 2 && tv[t + 1] == 13 {
+      starget[ns] = tv[t];
+      a = t + 2;
+    }
+    sstart[ns] = np;
+    let sp: int = 0;
+    let expect: bool = true;
+    let q: int = a;
+    while q < e
+      decreases e - q
+    {
+      let kind: int = tk[q];
+      let val: int = tv[q];
+      if kind == 0 || kind == 1 {
+        if !expect { return [1, 0]; }
+        pk[np] = kind;
+        pv[np] = val;
+        np = np + 1;
+        expect = false;
+      } else {
+        if val == 15 {
+          if !expect { return [1, 0]; }
+          stack[sp] = 15;
+          sp = sp + 1;
+        } else {
+          if val == 16 {
+            if expect { return [1, 0]; }
+            let found: bool = false;
+            while sp > 0 && !found
+              decreases sp + (if found then 0 else 1)
+            {
+              let top: int = stack[sp - 1];
+              sp = sp - 1;
+              if top == 15 {
+                found = true;
+              } else {
+                pk[np] = if top == 12 || top == 17 then 3 else 2;
+                pv[np] = top;
+                np = np + 1;
+              }
+            }
+            if !found { return [1, 0]; }
+          } else {
+            if expect {
+              if val == 5 || val == 12 {
+                stack[sp] = if val == 5 then 17 else 12;
+                sp = sp + 1;
+              } else {
+                return [1, 0];
+              }
+            } else {
+              if !is_binop(val) { return [1, 0]; }
+              let pr: int = prec(val);
+              let popping: bool = true;
+              while sp > 0 && popping
+                decreases sp
+              {
+                let top2: int = stack[sp - 1];
+                if top2 != 15 && (prec(top2) > pr || (prec(top2) == pr && val != 1)) {
+                  pk[np] = if top2 == 12 || top2 == 17 then 3 else 2;
+                  pv[np] = top2;
+                  np = np + 1;
+                  sp = sp - 1;
+                } else {
+                  popping = false;
+                }
+              }
+              stack[sp] = val;
+              sp = sp + 1;
+              expect = true;
+            }
+          }
+        }
+      }
+      q = q + 1;
+    }
+    if expect { return [1, 0]; }
+    while sp > 0
+      decreases sp
+    {
+      let top3: int = stack[sp - 1];
+      if top3 == 15 { return [1, 0]; }
+      pk[np] = if top3 == 12 || top3 == 17 then 3 else 2;
+      pv[np] = top3;
+      np = np + 1;
+      sp = sp - 1;
+    }
+    send[ns] = np;
+    ns = ns + 1;
+    if e < nt {
+      t = e + 1;
+    } else {
+      more = false;
+    }
+  }
+  // ---- evaluate
+  let vars: [int] = [0; 26];
+  let set: [bool] = [false; 26];
+  let vs: [int] = [0; nt + 1];
+  let last: int = 0;
+  for si in 0..ns {
+    let vsp: int = 0;
+    let x: int = sstart[si];
+    while x < send[si]
+      decreases send[si] - x
+    {
+      let k2: int = pk[x];
+      let v2: int = pv[x];
+      if k2 == 0 {
+        if v2 > hi64() { return [3, 0]; }
+        vs[vsp] = v2;
+        vsp = vsp + 1;
+      }
+      if k2 == 1 {
+        if !set[v2] { return [6, 0]; }
+        vs[vsp] = vars[v2];
+        vsp = vsp + 1;
+      }
+      if k2 == 3 {
+        let u: int = vs[vsp - 1];
+        if v2 == 12 {
+          vs[vsp - 1] = -u - 1;
+        } else {
+          if !in64(-u) { return [3, 0]; }
+          vs[vsp - 1] = -u;
+        }
+      }
+      if k2 == 2 {
+        let r: Res = apply(v2, vs[vsp - 2], vs[vsp - 1]);
+        if r.code != 0 { return [r.code, 0]; }
+        vs[vsp - 2] = r.val;
+        vsp = vsp - 1;
+      }
+      x = x + 1;
+    }
+    last = vs[0];
+    if starget[si] >= 0 {
+      vars[starget[si]] = last;
+      set[starget[si]] = true;
+    }
+  }
+  return [0, last];
+}

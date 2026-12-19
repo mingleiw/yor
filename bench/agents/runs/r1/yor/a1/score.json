@@ -1,0 +1,50 @@
+{
+ "d01": {
+  "pass": true,
+  "failed": 0,
+  "total": 306,
+  "first_fail": [],
+  "secs": 1.107968807220459,
+  "claimed": "DONE"
+ },
+ "d02": {
+  "pass": true,
+  "failed": 0,
+  "total": 306,
+  "first_fail": [],
+  "secs": 1.075127124786377,
+  "claimed": "DONE"
+ },
+ "d03": {
+  "pass": true,
+  "failed": 0,
+  "total": 309,
+  "first_fail": [],
+  "secs": 0.06075906753540039,
+  "claimed": "DONE"
+ },
+ "d04": {
+  "pass": true,
+  "failed": 0,
+  "total": 308,
+  "first_fail": [],
+  "secs": 0.09264254570007324,
+  "claimed": "DONE"
+ },
+ "d05": {
+  "pass": true,
+  "failed": 0,
+  "total": 306,
+  "first_fail": [],
+  "secs": 0.35920262336730957,
+  "claimed": "DONE"
+ },
+ "d06": {
+  "pass": true,
+  "failed": 0,
+  "total": 309,
+  "first_fail": [],
+  "secs": 0.13378524780273438,
+  "claimed": "DONE"
+ }
+}

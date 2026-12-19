@@ -1,0 +1,40 @@
+// x04: parse a dotted-decimal IPv4 address, or -1 if invalid.
+
+tested fn ipv4(s: [int]) -> int
+  ensures result >= -1 && result <= 4294967295
+{
+  let n: int = len(s);
+  let pos: int = 0;
+  let total: int = 0;
+  let part: int = 0;
+  while part < 4
+    invariant 0 <= part && part <= 4
+    invariant 0 <= pos && pos <= n
+    invariant 0 <= total
+    decreases 4 - part
+  {
+    if part > 0 {
+      if pos >= n { return -1; }
+      if s[pos] != 46 { return -1; }
+      pos = pos + 1;
+    }
+    let start: int = pos;
+    let v: int = 0;
+    while pos < n && s[pos] >= 48 && s[pos] <= 57 && pos - start < 4
+      invariant start <= pos && pos <= n
+      invariant 0 <= v
+      decreases n - pos
+    {
+      v = v * 10 + (s[pos] - 48);
+      pos = pos + 1;
+    }
+    let digits: int = pos - start;
+    if digits < 1 || digits > 3 { return -1; }
+    if digits > 1 && s[start] == 48 { return -1; }
+    if v > 255 { return -1; }
+    total = total * 256 + v;
+    part = part + 1;
+  }
+  if pos != n { return -1; }
+  return total;
+}

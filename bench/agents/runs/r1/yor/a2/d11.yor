@@ -1,0 +1,19 @@
+proved fn lower_bound(a: [int], x: int) -> int
+  ensures 0 <= result && result <= len(a)
+  ensures forall k in 0..result: a[k] < x
+  ensures result < len(a) ==> a[result] >= x
+{
+  let n: int = len(a);
+  let i: int = 0;
+  while i < n
+    invariant 0 <= i && i <= n
+    invariant forall k in 0..i: a[k] < x
+    decreases n - i
+  {
+    if a[i] >= x {
+      return i;
+    }
+    i = i + 1;
+  }
+  return n;
+}

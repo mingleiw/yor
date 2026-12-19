@@ -1,0 +1,39 @@
+// Day of the month of the n-th (or n-th from last) weekday wd in month m of year y.
+pure fn is_leap(y: int) -> bool = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+
+pure fn month_len(y: int, m: int) -> int =
+  if m == 2 then (if is_leap(y) then 29 else 28)
+  else (if m == 4 || m == 6 || m == 9 || m == 11 then 30 else 31);
+
+// days in months 1..m-1 of a non-leap year
+pure fn days_before(m: int) -> int =
+  if m <= 1 then 0 else if m == 2 then 31 else if m == 3 then 59 else if m == 4 then 90
+  else if m == 5 then 120 else if m == 6 then 151 else if m == 7 then 181
+  else if m == 8 then 212 else if m == 9 then 243 else if m == 10 then 273
+  else if m == 11 then 304 else 334;
+
+tested fn nth_weekday(y: int, m: int, n: int, wd: int) -> int
+  ensures result == 0 || (1 <= result && result <= 31)
+  ensures (m < 1 || m > 12 || n == 0 || n > 5 || n < -5 || wd < 0 || wd > 6) ==> result == 0
+{
+  if m < 1 || m > 12 { return 0; }
+  if wd < 0 || wd > 6 { return 0; }
+  if n == 0 || n > 5 || n < -5 { return 0; }
+  let py: int = y - 1;
+  let days: int = 365 * py + py / 4 - py / 100 + py / 400 + days_before(m);
+  if m > 2 && is_leap(y) { days = days + 1; }
+  // days = number of days from 0001-01-01 to the 1st of the month; 0 is Monday
+  let w1: int = days % 7;
+  let ml: int = month_len(y, m);
+  if n > 0 {
+    let first: int = 1 + (wd - w1 + 7) % 7;
+    let d: int = first + 7 * (n - 1);
+    if d <= ml { return d; }
+    return 0;
+  }
+  let wl: int = (w1 + ml - 1) % 7;
+  let lastd: int = ml - (wl - wd + 7) % 7;
+  let d2: int = lastd - 7 * (0 - n - 1);
+  if d2 >= 1 { return d2; }
+  return 0;
+}

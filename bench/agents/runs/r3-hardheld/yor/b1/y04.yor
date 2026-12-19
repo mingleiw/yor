@@ -1,0 +1,103 @@
+// Value of a hex digit, or -1.
+pure fn hexval(c: int) -> int =
+  if '0' <= c && c <= '9' then c - '0' else
+  (if 'a' <= c && c <= 'f' then c - 'a' + 10 else
+  (if 'A' <= c && c <= 'F' then c - 'A' + 10 else -1));
+
+struct Groups { ok: bool, n: int, g: [int] }
+
+// Parse s[lo..hi] as groups of 1..4 hex digits joined by single ':'.
+// An empty range is zero groups. At most 8 groups are accepted.
+tested fn parse_groups(s: [int], lo: int, hi: int) -> Groups
+  requires 0 <= lo && lo <= hi && hi <= len(s)
+  ensures len(result.g) == 8
+  ensures result.ok ==> 0 <= result.n && result.n <= 8
+  ensures result.ok ==> (forall k in 0..8: 0 <= result.g[k] && result.g[k] <= 65535)
+{
+  let g: [int] = [0; 8];
+  let n: int = 0;
+  if lo == hi {
+    return Groups { ok: true, n: 0, g: g };
+  }
+  let p: int = lo;
+  while p <= hi
+    invariant lo <= p
+    invariant 0 <= n && n <= 8
+    invariant forall k in 0..8: 0 <= g[k] && g[k] <= 65535
+    decreases hi + 1 - p
+  {
+    let v: int = 0;
+    let d: int = 0;
+    while p < hi && s[p] != ':'
+      invariant lo <= p && p <= hi
+      invariant 0 <= d && d <= 4
+      invariant 0 <= v && v <= 65535
+      decreases hi - p
+    {
+      let h: int = hexval(s[p]);
+      if h < 0 || d >= 4 {
+        return Groups { ok: false, n: 0, g: g };
+      }
+      v = v * 16 + h;
+      d = d + 1;
+      p = p + 1;
+    }
+    if d == 0 || n >= 8 {
+      return Groups { ok: false, n: 0, g: g };
+    }
+    g[n] = v;
+    n = n + 1;
+    p = p + 1;
+  }
+  return Groups { ok: true, n: n, g: g };
+}
+
+tested fn ipv6(s: [int]) -> [int]
+  requires len(s) <= 60
+  requires forall k in 0..len(s): 0 <= s[k] && s[k] <= 127
+  ensures len(result) == 8 || (len(result) == 1 && result[0] == -1)
+  ensures len(result) == 8 ==> (forall k in 0..8: 0 <= result[k] && result[k] <= 65535)
+{
+  let bad: [int] = [-1];
+  // find "::" occurrences (overlapping ones count separately)
+  let count: int = 0;
+  let pos: int = -1;
+  let i: int = 0;
+  while i + 1 < len(s)
+    invariant 0 <= i
+    invariant 0 <= count
+    decreases len(s) - i
+  {
+    if s[i] == ':' && s[i + 1] == ':' {
+      count = count + 1;
+      pos = i;
+    }
+    i = i + 1;
+  }
+  if count > 1 {
+    return bad;
+  }
+  if count == 0 {
+    if len(s) == 0 {
+      return bad;
+    }
+    let all: Groups = parse_groups(s, 0, len(s));
+    if !all.ok || all.n != 8 {
+      return bad;
+    }
+    return all.g;
+  }
+  let left: Groups = parse_groups(s, 0, pos);
+  let right: Groups = parse_groups(s, pos + 2, len(s));
+  if !left.ok || !right.ok || left.n + right.n > 7 {
+    return bad;
+  }
+  let out: [int] = [0; 8];
+  for k in 0..left.n {
+    out[k] = left.g[k];
+  }
+  for k in 0..right.n {
+    out[8 - right.n + k] = right.g[k];
+  }
+  return out;
+}

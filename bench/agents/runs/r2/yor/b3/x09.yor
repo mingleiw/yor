@@ -1,0 +1,43 @@
+pure fn is_leap(y: int) -> bool =
+  (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+
+pure fn valid_date(y: int, m: int, d: int) -> bool =
+  1 <= y && y <= 9999 && 1 <= m && m <= 12 && 1 <= d && d <= 31
+  && ((m == 4 || m == 6 || m == 9 || m == 11) ==> d <= 30)
+  && (m == 2 ==> (d <= 28 || (d == 29 && is_leap(y))));
+
+proved fn days_in_month(y: int, m: int) -> int
+  requires 1 <= m && m <= 12
+  ensures m == 2 && is_leap(y) ==> result == 29
+  ensures m == 2 && !is_leap(y) ==> result == 28
+  ensures (m == 4 || m == 6 || m == 9 || m == 11) ==> result == 30
+  ensures (m != 2 && m != 4 && m != 6 && m != 9 && m != 11) ==> result == 31
+{
+  if m == 2 {
+    if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 { return 29; }
+    return 28;
+  }
+  if m == 4 || m == 6 || m == 9 || m == 11 { return 30; }
+  return 31;
+}
+
+proved fn add_months(y: int, m: int, d: int, k: int) -> [int]
+  requires valid_date(y, m, d)
+  requires -1000000 <= k && k <= 1000000
+  ensures len(result) == 3
+  ensures (result[0] == 0 && result[1] == 0 && result[2] == 0) || valid_date(result[0], result[1], result[2])
+  ensures result[0] != 0 ==> result[0] * 12 + result[1] - 1 == y * 12 + m - 1 + k
+  ensures result[0] == 0 ==> (y * 12 + m - 1 + k < 12 || y * 12 + m - 1 + k >= 120000)
+  ensures result[0] != 0 ==> (result[2] == d || (result[2] < d && !valid_date(result[0], result[1], result[2] + 1)))
+{
+  let total: int = y * 12 + (m - 1) + k;
+  let ny: int = total / 12;
+  let nm: int = total % 12 + 1;
+  if ny < 1 || ny > 9999 {
+    return [0, 0, 0];
+  }
+  let dim: int = days_in_month(ny, nm);
+  let nd: int = d;
+  if nd > dim { nd = dim; }
+  return [ny, nm, nd];
+}

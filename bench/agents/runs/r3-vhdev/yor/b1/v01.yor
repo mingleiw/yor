@@ -1,0 +1,277 @@
+// v01: next time matched by a cron expression.
+
+struct Rng { lo: int, hi: int, step: int, ok: bool }
+
+// field kinds: 0 minute, 1 hour, 2 day of month, 3 month, 4 day of week
+pure fn fmin(kind: int) -> int = if kind == 2 || kind == 3 then 1 else 0;
+
+pure fn fmax(kind: int) -> int =
+  if kind == 0 then 59 else (if kind == 1 then 23 else (if kind == 2 then 31 else (if kind == 3 then 12 else 6)));
+
+// largest value allowed for V and W (7 is allowed in the day-of-week field)
+pure fn vmax(kind: int) -> int = if kind == 4 then 7 else fmax(kind);
+
+pure fn is_digit(c: int) -> bool = 48 <= c && c <= 57;
+
+pure fn is_leap(y: int) -> bool = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+
+pure fn year_len(y: int) -> int = if is_leap(y) then 366 else 365;
+
+pure fn month_len(y: int, m: int) -> int =
+  if m == 2 then (if is_leap(y) then 29 else 28)
+  else (if m == 4 || m == 6 || m == 9 || m == 11 then 30 else 31);
+
+// value of the 3-letter name at e[a..a+3) in the given field, or -1
+tested fn name_value(e: [int], a: int, kind: int) -> int
+  requires 0 <= a && a + 3 <= len(e)
+{
+  let names: [int] = "JANFEBMARAPRMAYJUNJULAUGSEPOCTNOVDEC";
+  let count: int = 12;
+  let base: int = 1;
+  if kind == 4 {
+    names = "SUNMONTUEWEDTHUFRISAT";
+    count = 7;
+    base = 0;
+  } else {
+    if kind != 3 { return -1; }
+  }
+  for k in 0..count {
+    if e[a] == names[3 * k] && e[a + 1] == names[3 * k + 1] && e[a + 2] == names[3 * k + 2] {
+      return base + k;
+    }
+  }
+  return -1;
+}
+
+// value of V or W at e[a..b) in the given field, or -1 when invalid
+tested fn parse_value(e: [int], a: int, b: int, kind: int) -> int
+  requires 0 <= a && a <= b && b <= len(e)
+{
+  if a >= b { return -1; }
+  let v: int = 0;
+  let digits: bool = true;
+  for i in a..b {
+    if is_digit(e[i]) {
+      v = v * 10 + (e[i] - 48);
+    } else {
+      digits = false;
+    }
+  }
+  if digits {
+    if v < fmin(kind) || v > vmax(kind) { return -1; }
+    return v;
+  }
+  if b - a == 3 {
+    return name_value(e, a, kind);
+  }
+  return -1;
+}
+
+// the item at e[a..b) as a range lo..hi with a step
+tested fn item_range(e: [int], a: int, b: int, kind: int) -> Rng
+  requires 0 <= a && a <= b && b <= len(e)
+{
+  let bad: Rng = Rng { lo: 0, hi: 0, step: 1, ok: false };
+  if a >= b { return bad; }
+  let slash: int = -1;
+  let ns: int = 0;
+  for i in a..b {
+    if e[i] == '/' {
+      ns = ns + 1;
+      slash = i;
+    }
+  }
+  if ns > 1 { return bad; }
+  let re: int = b;
+  let step: int = 1;
+  if ns == 1 {
+    re = slash;
+    if slash + 1 >= b { return bad; }
+    let st: int = 0;
+    let j: int = slash + 1;
+    while j < b {
+      if !is_digit(e[j]) { return bad; }
+      st = st * 10 + (e[j] - 48);
+      j = j + 1;
+    }
+    if st < 1 { return bad; }
+    step = st;
+  }
+  if re - a == 1 && e[a] == '*' {
+    return Rng { lo: fmin(kind), hi: fmax(kind), step: step, ok: true };
+  }
+  let dash: int = -1;
+  let nd: int = 0;
+  let q: int = a;
+  while q < re {
+    if e[q] == '-' {
+      nd = nd + 1;
+      dash = q;
+    }
+    q = q + 1;
+  }
+  if nd > 1 { return bad; }
+  if nd == 1 {
+    let v: int = parse_value(e, a, dash, kind);
+    let w: int = parse_value(e, dash + 1, re, kind);
+    if v < 0 || w < 0 || v > w { return bad; }
+    return Rng { lo: v, hi: w, step: step, ok: true };
+  }
+  let v1: int = parse_value(e, a, re, kind);
+  if v1 < 0 { return bad; }
+  if ns == 1 {
+    if v1 > fmax(kind) { return bad; }
+    return Rng { lo: v1, hi: fmax(kind), step: step, ok: true };
+  }
+  return Rng { lo: v1, hi: v1, step: 1, ok: true };
+}
+
+// the set of values of the field at e[a..b); entry 60 is true when invalid
+tested fn parse_field(e: [int], a: int, b: int, kind: int) -> [bool]
+  requires 0 <= a && a <= b && b <= len(e)
+  requires 0 <= kind && kind <= 4
+  ensures len(result) == 61
+{
+  let set: [bool] = [false; 61];
+  let p: int = a;
+  while p <= b {
+    let q: int = p;
+    while q < b && e[q] != ',' {
+      q = q + 1;
+    }
+    let r: Rng = item_range(e, p, q, kind);
+    if !r.ok {
+      set[60] = true;
+      return set;
+    }
+    let v: int = r.lo;
+    while v <= r.hi {
+      if v == 7 && kind == 4 {
+        set[0] = true;
+      } else {
+        set[v] = true;
+      }
+      v = v + r.step;
+    }
+    p = q + 1;
+  }
+  return set;
+}
+
+// smallest minute of the day >= from whose hour and minute are in the sets, or -1
+tested fn next_in_day(hours: [bool], mins: [bool], from: int) -> int
+  requires len(hours) >= 24 && len(mins) >= 60
+  requires 0 <= from && from < 1440
+  ensures -1 <= result && result < 1440
+{
+  let h: int = from / 60;
+  let m0: int = from % 60;
+  while h < 24 {
+    if hours[h] {
+      let m: int = m0;
+      while m < 60 {
+        if mins[m] { return h * 60 + m; }
+        m = m + 1;
+      }
+    }
+    m0 = 0;
+    h = h + 1;
+  }
+  return -1;
+}
+
+tested fn cron_next(expr: [int], start: int) -> int
+  requires len(expr) <= 80
+  requires forall k in 0..len(expr): 0 <= expr[k] && expr[k] <= 127
+  requires 0 <= start && start <= 52595999
+{
+  let n: int = len(expr);
+  for i in 0..n {
+    let c: int = expr[i];
+    let good: bool = c == ' ' || is_digit(c) || ('A' <= c && c <= 'Z') || c == '*' || c == ',' || c == '-' || c == '/';
+    if !good { return -2; }
+  }
+  let fs: [int] = [0; 5];
+  let fe: [int] = [0; 5];
+  let nf: int = 0;
+  let i2: int = 0;
+  while i2 < n {
+    if expr[i2] == ' ' {
+      i2 = i2 + 1;
+    } else {
+      let j: int = i2;
+      while j < n && expr[j] != ' ' {
+        j = j + 1;
+      }
+      if nf >= 5 { return -2; }
+      fs[nf] = i2;
+      fe[nf] = j;
+      nf = nf + 1;
+      i2 = j;
+    }
+  }
+  if nf != 5 { return -2; }
+  let mins: [bool] = parse_field(expr, fs[0], fe[0], 0);
+  if mins[60] { return -2; }
+  let hours: [bool] = parse_field(expr, fs[1], fe[1], 1);
+  if hours[60] { return -2; }
+  let doms: [bool] = parse_field(expr, fs[2], fe[2], 2);
+  if doms[60] { return -2; }
+  let mons: [bool] = parse_field(expr, fs[3], fe[3], 3);
+  if mons[60] { return -2; }
+  let dows: [bool] = parse_field(expr, fs[4], fe[4], 4);
+  if dows[60] { return -2; }
+  let use_or: bool = expr[fs[2]] != '*' && expr[fs[4]] != '*';
+  // smallest day-of-month value (a month shorter than it has no matching day under AND)
+  let dmin: int = 32;
+  let dk: int = 31;
+  while dk >= 1 {
+    if doms[dk] { dmin = dk; }
+    dk = dk - 1;
+  }
+
+  let t0: int = start + 1;
+  if t0 > 52595999 { return -1; }
+  let di: int = t0 / 1440;
+  let from: int = t0 % 1440;
+  let y: int = 2000;
+  let rem: int = di;
+  while rem >= year_len(y) {
+    rem = rem - year_len(y);
+    y = y + 1;
+  }
+  let mo: int = 1;
+  while rem >= month_len(y, mo) {
+    rem = rem - month_len(y, mo);
+    mo = mo + 1;
+  }
+  let dd: int = rem + 1;
+  while y <= 2099 {
+    let ml: int = month_len(y, mo);
+    if mons[mo] && (use_or || dmin <= ml) {
+      while dd <= ml {
+        let dow: int = (di + 6) % 7;
+        let dm: bool = doms[dd];
+        let wm: bool = dows[dow];
+        let ok: bool = if use_or then dm || wm else dm && wm;
+        if ok {
+          let r: int = next_in_day(hours, mins, from);
+          if r >= 0 { return di * 1440 + r; }
+        }
+        from = 0;
+        dd = dd + 1;
+        di = di + 1;
+      }
+    } else {
+      di = di + (ml - dd + 1);
+    }
+    from = 0;
+    dd = 1;
+    mo = mo + 1;
+    if mo > 12 {
+      mo = 1;
+      y = y + 1;
+    }
+  }
+  return -1;
+}

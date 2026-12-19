@@ -1,0 +1,146 @@
+// w01: business_day
+
+pure fn is_leap(y: int) -> bool =
+  (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+
+fn month_len(y: int, m: int) -> int {
+  if m == 2 {
+    if is_leap(y) { return 29; }
+    return 28;
+  }
+  if m == 4 || m == 6 || m == 9 || m == 11 { return 30; }
+  return 31;
+}
+
+// days from 0001-01-01 (day 0) to y-m-d; 0001-01-01 is a Monday
+fn day_num(y: int, m: int, d: int) -> int {
+  let p: int = y - 1;
+  let n: int = 365 * p + p / 4 - p / 100 + p / 400;
+  let k: int = 1;
+  while k < m {
+    n = n + month_len(y, k);
+    k = k + 1;
+  }
+  return n + d - 1;
+}
+
+fn year_start(y: int) -> int {
+  let p: int = y - 1;
+  return 365 * p + p / 4 - p / 100 + p / 400;
+}
+
+fn from_day(dn: int) -> [int] {
+  let y: int = dn * 400 / 146097 + 1;
+  if y < 1 { y = 1; }
+  while y > 1 && year_start(y) > dn {
+    y = y - 1;
+  }
+  while year_start(y + 1) <= dn {
+    y = y + 1;
+  }
+  let rest: int = dn - year_start(y);
+  let m: int = 1;
+  while rest >= month_len(y, m) {
+    rest = rest - month_len(y, m);
+    m = m + 1;
+  }
+  return [y, m, rest + 1];
+}
+
+// 0 = Monday ... 5 = Saturday, 6 = Sunday
+fn weekday(dn: int) -> int {
+  return dn % 7;
+}
+
+fn valid_hol(h: int) -> bool {
+  if h < 0 || h > 99999999 { return false; }
+  let yy: int = h / 10000;
+  let mm: int = (h / 100) % 100;
+  let dd: int = h % 100;
+  if mm < 1 || mm > 12 { return false; }
+  if dd < 1 { return false; }
+  if yy >= 1 {
+    return dd <= month_len(yy, mm);
+  }
+  return dd <= month_len(2000, mm);
+}
+
+// observed day of a holiday falling on day dn
+fn observed(dn: int) -> int {
+  let w: int = weekday(dn);
+  if w == 5 { return dn - 1; }
+  if w == 6 { return dn + 1; }
+  return dn;
+}
+
+fn business_day(y: int, m: int, d: int, n: int, hol: [int]) -> [int]
+  requires 1 <= y && y <= 9999
+  requires 1 <= m && m <= 12
+  requires 1 <= d && d <= 31
+  requires -3000 <= n && n <= 3000
+{
+  let i: int = 0;
+  while i < len(hol) {
+    if !valid_hol(hol[i]) { return [-1, -1, -1]; }
+    i = i + 1;
+  }
+  let maxd: int = day_num(9999, 12, 31);
+  let s: int = day_num(y, m, d);
+  let w: int = 6000;
+  let base: int = s - w;
+  let size: int = 2 * w + 1;
+  let off: [bool] = [false; size];
+  let ylo: int = y - 20;
+  if ylo < 1 { ylo = 1; }
+  let yhi: int = y + 20;
+  if yhi > 9999 { yhi = 9999; }
+  let j: int = 0;
+  while j < len(hol) {
+    let h: int = hol[j];
+    let hy: int = h / 10000;
+    let hm: int = (h / 100) % 100;
+    let hd: int = h % 100;
+    if hy >= 1 {
+      let o: int = observed(day_num(hy, hm, hd));
+      if o >= 0 && o <= maxd && o >= base && o < base + size {
+        off[o - base] = true;
+      }
+    } else {
+      let yr: int = ylo;
+      while yr <= yhi {
+        if hd <= month_len(yr, hm) {
+          let o2: int = observed(day_num(yr, hm, hd));
+          if o2 >= 0 && o2 <= maxd && o2 >= base && o2 < base + size {
+            off[o2 - base] = true;
+          }
+        }
+        yr = yr + 1;
+      }
+    }
+    j = j + 1;
+  }
+  let cur: int = s;
+  let step: int = 1;
+  let need: int = n;
+  if n < 0 {
+    step = -1;
+    need = -n;
+  }
+  if n == 0 {
+    // the start date or the first business day after it
+    while true {
+      if cur < 0 || cur > maxd { return [0, 0, 0]; }
+      if weekday(cur) < 5 && !off[cur - base] { return from_day(cur); }
+      cur = cur + 1;
+    }
+  }
+  let cnt: int = 0;
+  while cnt < need {
+    cur = cur + step;
+    if cur < 0 || cur > maxd { return [0, 0, 0]; }
+    if weekday(cur) < 5 && !off[cur - base] {
+      cnt = cnt + 1;
+    }
+  }
+  return from_day(cur);
+}

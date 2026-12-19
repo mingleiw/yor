@@ -1,0 +1,47 @@
+// ISO 8601 week date in the proleptic Gregorian calendar.
+
+pure fn is_leap(y: int) -> bool = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+
+// Days in all years before year y (day 1 = January 1 of year 1, a Monday).
+pure fn days_before_year(y: int) -> int =
+  365 * (y - 1) + (y - 1) / 4 - (y - 1) / 100 + (y - 1) / 400;
+
+// Weekday of January 1 of year y: 1 = Monday .. 7 = Sunday.
+pure fn jan1_weekday(y: int) -> int = days_before_year(y) % 7 + 1;
+
+pure fn long_year(y: int) -> bool = jan1_weekday(y) == 4 || (is_leap(y) && jan1_weekday(y) == 3);
+
+tested fn weeks_in_year(y: int) -> int
+  ensures result == 52 || result == 53
+  ensures (result == 53) == long_year(y)
+{
+  if long_year(y) { return 53; }
+  return 52;
+}
+
+tested fn day_of_year(y: int, m: int, d: int) -> int
+  requires 1 <= m && m <= 12 && 1 <= d && d <= 31
+  ensures result >= 1
+{
+  let cum: [int] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+  let doy: int = cum[m - 1] + d;
+  if m > 2 && is_leap(y) { doy = doy + 1; }
+  return doy;
+}
+
+tested fn iso_week(y: int, m: int, d: int) -> [int]
+  requires 1 <= y && y <= 9999 && 1 <= m && m <= 12 && 1 <= d && d <= 31
+  ensures len(result) == 2 && 1 <= result[1] && result[1] <= 53
+  ensures y - 1 <= result[0] && result[0] <= y + 1
+{
+  let doy: int = day_of_year(y, m, d);
+  let wd: int = (days_before_year(y) + doy - 1) % 7 + 1;
+  let week: int = (doy - wd + 10) / 7;
+  if week < 1 {
+    return [y - 1, weeks_in_year(y - 1)];
+  }
+  if week > weeks_in_year(y) {
+    return [y + 1, 1];
+  }
+  return [y, week];
+}

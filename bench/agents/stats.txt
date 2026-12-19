@@ -1,0 +1,39 @@
+== dev
+  python     task-runs  96 pass  96 silent 0 unsure 0 bugs 0 min/task 0.11
+  typescript task-runs  96 pass  96 silent 0 unsure 1 bugs 0 min/task 0.17
+  rust       task-runs  96 pass  96 silent 0 unsure 1 bugs 0 min/task 0.22
+  yor        task-runs  96 pass  96 silent 0 unsure 1 bugs 15 min/task 0.96
+== harddev
+  python     task-runs  32 pass  32 silent 0 unsure 0 bugs 0 min/task 0.12
+  typescript task-runs  32 pass  32 silent 0 unsure 1 bugs 0 min/task 0.15
+  rust       task-runs  32 pass  32 silent 0 unsure 1 bugs 0 min/task 0.29
+  yor        task-runs  32 pass  32 silent 0 unsure 1 bugs 6 min/task 0.83
+== vhdev
+  python     task-runs  16 pass  16 silent 0 unsure 0 bugs 0 min/task 0.38
+  typescript task-runs  16 pass  16 silent 0 unsure 0 bugs 0 min/task 0.56
+  rust       task-runs  16 pass  16 silent 0 unsure 0 bugs 0 min/task 0.67
+  yor        task-runs  16 pass  16 silent 0 unsure 0 bugs 5 min/task 1.35
+== hardheld
+  python     task-runs  32 pass  32 silent 0 unsure 0 bugs 0 min/task 0.09
+  typescript task-runs  32 pass  32 silent 0 unsure 0 bugs 0 min/task 0.14
+  rust       task-runs  32 pass  32 silent 0 unsure 0 bugs 0 min/task 0.08
+  yor        task-runs  32 pass  32 silent 0 unsure 0 bugs 3 min/task 0.54
+== vhheld
+  python     task-runs  16 pass  16 silent 0 unsure 1 bugs 0 min/task 0.52
+  typescript task-runs  16 pass  16 silent 0 unsure 1 bugs 0 min/task 0.55
+  rust       task-runs  16 pass  16 silent 0 unsure 0 bugs 0 min/task 0.72
+  yor        task-runs  16 pass  16 silent 0 unsure 0 bugs 3 min/task 1.53
+== heldout
+  python     task-runs  48 pass  48 silent 0 unsure 1 bugs 0 min/task 0.23
+  typescript task-runs  48 pass  48 silent 0 unsure 1 bugs 0 min/task 0.28
+  rust       task-runs  48 pass  48 silent 0 unsure 0 bugs 0 min/task 0.30
+  yor        task-runs  48 pass  48 silent 0 unsure 0 bugs 6 min/task 0.87
+== all
+  python     task-runs 120 pass 120 silent 0 unsure 1 bugs 0 min/task 0.18
+  typescript task-runs 120 pass 120 silent 0 unsure 2 bugs 0 min/task 0.24
+  rust       task-runs 120 pass 120 silent 0 unsure 1 bugs 0 min/task 0.29
+  yor        task-runs 120 pass 120 silent 0 unsure 1 bugs 19 min/task 0.93
+python median min/task 0.12
+typescript median min/task 0.14
+rust median min/task 0.13
+yor median min/task 0.75

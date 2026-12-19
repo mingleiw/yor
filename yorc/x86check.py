@@ -136,7 +136,7 @@ class FnCheck:
         self.src = sx.run()
         # contracts, read as mathematics, only limit inputs for the secret check
         self.req, self.req2 = [], []
-        if fn.secret:
+        if fn.secret and not fn.leak:
             self.req = SX(self.prog, fn, self.K, params=int_params, contracts=False).requires()
             self.twin = {p: z3.BitVec(f"m_{fn.name}_{p}_twin", BV) for p in fn.secret}
             tw = dict(int_params)

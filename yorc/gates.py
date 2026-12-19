@@ -17,6 +17,7 @@ from .verify import FnVerifier, requires_satisfiable, ensures_is_trivial, z3_ver
 from .testing import run_tests, replay
 from .mutate import mutation_report
 from .symexec import bounded_check
+from .effects import summary as effects_summary
 
 TRUSTED_BASE = [
     "the yor parser and type checker (source to AST is not verified)",
@@ -100,9 +101,13 @@ def check(prog: Program, path: str, timeout_ms: int = 5000, cases: int = 200, mu
             entry["constant_time_source"] = "checked"   # parse() rejects any secret-dependent branch, index or division
         if fn.status == "trusted":
             entry["trust_reason"] = fn.trust_reason
+        entry["effects"] = effects_summary(prog, fn)
         if fn.status == "proved":
-            obs = FnVerifier(prog, fn, timeout_ms, cross=True).run()
+            fv = FnVerifier(prog, fn, timeout_ms, cross=True)
+            obs = fv.run()
             entry["obligations"] = [ob_dict(o) for o in obs]
+            if fv.abort_points:
+                entry["abort_points"] = [ob_dict(o) for o in fv.abort_points]
             for o, d in zip(obs, entry["obligations"]):
                 if o.status == "failed":
                     d["replay"] = replay(prog, fn, o.counterexample)

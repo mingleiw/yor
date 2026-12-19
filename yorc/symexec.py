@@ -21,7 +21,7 @@ import z3
 
 from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call,
                    Quant, ArrLit, ArrRepeat, Let, Assign, AssignIndex, If, While, Return, Assert,
-                   Print, ExprStmt, INT, I64, BOOL, ARR, VOID, YorError)
+                   Print, ExprStmt, Panic, INT, I64, BOOL, ARR, VOID, YorError)
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
 _ids = itertools.count()
@@ -199,7 +199,7 @@ class SX:
             st.active = z3.BoolVal(False)
         elif isinstance(s, Assert):
             c = self.spec(s.cond, st.env)
-            st.err = z3.Or(st.err, z3.And(st.active, z3.Not(c)))
+            self.error(st, st.active, z3.Not(c))
         elif isinstance(s, Print):
             v = self.ev(s.value, st, st.active)
             one, zero = (z3.BitVecVal(1, 64), z3.BitVecVal(0, 64)) if self.bv else (z3.IntVal(1), z3.IntVal(0))
@@ -207,12 +207,19 @@ class SX:
             st.out = z3.If(st.active, z3.Concat(st.out, z3.Unit(item)), st.out)
         elif isinstance(s, ExprStmt):
             self.ev(s.expr, st, st.active)
+        elif isinstance(s, Panic):
+            self.error(st, st.active, z3.BoolVal(True))
+            st.active = z3.BoolVal(False)
         else:
             raise YorError(f"symexec: unsupported {type(s).__name__}", s.line)
         return st
 
     def error(self, st, guard, cond):
         st.err = z3.Or(st.err, z3.And(guard, cond))
+        if self.fn.panic:
+            # the effect row allows stopping here: the run ends, so nothing
+            # after it (a return, a call) belongs to this run
+            st.active = z3.And(st.active, z3.Not(z3.And(guard, cond)))
 
     # ---- expressions (code); guard = the condition under which this runs
     def ev(self, e, st: S, g):
@@ -424,7 +431,9 @@ def bounded_check(prog: Program, fn: Fn, K: int = 4, timeout_ms: int = 10000):
     s.set("timeout", timeout_ms)
     s.add(*sx.domain(), *sx.requires(), *sx.facts)
     s.add(z3.Not(st.oob))
-    bad = [st.err, st.pre]
+    # with `panic` in the effect row an error is an allowed early stop; the
+    # stopped run never returns, so returned runs must still meet the ensures
+    bad = [st.pre] if fn.panic else [st.err, st.pre]
     if fn.ensures:
         bad.append(z3.And(st.returned, z3.Not(z3.And(*sx.ensures(st.ret)))))
     s.add(z3.Or(*bad))

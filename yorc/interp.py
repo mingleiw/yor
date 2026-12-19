@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call,
                    Quant, ArrLit, ArrRepeat, Let, Assign, AssignIndex, If, While, Return, Assert,
-                   Print, ExprStmt, I64, YorError)
+                   Print, ExprStmt, Panic, I64, YorError)
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
 
@@ -93,6 +93,13 @@ class Interp:
             self.deep[-1] = max(self.deep[-1], 1 + deep)
         return value
 
+    # hooks for tracing (see explain.py); they do nothing here
+    def on_branch(self, s, taken, env, fn):
+        pass
+
+    def on_loop_head(self, s, env, fn):
+        pass
+
     @staticmethod
     def fmt(env):
         return ", ".join(f"{k} = {v}" for k, v in env.items() if not k.startswith("\0"))
@@ -114,11 +121,14 @@ class Interp:
                 raise Violation("index out of bounds", fn.name, s.line, f"{s.name}[{i}] with length {len(arr)}")
             arr[i] = v
         elif isinstance(s, If):
-            self.block(s.then if self.ev(s.cond, env, fn) else s.els, env, fn)
+            c = self.ev(s.cond, env, fn)
+            self.on_branch(s, c, env, fn)
+            self.block(s.then if c else s.els, env, fn)
         elif isinstance(s, While):
             prev = None
             while True:
                 self.tick()
+                self.on_loop_head(s, env, fn)
                 if self.check:
                     for inv in s.invariants:
                         if not self.ev(inv, env, fn):
@@ -144,6 +154,8 @@ class Interp:
             self.out.append(self.render(v))
         elif isinstance(s, ExprStmt):
             self.ev(s.expr, env, fn)
+        elif isinstance(s, Panic):
+            raise Violation("panic", fn.name, s.line, s.message)
 
     @staticmethod
     def render(v):

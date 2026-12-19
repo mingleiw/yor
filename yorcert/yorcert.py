@@ -378,6 +378,11 @@ class Parse:
             self.take(")")
             self.take(";")
             return ("panic", line)
+        if k == "id" and t == "print_text" and self.is_("(", 1):
+            self.i += 1
+            e = self.expr()            # the parenthesized argument
+            self.take(";")
+            return ("print", line, e)
         if self.is_("assert") or self.is_("print"):
             self.i += 1
             e = self.expr()

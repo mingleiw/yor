@@ -155,6 +155,8 @@ def compilable(prog: Program, fn: Fn):
         if t is not None and not is_core(t):
             return f"uses the type {t}; `yor build` compiles int, i64, bool and [int] only"
     for s in walk_stmts(fn.body):
+        if isinstance(s, Print) and s.text:
+            return "prints text; `yor build` prints numbers and booleans only, for now"
         if isinstance(s, Print) and s.value.ty == ARR:
             return "prints an array; print its elements instead"
         for root in code_exprs(s, fn):

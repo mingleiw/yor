@@ -40,6 +40,14 @@ def charge(it, n, v):
     it.cells = used
 
 
+def text_of(codes):
+    """print_text: character codes as text; a code that is no character prints as \\u{n}."""
+    out = []
+    for c in codes:
+        out.append(chr(c) if 0 <= c <= 0x10FFFF and not 0xD800 <= c <= 0xDFFF else f"\\u{{{c}}}")
+    return "".join(out)
+
+
 def render(v):
     if isinstance(v, bool):
         return "true" if v else "false"
@@ -220,7 +228,7 @@ class TreeInterp:
                 raise Violation("assertion", fn.name, s.line, f"assert fails with {self.fmt(env)}")
         elif isinstance(s, Print):
             v = self.ev(s.value, env, fn)
-            self.out.append(self.render(v))
+            self.out.append(text_of(v) if s.text else self.render(v))
         elif isinstance(s, ExprStmt):
             self.ev(s.expr, env, fn)
         elif isinstance(s, Panic):
@@ -579,11 +587,12 @@ def _compile_stmt(s):
                 raise Violation("assertion", fn.name, line, f"assert fails with {it.fmt(env)}")
         return asr
     if isinstance(s, Print):
-        gv = _cx(s.value)
+        gv, as_text = _cx(s.value), s.text
 
         def pr(it, env, fn):
             _fuel(it)
-            it.out.append(it.render(gv(it, env, fn)))
+            v = gv(it, env, fn)
+            it.out.append(text_of(v) if as_text else it.render(v))
         return pr
     if isinstance(s, ExprStmt):
         gv = _cx(s.expr)

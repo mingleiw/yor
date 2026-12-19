@@ -290,6 +290,7 @@ class Assert(Stmt):
 @dataclass(eq=False)
 class Print(Stmt):
     value: Expr
+    text: bool = field(default=False, kw_only=True)   # print_text(s): a str printed as characters
 
 
 @dataclass(eq=False)
@@ -647,6 +648,12 @@ class Parser:
             self.eat(")")
             self.eat(";")
             return Print(v, line=ln)
+        if t.kind == "name" and t.text == "print_text" and self.at("(", 1):
+            self.i += 2
+            v = self.expr()
+            self.eat(")")
+            self.eat(";")
+            return Print(v, line=ln, text=True)
         if t.kind == "name" and self.at("=", 1):
             self.i += 2
             v = self.expr()
@@ -1151,7 +1158,9 @@ class Checker:
         elif isinstance(s, Print):
             if not fn.io:
                 raise YorError(f"'{fn.name}' prints but isn't marked io; add 'io' after its signature", s.line)
-            self.expr(s.value, env, fn)
+            t = self.expr(s.value, env, fn)
+            if s.text and t != ARR:
+                raise YorError(f"print_text takes a str (an [int] of character codes), found {t}", s.line)
         elif isinstance(s, ExprStmt):
             if not isinstance(s.expr, Call):
                 raise YorError("an expression statement must be a call", s.line)

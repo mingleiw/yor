@@ -219,7 +219,7 @@ class SX:
                 # function of the terms that make up the value
                 terms = flat(v)
                 from .values import canon
-                pf = z3.Function("print_" + "".join(ch if ch.isalnum() else "_" for ch in
+                pf = z3.Function(("print_text_" if s.text else "print_") + "".join(ch if ch.isalnum() else "_" for ch in
                                                      canon(s.value.ty, self.prog.structs)),
                                  *[t.sort() for t in terms], z3.IntSort())
                 v = pf(*terms)

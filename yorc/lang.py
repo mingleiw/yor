@@ -1338,7 +1338,10 @@ class Checker:
             if callee.io and not fn.io:
                 raise YorError(f"'{fn.name}' calls io function '{e.name}' but isn't marked io", e.line)
             for arg, (_, pt) in zip(e.args, callee.params):
-                self.unify_lit(arg, sub(arg), pt, e.line, f"an argument to '{e.name}'")
+                at = sub(arg)
+                if spec and pt == INT and at == I64:
+                    continue        # contracts are mathematics: an i64 value is an integer
+                self.unify_lit(arg, at, pt, e.line, f"an argument to '{e.name}'")
             if callee.ret == VOID and not isinstance(e, Call):
                 raise YorError(f"'{e.name}' returns nothing", e.line)
             return callee.ret

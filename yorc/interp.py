@@ -6,7 +6,7 @@ import sys
 
 from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call,
                    Quant, ArrLit, ArrRepeat, Let, Assign, AssignIndex, If, While, Return, Assert,
-                   Print, ExprStmt, Panic, I64, YorError, Field, StructLit, AssignPath, show_path, IfExpr)
+                   Print, ExprStmt, Panic, I64, YorError, Field, StructLit, AssignPath, show_path, Cond)
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
 
@@ -34,6 +34,35 @@ def vcopy(v):
     if isinstance(v, dict):
         return {k: vcopy(x) for k, x in v.items()}
     return v
+
+
+
+
+def cells(v):
+    """Roughly how many slots a value takes."""
+    if isinstance(v, list):
+        return 1 + (len(v) * cells(v[0]) if v else 0)
+    if isinstance(v, dict):
+        return 1 + sum(cells(x) for x in v.values())
+    return 1
+
+
+def charge(it, n, v):
+    """[v; n] builds n copies of v: count every slot of them against the same
+    heap limit as `alloc` (which counts only n), so a grid [[0; m]; n] counts
+    n * m."""
+    used = getattr(it, "cells", 0) + n * cells(v)
+    if used > HEAP_LIMIT:
+        raise OutOfHeap(f"a run builds more than {HEAP_LIMIT:,} array slots (the interpreter's heap limit)")
+    it.cells = used
+
+
+def text_of(codes):
+    """print_text: character codes as text; a code that is no character prints as \\u{n}."""
+    out = []
+    for c in codes:
+        out.append(chr(c) if 0 <= c <= 0x10FFFF and not 0xD800 <= c <= 0xDFFF else f"\\u{{{c}}}")
+    return "".join(out)
 
 
 def render(v):
@@ -270,7 +299,7 @@ class TreeInterp:
                 raise Violation("assertion", fn.name, s.line, f"assert fails with {self.fmt(env)}")
         elif isinstance(s, Print):
             v = self.ev(s.value, env, fn)
-            self.out.append(self.render(v))
+            self.out.append(text_of(v) if s.text else self.render(v))
         elif isinstance(s, ExprStmt):
             self.ev(s.expr, env, fn)
         elif isinstance(s, Panic):
@@ -327,6 +356,8 @@ class TreeInterp:
             return len(self.ev(e.arr, env, fn))
         if isinstance(e, Field):
             return self.ev(e.obj, env, fn)[e.name]
+        if isinstance(e, Cond):
+            return self.ev(e.then if self.ev(e.cond, env, fn) else e.els, env, fn)
         if isinstance(e, StructLit):
             vals = {n: vcopy(self.ev(x, env, fn)) for n, x in zip(e.names, e.values)}
             return {f: vals[f] for f, _ in self.prog.structs[e.sname].fields}
@@ -344,14 +375,13 @@ class TreeInterp:
             return e.kind == "forall"
         if isinstance(e, ArrLit):
             return [vcopy(self.ev(x, env, fn)) for x in e.elems]
-        if isinstance(e, IfExpr):
-            return self.ev(e.then if self.ev(e.cond, env, fn) else e.els, env, fn)
         if isinstance(e, ArrRepeat):
             n = self.ev(e.count, env, fn)
             if n < 0:
                 raise Violation("negative array length", fn.name, e.line, f"length {n}")
             self.alloc(n, fn, e.line)
             v = self.ev(e.value, env, fn)
+            charge(self, n, v)
             if isinstance(v, (list, dict)):
                 return [vcopy(v) for _ in range(n)]
             return [v] * n
@@ -497,6 +527,9 @@ def _compile_expr(e):
     if isinstance(e, Field):
         go, fname = _cx(e.obj), e.name
         return lambda it, env, fn: go(it, env, fn)[fname]
+    if isinstance(e, Cond):
+        gc, ga, gb = _cx(e.cond), _cx(e.then), _cx(e.els)
+        return lambda it, env, fn: ga(it, env, fn) if gc(it, env, fn) else gb(it, env, fn)
     if isinstance(e, StructLit):
         gs = {n: _cx(x) for n, x in zip(e.names, e.values)}
         sname = e.sname
@@ -533,13 +566,11 @@ def _compile_expr(e):
                 raise Violation("negative array length", fn.name, e.line, f"length {n}")
             it.alloc(n, fn, e.line)
             v = gv(it, env, fn)
+            charge(it, n, v)
             if isinstance(v, (list, dict)):
                 return [vcopy(v) for _ in range(n)]
             return [v] * n
         return rep
-    if isinstance(e, IfExpr):
-        gc, ga, gb = _cx(e.cond), _cx(e.then), _cx(e.els)
-        return lambda it, env, fn: ga(it, env, fn) if gc(it, env, fn) else gb(it, env, fn)
     if isinstance(e, Call):
         name, gs = e.name, [_cx(a) for a in e.args]
         return lambda it, env, fn: it.call(name, [g(it, env, fn) for g in gs])
@@ -633,11 +664,12 @@ def _compile_stmt(s):
                 raise Violation("assertion", fn.name, line, f"assert fails with {it.fmt(env)}")
         return asr
     if isinstance(s, Print):
-        gv = _cx(s.value)
+        gv, as_text = _cx(s.value), s.text
 
         def pr(it, env, fn):
             _fuel(it)
-            it.out.append(it.render(gv(it, env, fn)))
+            v = gv(it, env, fn)
+            it.out.append(text_of(v) if as_text else it.render(v))
         return pr
     if isinstance(s, ExprStmt):
         gv = _cx(s.expr)

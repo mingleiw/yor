@@ -38,7 +38,7 @@ TOKENS = re.compile(r"""(?P<sp>[ \t\r]+)|(?P<nl>\n)|(?P<cm>//[^\n]*)|(?P<num>[0-
   |(?P<chr>'(?:[^'\\\n]|\\.)')|(?P<id>[A-Za-z_][A-Za-z0-9_]*)
   |(?P<op>==>|==|!=|<=|>=|&&|\|\||->|\.\.|[-(){}\[\],;:=<>+*/%!.])""", re.X)
 WORDS = set("fn pure proved tested trusted requires ensures decreases invariant let if else while return "
-            "assert print true false forall exists in len int i64 bool result struct str".split())
+            "assert print true false forall exists in len int i64 bool result struct str for".split())
 # io, effects, bound, secret, steps, depth, panic, diverge, leak and then mean
 # something only where they appear (see word()); anywhere else they are names
 ESCAPES = {"n": 10, "t": 9, "0": 0}
@@ -197,6 +197,7 @@ class Parse:
         return self.ident()
 
     def fn(self):
+        self.loopvars = set()
         claim = "draft"
         if self.is_("proved") or self.is_("tested") or self.is_("pure"):
             claim = self.peek()[1]
@@ -315,7 +316,11 @@ class Parse:
         while not self.is_("}"):
             if self.peek()[0] == "end":
                 raise Reject("unclosed {")
-            out.append(self.stmt())
+            s = self.stmt()
+            if isinstance(s, list):
+                out += s
+            else:
+                out.append(s)
         self.take("}")
         return out
 
@@ -333,6 +338,38 @@ class Parse:
             return ("let", line, name, ty, e)
         if self.is_("if"):
             return self.if_()
+        if self.is_("for"):
+            # for v in lo..hi { body }: the bounds are read once into v#lo and
+            # v#hi, v runs from v#lo up to v#hi, one step per pass
+            self.i += 1
+            v = self.ident()
+            self.take("in")
+            lo = self.sum_()
+            self.take("..")
+            hi = self.sum_()
+            invs, dec = [], None
+            while self.is_("invariant") or self.is_("decreases"):
+                kw = self.peek()[1]
+                self.i += 1
+                e = self.expr()
+                if kw == "invariant":
+                    invs.append(e)
+                else:
+                    dec = e
+            body = self.block()
+            a, b, x = ("var", line, v + "#lo"), ("var", line, v + "#hi"), ("var", line, v)
+            if v in self.loopvars:
+                head = [("set", line, v + "#lo", lo), ("set", line, v + "#hi", hi), ("set", line, v, a)]
+            else:
+                self.loopvars.add(v)
+                head = [("let", line, v + "#lo", "int", lo), ("let", line, v + "#hi", "int", hi),
+                        ("let", line, v, "int", a)]
+            bound = ("bin", line, "&&", ("bin", line, "<=", a, x),
+                     ("bin", line, "==>", ("bin", line, "<=", a, b), ("bin", line, "<=", x, b)))
+            step = ("set", line, v, ("bin", line, "+", x, ("num", line, 1)))
+            if dec is None:
+                dec = ("bin", line, "-", b, x)
+            return head + [("while", line, ("bin", line, "<", x, b), [bound] + invs, dec, body + [step])]
         if self.is_("while"):
             self.i += 1
             c, invs, dec = self.expr(), [], None
@@ -359,6 +396,11 @@ class Parse:
             self.take(")")
             self.take(";")
             return ("panic", line)
+        if k == "id" and t == "print_text" and self.is_("(", 1):
+            self.i += 1
+            e = self.expr()            # the parenthesized argument
+            self.take(";")
+            return ("print", line, e)
         if self.is_("assert") or self.is_("print"):
             self.i += 1
             e = self.expr()
@@ -465,6 +507,15 @@ class Parse:
 
     def atom(self):
         k, t, line = self.peek()
+        if self.is_("if"):
+            self.i += 1
+            c = self.expr()
+            if not self.word("then"):
+                raise Reject(f"line {line}: expected then in an if-expression")
+            self.i += 1
+            a = self.expr()
+            self.take("else")
+            return ("cond", line, c, a, self.expr())
         if k == "num":
             self.i += 1
             return ("num", line, int(t))
@@ -494,16 +545,6 @@ class Parse:
         if self.is_("result"):
             self.i += 1
             return (t, line)
-        if self.is_("if"):
-            # if c then a else b; the else branch runs to the end of the expression
-            self.i += 1
-            c = self.expr()
-            if not self.word("then"):
-                raise Reject(f"line {line}: expected then in an if expression")
-            self.i += 1
-            a = self.expr()
-            self.take("else")
-            return ("ite", line, c, a, self.expr())
         if self.is_("len"):
             self.i += 1
             self.take("(")
@@ -849,9 +890,6 @@ class VCGen:
                     return "int"
                 raise Reject(f"line {e[1]}: unknown name {e[2]}")
             return t[e[2]]
-        if tag == "ite":
-            a = self.ty(e[3], t, extra)
-            return self.ty(e[4], t, extra) if a == "lit" else a
         if tag == "result":
             return t.get("$result", self.f["ret"])
         if tag in ("steps", "len"):
@@ -863,6 +901,17 @@ class VCGen:
             return self.field_ty(self.ty(e[2], t, extra), e[3], e[1])
         if tag == "slit":
             return ("st", e[2])
+        if tag == "cond":
+            a, b = self.ty(e[3], t, extra), self.ty(e[4], t, extra)
+            if a == "lit":
+                return b
+            if b == "lit" or a == b:
+                return a
+            if "i64" in (a, b) and {a, b} <= {"i64", "int"}:
+                return "i64"
+            if is_arr(a) and is_arr(b):
+                return b if e[3][0] == "arr" and not e[3][2] else a
+            raise Reject(f"line {e[1]}: the branches of an if-expression differ in type")
         if tag == "un":
             return self.ty(e[3], t, extra)
         if tag == "bin":
@@ -1079,6 +1128,16 @@ class VCGen:
                 q = self.elem_facts(a, 0)
                 if q:
                     head.know(q)
+            elif is_st(ty) and x not in whole:
+                # written only through fields: the fields never written keep their values
+                written = {st_[3][0] for st_ in stmts_in(body) if st_[0] == "setp" and st_[2] == x}
+                rec = Rec(ty[1], list(head.env[x].items()))
+                for f in sorted(written):
+                    ft = self.field_ty(ty, f, line)
+                    v = self.fresh(f"{x}#{f}", ft)
+                    rec[f] = v
+                    self.given(head, ft, v)
+                head.env[x] = rec
             else:
                 v = self.fresh(x, ty)
                 head.env[x] = v
@@ -1102,6 +1161,15 @@ class VCGen:
         self.go(rest, out)
 
     # expressions
+    def ite(self, c, a, b, line):
+        if isinstance(a, Arr) and isinstance(b, Arr) and a.elem == b.elem:
+            return Arr(f"(ite {c} {a[0]} {b[0]})", f"(ite {c} {a[1]} {b[1]})", a.elem)
+        if isinstance(a, Rec) and isinstance(b, Rec) and a.name == b.name:
+            return Rec(a.name, [(f, self.ite(c, a[f], b[f], line)) for f in a])
+        if isinstance(a, str) and isinstance(b, str):
+            return f"(ite {c} {a} {b})"
+        raise Reject(f"line {line}: the branches of an if-expression differ in shape")
+
     def val(self, e, st, mode, ty, extra=None):
         """Evaluate e where a value of type ty is expected: an array literal
         takes its element type from ty, so [] and [1, 2] fit any array type."""
@@ -1115,7 +1183,7 @@ class VCGen:
             v, n = self.val(e[2], st, mode, el, extra), self.sc(self.ev(e[3], st, mode, None, extra), line)
             self.safe(st, mode, f"(<= 0 {n})", "array length is non-negative", line)
             pv = self.pack(v, el, line)
-            if el == "int" or all(x in CONST or x.isdigit() or x.removeprefix("mk_") in self.dts
+            if (el == "int" and re.fullmatch(r"\(- [0-9]+\)|[0-9]+", pv)) or all(x in CONST or x.isdigit() or x.removeprefix("mk_") in self.dts
                                   for x in re.findall(r"[^\s()]+", pv)):
                 return Arr(f"((as const (Array Int {self.sort(el)})) {pv})", n, el)
             # a constant array needs a constant element, so name the data and say what it holds
@@ -1148,20 +1216,6 @@ class VCGen:
                     return st.env["$steps"]         # the ghost step counter
                 raise Reject(f"line {line}: {e[2]} has no value here")
             return st.env[e[2]]
-        if tag == "ite":
-            c = self.sc(sub(e[2]), line)
-            ty = self.ty(e, st.types, extra)
-            st.guards.append(c)
-            try:
-                a = self.val(e[3], st, mode, ty, extra) if ty != "lit" else sub(e[3])
-            finally:
-                st.guards.pop()
-            st.guards.append(f"(not {c})")
-            try:
-                b = self.val(e[4], st, mode, ty, extra) if ty != "lit" else sub(e[4])
-            finally:
-                st.guards.pop()
-            return self.ite(c, a, b, line)
         if tag == "result":
             if st.env.get("$result") is None:
                 raise Reject(f"line {line}: result has no value here")
@@ -1208,6 +1262,20 @@ class VCGen:
             i = self.sc(i, line)
             self.safe(st, mode, f"(and (<= 0 {i}) (< {i} {a[1]}))", "index in bounds", line)
             return self.unpack(f"(select {a[0]} {i})", a.elem)
+        if tag == "cond":
+            ty = self.ty(e, st.types, extra)
+            c = self.sc(sub(e[2]), line)
+            st.guards.append(c)
+            try:
+                a = self.val(e[3], st, mode, ty, extra)
+            finally:
+                st.guards.pop()
+            st.guards.append(f"(not {c})")
+            try:
+                b = self.val(e[4], st, mode, ty, extra)
+            finally:
+                st.guards.pop()
+            return self.ite(c, a, b, line)
         if tag == "fld":
             r = sub(e[2])
             if not isinstance(r, Rec) or e[3] not in r:
@@ -1229,31 +1297,37 @@ class VCGen:
                 raise Reject(f"line {line}: len takes an array")
             return a[1]
         if tag == "q":
-            _, _, kind, v, lo_e, hi_e, body = e
-            lo, hi = self.sc(sub(lo_e), line), self.sc(sub(hi_e), line)
-            self.n += 1
-            k = f"{v}?{self.n}"
-            rng = f"(and (<= {lo} {k}) (< {k} {hi}))"
-            inner = State(dict(st.env), st.facts, st.guards + [rng], st.bound + [k], st.types)
-            inner.env[v] = k
-            b = self.sc(self.ev(body, inner, CHECK if mode == CODE else mode, None, (extra or set()) | {v}), line)
+            # nested quantifiers of one kind become one quantifier over all
+            # their variables: the same formula, which cvc5 handles better
+            kind = e[2]
+            ks, rngs, cur, inner, ex = [], [], e, st, set(extra or set())
+            while True:
+                _, qline, _, v, lo_e, hi_e, body = cur
+                m = mode if not ks else (CHECK if mode == CODE else mode)
+                lo = self.sc(self.ev(lo_e, inner, m, None, ex or None), qline)
+                hi = self.sc(self.ev(hi_e, inner, m, None, ex or None), qline)
+                self.n += 1
+                k = f"{v}?{self.n}"
+                rng = f"(and (<= {lo} {k}) (< {k} {hi}))"
+                inner = State(dict(inner.env), st.facts, inner.guards + [rng], inner.bound + [k], st.types)
+                inner.env[v] = k
+                ex = ex | {v}
+                ks.append(k)
+                rngs.append(rng)
+                if not (body[0] == "q" and body[2] == kind):
+                    break
+                cur = body
+            b = self.sc(self.ev(body, inner, CHECK if mode == CODE else mode, None, ex), line)
+            binders = " ".join(f"({k} Int)" for k in ks)
+            r = rngs[0] if len(rngs) == 1 else f"(and {' '.join(rngs)})"
             if kind == "forall":
-                return f"(forall (({k} Int)) (=> {rng} {b}))"
-            return f"(exists (({k} Int)) (and {rng} {b}))"
+                return f"(forall ({binders}) (=> {r} {b}))"
+            return f"(exists ({binders}) (and {r} {b}))"
         if tag in ("arr", "rep"):
             return self.arrlit(e, self.ty(e, st.types, extra), st, mode, extra)
         if tag == "call":
             return self.call(e, st, mode, extra)
         raise Reject(f"line {line}: cannot verify {tag}")
-
-    def ite(self, c, a, b, line):
-        if isinstance(a, Arr) and isinstance(b, Arr) and a.elem == b.elem:
-            return Arr(f"(ite {c} {a[0]} {b[0]})", f"(ite {c} {a[1]} {b[1]})", a.elem)
-        if isinstance(a, Rec) and isinstance(b, Rec) and a.name == b.name:
-            return Rec(a.name, [(f, self.ite(c, a[f], b[f], line)) for f in a])
-        if isinstance(a, str) and isinstance(b, str):
-            return f"(ite {c} {a} {b})"
-        raise Reject(f"line {line}: the branches of an if expression differ in type")
 
     # recursive pure functions: a function symbol each, with a definitional axiom
     def leaves(self, v):

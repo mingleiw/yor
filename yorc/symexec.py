@@ -22,7 +22,7 @@ import z3
 from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call,
                    Quant, ArrLit, ArrRepeat, Let, Assign, AssignIndex, If, While, Return, Assert,
                    Print, ExprStmt, Panic, INT, I64, BOOL, ARR, VOID, YorError, Field, StructLit, AssignPath,
-                   is_arr, is_struct, IfExpr)
+                   is_arr, is_struct, Cond)
 from .values import Values
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
@@ -215,6 +215,15 @@ class SX:
         elif isinstance(s, Print):
             v = self.ev(s.value, st, st.active)
             one, zero = (z3.BitVecVal(1, 64), z3.BitVecVal(0, 64)) if self.bv else (z3.IntVal(1), z3.IntVal(0))
+            if isinstance(v, (tuple, dict)):
+                # a printed array or record: one output item, an uninterpreted
+                # function of the terms that make up the value
+                terms = flat(v)
+                from .values import canon
+                pf = z3.Function(("print_text_" if s.text else "print_") + "".join(ch if ch.isalnum() else "_" for ch in
+                                                     canon(s.value.ty, self.prog.structs)),
+                                 *[t.sort() for t in terms], z3.IntSort())
+                v = pf(*terms)
             item = z3.If(v, one, zero) if z3.is_bool(v) else v
             st.out = z3.If(st.active, z3.Concat(st.out, z3.Unit(item)), st.out)
         elif isinstance(s, ExprStmt):
@@ -305,6 +314,9 @@ class SX:
             return sub(e.arr)[1]
         if isinstance(e, Field):
             return sub(e.obj)[e.name]
+        if isinstance(e, Cond):
+            c = sub(e.cond)
+            return ite(c, sub(e.then, z3.And(g, c)), sub(e.els, z3.And(g, z3.Not(c))))
         if isinstance(e, StructLit):
             got = {n: sub(x) for n, x in zip(e.names, e.values)}
             return {f: got[f] for f, _ in self.vals.fields(e.ty)}
@@ -326,11 +338,6 @@ class SX:
             v, n = sub(e.value), sub(e.count)
             self.error(st, g, n < 0)
             return (z3.K(z3.IntSort(), v), n)
-        if isinstance(e, IfExpr):
-            c = sub(e.cond)
-            a = sub(e.then, z3.And(g, c))
-            b = sub(e.els, z3.And(g, z3.Not(c)))
-            return ite(c, a, b)
         if isinstance(e, Call):
             return self.call(e, st, g)
         raise YorError(f"symexec: unsupported {type(e).__name__}", e.line)
@@ -440,6 +447,8 @@ class SX:
             return sub(e.arr)[1]
         if isinstance(e, Field):
             return sub(e.obj)[e.name]
+        if isinstance(e, Cond):
+            return ite(sub(e.cond), sub(e.then), sub(e.els))
         if isinstance(e, StructLit):
             got = {n: sub(x) for n, x in zip(e.names, e.values)}
             return {f: got[f] for f, _ in self.vals.fields(e.ty)}
@@ -453,9 +462,6 @@ class SX:
             body = self.spec(e.body, inner)
             rng = z3.And(lo <= k, k < hi)
             return z3.ForAll([k], z3.Implies(rng, body)) if e.kind == "forall" else z3.Exists([k], z3.And(rng, body))
-        if isinstance(e, IfExpr):
-            c = sub(e.cond)
-            return ite(c, sub(e.then), sub(e.els))
         if isinstance(e, Call):
             callee = self.prog.fns[e.name]
             if callee.rec_group:

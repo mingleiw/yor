@@ -11,7 +11,7 @@ import copy
 import dataclasses
 
 from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call, Quant,
-                   ArrLit, ArrRepeat, show, Field, StructLit, IfExpr)
+                   ArrLit, ArrRepeat, show, Field, StructLit, Cond)
 from . import effects as fx
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
@@ -24,7 +24,7 @@ CLAIM_WORDS = {"proved": "claims a machine-checked proof",
                "draft": "makes no claim yet (draft)"}
 
 EXPR_TYPES = (Var, Result, Steps, IntLit, BoolLit, Unary, Binary, Index, Len, Call, Quant, ArrLit, ArrRepeat,
-              Field, StructLit, IfExpr)
+              Field, StructLit, Cond)
 
 
 # ---------------------------------------------------------------- contracts in English
@@ -48,6 +48,8 @@ def noun(e) -> str:
         return show(e)
     if isinstance(e, (StructLit, ArrLit, ArrRepeat)):
         return show(e)
+    if isinstance(e, Cond):
+        return f"({noun(e.then)} if {sentence(e.cond)}, otherwise {noun(e.els)})"
     n = _num(e)
     if n is not None:
         return str(n)
@@ -70,8 +72,6 @@ def noun(e) -> str:
     if isinstance(e, Binary) and e.op in ("+", "-", "*", "/", "%"):
         txt = show(e)
         return "the result" + txt[6:] if txt.startswith("result ") else txt
-    if isinstance(e, IfExpr):
-        return f"({noun(e.then)} if {sentence(e.cond)}, otherwise {noun(e.els)})"
     if isinstance(e, (Binary, Unary, Quant)):
         return f"({sentence(e)})"
     return show(e)
@@ -111,7 +111,7 @@ def sentence(e) -> str:
         return f"{noun(e)} is true"
     if isinstance(e, BoolLit):
         return "always" if e.value else "never"
-    if isinstance(e, IfExpr):
+    if isinstance(e, Cond):
         return f"if {sentence(e.cond)}, then {sentence(e.then)}; otherwise {sentence(e.els)}"
     if isinstance(e, (Var, Field, Index)):
         return f"{noun(e)} is true"

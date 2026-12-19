@@ -34,7 +34,7 @@ python3 -m yorc build examples/compiled.yor # compile, check the machine code, r
 python3 -m yorc check examples/arrays.yor && python3 -m yorc done examples/arrays.yor && python3 -m yorc build examples/arrays.yor
 python3 -m yorc check examples/stops.yor && python3 -m yorc done examples/stops.yor && python3 -m yorc build examples/stops.yor
 python3 -m yorc watch examples/loops.yor    # re-check on every save, reusing unchanged evidence
-python3 -m unittest discover -s tests       # 149 end-to-end tests, about 4 minutes
+python3 -m unittest discover -s tests       # 166 end-to-end tests, about 7 minutes
 ```
 
 Run these from the folder that holds `yorc/`. The `yor` script does the same as `python3 -m yorc` once it is executable (`chmod +x yor`).
@@ -63,10 +63,14 @@ proved fn binary_search(a: [int], x: int) -> int
 }
 ```
 
-- Types: `int` (mathematical), `i64` (machine; every operation is an overflow obligation), `bool`, `[int]` (arrays with value semantics).
+- Types: `int` (mathematical), `i64` (machine; every operation is an overflow obligation), `bool`, `[T]` for any type T (`[int]`, `[bool]`, `[i64]`, `[[int]]`, `[Point]`), and records declared with `struct`. Arrays and records are values: assigning, passing or storing one copies it.
+- Records: `struct Point { x: int, y: int }` at top level; `Point { x: 1, y: 2 }` builds one, `p.x` reads a field, and `p.x = e;`, `ps[i].x = e;`, `g[i][j] = e;` write through a path. `==` compares records of scalar fields. A function returns several results as a record.
+- Text: `"abc"` is the `[int]` of its character codes, `'a'` is the integer 97, and `str` is another name for `[int]`. Strings compile, since they are `[int]`; records and other element types are checked, run, tested and certified, and `yor build` refuses them with a message rather than compiling them.
 - Contracts are written in the same expression language as code, plus `forall`, `exists`, `==>` and `result`. Contracts are executable, so the same text is proved by Z3 and checked at run time.
 - `pure fn` names a definition that contracts can use. It may recurse, with `decreases` (and a `requires` saying where it may be used); yor proves it terminates and is well-defined.
-- `if c then a else b` is an expression everywhere; only the taken branch is evaluated and checked.
+- `if c then a else b` is an expression everywhere (code, contracts, invariants, pure bodies); only the taken branch is evaluated and checked.
+- `for i in lo..hi invariant P { ... }` reads its bounds once, may not assign `i`, and gets the bound invariant and the measure automatically; `P` says only what the loop has computed so far. It is a `while` loop in every encoding, the separate checker and the compiler.
+- `print_text(s)` prints a `str` as characters (`print` prints numbers and booleans).
 - `effects { ... }` lists everything a function may do besides return a value (see "Effects" below). `io` after a signature and `bound steps <= e` / `bound depth <= e` are short spellings of the same entries. `steps` is a ghost counter that invariants can name.
 - A `secret` parameter (`k: secret i64`) may not decide a branch, loop, index or division, or be printed.
 - Every contract, invariant, assert and measure must be well defined: no division by zero or out-of-bounds read, including inside `pure` functions where they are used.
@@ -174,6 +178,9 @@ What the row leaves out is checked at the level of the function's claim: proved 
 | `examples/corners.yor` | contracts that divide by zero or read out of bounds, and mutual recursion |
 | `examples/resources.yor` | proved `steps` and `depth` bounds, and a wrong steps bound caught |
 | `examples/secret.yor`, `examples/secret_error*.yor` | constant-time code accepted and built; leaky code rejected |
+| `examples/strings.yor` | text as `[int]`: string and char literals, palindromes, prefixes, upper-casing; passes `done` and `build` |
+| `examples/records.yor` | records: two results from one function, an array of points updated field by field |
+| `examples/grids.yor` | `[bool]`, `[i64]` with overflow obligations, and `[[int]]` grids written cell by cell |
 | `examples/compiled.yor` | a program that passes `done` and `build`: machine code validated, run on the CPU |
 | `examples/arrays.yor` | arrays compiled and validated: binary search, a reversed copy, value semantics |
 | `examples/effects.yor` | one effects clause: panic, diverge, leak, steps, io, and a caller that inherits panic |

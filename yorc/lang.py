@@ -19,7 +19,7 @@ KEYWORDS = {
     "fn", "pure", "proved", "tested", "trusted", "requires", "ensures",
     "decreases", "invariant", "let", "if", "else", "while", "return",
     "assert", "print", "true", "false", "forall", "exists", "in", "len",
-    "int", "i64", "bool", "result", "struct", "str",
+    "int", "i64", "bool", "result", "struct", "str", "for",
 }
 # Words with a meaning only where they appear: `io`, `effects`, `bound`,
 # `secret` and the effect names in a signature, `panic("...")` as a
@@ -34,7 +34,7 @@ TOKEN_RE = re.compile(r"""
   | (?P<comment>//[^\n]*)
   | (?P<int>\d+)
   | (?P<string>"(?:[^"\\\n]|\\.)*")
-  | (?P<char>'(?:[^'\\\n]|\\.)')
+  | (?P<char>'(?:[^'\\\n]|\\.)*')
   | (?P<name>[A-Za-z_][A-Za-z0-9_]*)
   | (?P<op>==>|==|!=|<=|>=|&&|\|\||->|\.\.|[(){}\[\],;:=<>+\-*/%!.])
 """, re.VERBOSE)
@@ -207,6 +207,14 @@ class ArrLit(Expr):
 
 
 @dataclass(eq=False)
+class Cond(Expr):
+    """if c then a else b: an expression that picks one of two values."""
+    cond: Expr
+    then: Expr
+    els: Expr
+
+
+@dataclass(eq=False)
 class Field(Expr):
     obj: Expr
     name: str
@@ -223,15 +231,6 @@ class StructLit(Expr):
 class ArrRepeat(Expr):
     value: Expr
     count: Expr
-
-
-@dataclass(eq=False)
-class IfExpr(Expr):
-    """if c then a else b: the value of a when c holds, else of b. Only the
-    branch taken is evaluated, so only its checks apply."""
-    cond: Expr
-    then: Expr
-    els: Expr
 
 
 @dataclass(eq=False)
@@ -296,6 +295,7 @@ class Assert(Stmt):
 @dataclass(eq=False)
 class Print(Stmt):
     value: Expr
+    text: bool = field(default=False, kw_only=True)   # print_text(s): a str printed as characters
 
 
 @dataclass(eq=False)
@@ -448,6 +448,7 @@ class Parser:
 
     def item(self) -> Fn:
         start = self.peek()
+        self.for_vars = set()       # names a for loop in this function has declared
         status, reason = "draft", ""
         if self.at("proved") or self.at("tested"):
             status = self.peek().text
@@ -615,7 +616,11 @@ class Parser:
         while not self.at("}"):
             if self.peek().kind == "eof":
                 raise YorError("unclosed '{'", self.peek().line)
-            stmts.append(self.stmt())
+            st = self.stmt()
+            if isinstance(st, list):
+                stmts.extend(st)
+            else:
+                stmts.append(st)
         end = self.eat("}")
         return stmts, end.pos + 1
 
@@ -638,6 +643,8 @@ class Parser:
             return Let(nm, ty, v, line=ln)
         if self.at("if"):
             return self.if_stmt()
+        if self.at("for"):
+            return self.for_stmt()
         if self.at("while"):
             self.i += 1
             cond = self.expr()
@@ -679,6 +686,12 @@ class Parser:
             self.eat(")")
             self.eat(";")
             return Print(v, line=ln)
+        if t.kind == "name" and t.text == "print_text" and self.at("(", 1):
+            self.i += 2
+            v = self.expr()
+            self.eat(")")
+            self.eat(";")
+            return Print(v, line=ln, text=True)
         if t.kind == "name" and self.at("=", 1):
             self.i += 2
             v = self.expr()
@@ -707,6 +720,54 @@ class Parser:
         e = self.expr()
         self.eat(";")
         return ExprStmt(e, line=ln)
+
+    def for_stmt(self):
+        """for i in lo..hi invariant P { body } is the loop
+
+            let i__lo: int = lo; let i__hi: int = hi; let i: int = i__lo;
+            while i < i__hi
+              invariant i__lo <= i && (i__lo <= i__hi ==> i <= i__hi)
+              invariant P
+              decreases i__hi - i
+            { body  i = i + 1; }
+
+        The bounds are read once; the body may not assign i. A second loop
+        over the same name assigns the three names instead of declaring them."""
+        ln = self.eat("for").line
+        v = self.name().text
+        self.eat("in")
+        lo = self.additive()
+        self.eat("..")
+        hi = self.additive()
+        invs, dec = [], None
+        while self.at("invariant") or self.at("decreases"):
+            kw = self.peek().text
+            self.i += 1
+            e = self.expr()
+            if kw == "invariant":
+                invs.append(e)
+            else:
+                dec = e
+        body = self.block()
+        nlo, nhi = f"{v}__lo", f"{v}__hi"
+        var = lambda n: Var(n, line=ln)
+        if v in self.for_vars:
+            head = [Assign(nlo, lo, line=ln), Assign(nhi, hi, line=ln), Assign(v, var(nlo), line=ln)]
+        else:
+            head = [Let(nlo, INT, lo, line=ln), Let(nhi, INT, hi, line=ln), Let(v, INT, var(nlo), line=ln)]
+            self.for_vars.add(v)
+        for h in head:
+            h.generated = True
+        auto = Binary("&&", Binary("<=", var(nlo), var(v), line=ln),
+                      Binary("==>", Binary("<=", var(nlo), var(nhi), line=ln),
+                             Binary("<=", var(v), var(nhi), line=ln), line=ln), line=ln)
+        if dec is None:
+            dec = Binary("-", var(nhi), var(v), line=ln)
+        step = Assign(v, Binary("+", var(v), IntLit(1, line=ln), line=ln), line=ln)
+        step.generated = True
+        loop = While(Binary("<", var(v), var(nhi), line=ln), [auto] + invs, dec, body + [step], line=ln)
+        loop.for_var = v
+        return head + [loop]
 
     def if_stmt(self) -> If:
         ln = self.eat("if").line
@@ -808,8 +869,28 @@ class Parser:
             e = Index(e, idx, line=t.line)
         return e
 
+    def cond_expr(self):
+        """if c then a else b: the else branch runs to the end of the
+        expression, like a quantifier's body. `then` is a contextual word."""
+        t = self.eat("if")
+        c = self.expr()
+        th = self.peek()
+        if not self.at_word("then"):
+            raise YorError(f"expected 'then' after the condition of an if-expression but found "
+                           f"'{th.text or 'end of file'}' (as a statement, write if c {{ ... }})", th.line)
+        self.i += 1
+        a = self.expr()
+        el = self.peek()
+        if not self.at("else"):
+            raise YorError(f"an if-expression needs an else branch: if c then a else b (found "
+                           f"'{el.text or 'end of file'}')", el.line)
+        self.i += 1
+        return Cond(c, a, self.expr(), line=t.line)
+
     def primary(self):
         t = self.peek()
+        if self.at("if"):
+            return self.cond_expr()
         if t.kind == "int":
             self.i += 1
             return IntLit(int(t.text), line=t.line)
@@ -831,24 +912,6 @@ class Parser:
         if self.at("result"):
             self.i += 1
             return Result(line=t.line)
-        if self.at("if"):
-            # if c then a else b: the else branch runs to the end of the
-            # expression, like a quantifier's body
-            self.i += 1
-            cond = self.expr()
-            th = self.peek()
-            if not self.at_word("then"):
-                raise YorError(f"expected 'then' after the condition of an if expression but found "
-                               f"'{th.text or 'end of file'}' (as a statement, write if c {{ ... }})", th.line)
-            self.i += 1
-            a = self.expr()
-            el = self.peek()
-            if not self.at("else"):
-                raise YorError(f"an if expression needs an else branch: if c then a else b (found "
-                               f"'{el.text or 'end of file'}')", el.line)
-            self.i += 1
-            b = self.expr()
-            return IfExpr(cond, a, b, line=t.line)
         if self.at("len"):
             self.i += 1
             self.eat("(")
@@ -1123,6 +1186,12 @@ class Checker:
             self.expect(self.expr(s.cond, env, fn), BOOL, s.line, "a while condition")
             for inv in s.invariants:
                 self.expect(self.expr(inv, env, fn, spec=True), BOOL, s.line, "an invariant")
+            fv = getattr(s, "for_var", None)
+            if fv is not None:
+                for x in walk_stmts(s.body):
+                    if isinstance(x, (Assign, Let)) and x.name == fv and not getattr(x, "generated", False):
+                        raise YorError(f"the body of 'for {fv} in ...' may not assign {fv}; use a while loop "
+                                       f"to step it yourself", x.line)
             if s.decreases is not None:
                 self.expect_num(self.expr(s.decreases, env, fn, spec=True), s.line, "decreases")
             elif fn.status == "proved" and not fn.diverge:
@@ -1141,7 +1210,9 @@ class Checker:
         elif isinstance(s, Print):
             if not fn.io:
                 raise YorError(f"'{fn.name}' prints but isn't marked io; add 'io' after its signature", s.line)
-            self.expr(s.value, env, fn)
+            t = self.expr(s.value, env, fn)
+            if s.text and t != ARR:
+                raise YorError(f"print_text takes a str (an [int] of character codes), found {t}", s.line)
         elif isinstance(s, ExprStmt):
             if not isinstance(s.expr, Call):
                 raise YorError("an expression statement must be a call", s.line)
@@ -1159,7 +1230,7 @@ class Checker:
         self.unify_lit(value, t, elem, line, "the stored value")
 
     def unify_lit(self, e, got, want, line, what):
-        if isinstance(e, IfExpr) and got != want:
+        if isinstance(e, Cond) and got != want:
             # each branch adapts to the type the value is used at, like a literal
             self.unify_lit(e.then, e.then.ty, want, line, what)
             self.unify_lit(e.els, e.els.ty, want, line, what)
@@ -1259,6 +1330,33 @@ class Checker:
             return INT
         if isinstance(e, Field):
             return self.field_type(sub(e.obj), e.name, e.line)
+        if isinstance(e, Cond):
+            self.expect(sub(e.cond), BOOL, e.line, "the condition of an if-expression")
+            a, b = sub(e.then), sub(e.els)
+            if a == VOID or b == VOID:
+                raise YorError("both branches of an if-expression need a value", e.line)
+            if a != b:
+                if a.name in ("int", "i64") and b.name in ("int", "i64"):
+                    # an integer literal branch adapts to an i64 branch; in a
+                    # contract (mathematics) a mix is simply an int
+                    try:
+                        if a == I64:
+                            self.unify_lit(e.els, b, I64, e.line, "the else branch")
+                        else:
+                            self.unify_lit(e.then, a, I64, e.line, "the then branch")
+                        return I64
+                    except YorError:
+                        if spec:
+                            return INT
+                        raise
+                if is_arr(a) and is_arr(b):
+                    if isinstance(e.then, ArrLit) and not e.then.elems:
+                        self.unify_lit(e.then, a, b, e.line, "the then branch")
+                        return b
+                    self.unify_lit(e.els, b, a, e.line, "the else branch")
+                    return a
+                raise YorError(f"the branches of an if-expression must have the same type, found {a} and {b}", e.line)
+            return a
         if isinstance(e, StructLit):
             sd = self.prog.structs[e.sname]
             want = dict(sd.fields)
@@ -1301,26 +1399,6 @@ class Checker:
             for x, t in zip(e.elems, ts):
                 self.expect(t, ts[0], e.line, "an array element")
             return arr_of(ts[0])
-        if isinstance(e, IfExpr):
-            self.expect(sub(e.cond), BOOL, e.line, "the condition of an if expression")
-            a, b = sub(e.then), sub(e.els)
-            if a == b:
-                return a
-            if a.name in ("int", "i64") and b.name in ("int", "i64"):
-                # an integer literal branch adapts to an i64 branch
-                for lit, other in ((e.then, b), (e.els, a)):
-                    if other == I64 and (isinstance(lit, IntLit) or (isinstance(lit, Unary) and isinstance(lit.arg, IntLit))):
-                        lit.ty = I64
-                        return I64
-                if spec:
-                    return INT
-                raise YorError("the branches of this if expression mix int and i64", e.line)
-            if is_arr(a) and is_arr(b):
-                try:
-                    return self.unify_lit(e.els, b, a, e.line, "the else branch")
-                except YorError:
-                    return self.unify_lit(e.then, a, b, e.line, "the then branch")
-            raise YorError(f"the branches of an if expression must have the same type, found {a} and {b}", e.line)
         if isinstance(e, ArrRepeat):
             t = sub(e.value)
             if t == VOID:
@@ -1455,10 +1533,10 @@ def show(e) -> str:
         return f"[{show(e.value)}; {show(e.count)}]"
     if isinstance(e, Field):
         return f"{show_atom(e.obj)}.{e.name}"
+    if isinstance(e, Cond):
+        return f"if {show(e.cond)} then {show(e.then)} else {show(e.els)}"
     if isinstance(e, StructLit):
         return f"{e.sname} {{ " + ", ".join(f"{n}: {show(v)}" for n, v in zip(e.names, e.values)) + " }"
-    if isinstance(e, IfExpr):
-        return f"if {show(e.cond)} then {show(e.then)} else {show(e.els)}"
     if isinstance(e, Steps):
         return "steps"
     return "?"
@@ -1470,7 +1548,7 @@ def show_path(name, path) -> str:
 
 def show_atom(e) -> str:
     s = show(e)
-    return f"({s})" if isinstance(e, (Binary, Quant, IfExpr)) else s
+    return f"({s})" if isinstance(e, (Binary, Quant, Cond)) else s
 
 
 def same_scc(prog: Program, a: str, b: str) -> bool:
@@ -1524,9 +1602,8 @@ def check_secrets(prog: Program, fn: Fn):
                     raise YorError(f"'{fn.name}' divides a secret value; division time depends on its operands", e.line)
                 if isinstance(e, Binary) and e.op in ("&&", "||") and _tainted(e.left, tainted, prog):
                     raise YorError(f"'{fn.name}' uses a secret on the left of {e.op}, which is a branch", e.line)
-                if isinstance(e, IfExpr) and _tainted(e.cond, tainted, prog):
-                    raise YorError(f"'{fn.name}' decides an if expression on a secret value; that leaks it "
-                                   f"through timing", e.line)
+                if isinstance(e, Cond) and _tainted(e.cond, tainted, prog):
+                    raise YorError(f"'{fn.name}' picks a value by a secret condition, which is a branch", e.line)
                 if isinstance(e, Call) and prog.fns[e.name].status == "pure":
                     callee = prog.fns[e.name]
                     inner = {p for arg, (p, _) in zip(e.args, callee.params) if _tainted(arg, tainted, prog)}
@@ -1535,7 +1612,7 @@ def check_secrets(prog: Program, fn: Fn):
                                 isinstance(x, Binary) and x.op in ("/", "%") and (
                                     _tainted(x.left, inner, prog) or _tainted(x.right, inner, prog)) or \
                                 isinstance(x, Binary) and x.op in ("&&", "||") and _tainted(x.left, inner, prog) or \
-                                isinstance(x, IfExpr) and _tainted(x.cond, inner, prog):
+                                isinstance(x, Cond) and _tainted(x.cond, inner, prog):
                             raise YorError(f"'{fn.name}' passes a secret to pure '{e.name}', which branches, "
                                            f"divides or indexes on it", e.line)
                 if isinstance(e, Call):

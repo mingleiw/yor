@@ -1,0 +1,65 @@
+// Records group values: return several results at once, or keep an array
+// of points. Records and arrays are values: copying one never shares it.
+
+struct MinMax { lo: int, hi: int }
+
+struct Point { x: int, y: int }
+
+proved fn min_max(a: [int]) -> MinMax
+  requires len(a) > 0
+  ensures result.lo <= result.hi
+  ensures forall k in 0..len(a): result.lo <= a[k] && a[k] <= result.hi
+  ensures (exists k in 0..len(a): a[k] == result.lo) && (exists k in 0..len(a): a[k] == result.hi)
+{
+  let m: MinMax = MinMax { lo: a[0], hi: a[0] };
+  let i: int = 1;
+  while i < len(a)
+    invariant 1 <= i && i <= len(a)
+    invariant forall k in 0..i: m.lo <= a[k] && a[k] <= m.hi
+    invariant (exists k in 0..i: a[k] == m.lo) && (exists k in 0..i: a[k] == m.hi)
+    decreases len(a) - i
+  {
+    if a[i] < m.lo { m.lo = a[i]; }
+    if a[i] > m.hi { m.hi = a[i]; }
+    i = i + 1;
+  }
+  return m;
+}
+
+// Every point moved by (dx, dy). The input array is unchanged.
+proved fn shifted(ps: [Point], dx: int, dy: int) -> [Point]
+  ensures len(result) == len(ps)
+  ensures forall k in 0..len(ps): result[k].x == ps[k].x + dx && result[k].y == ps[k].y + dy
+{
+  let out: [Point] = ps;
+  let i: int = 0;
+  while i < len(ps)
+    invariant 0 <= i && i <= len(ps)
+    invariant len(out) == len(ps)
+    invariant forall k in 0..i: out[k].x == ps[k].x + dx && out[k].y == ps[k].y + dy
+    invariant forall k in i..len(ps): out[k] == ps[k]
+    decreases len(ps) - i
+  {
+    out[i].x = ps[i].x + dx;
+    out[i].y = ps[i].y + dy;
+    i = i + 1;
+  }
+  return out;
+}
+
+proved fn divmod(a: int, b: int) -> MinMax
+  requires b > 0
+  ensures result.lo * b + result.hi == a && 0 <= result.hi && result.hi < b
+{
+  return MinMax { lo: a / b, hi: a % b };
+}
+
+proved fn main() io {
+  let r: MinMax = min_max([3, 9, 2, 7]);
+  print(r);
+  let ps: [Point] = [Point { x: 1, y: 2 }, Point { x: -4, y: 0 }];
+  let qs: [Point] = shifted(ps, 10, 100);
+  print(qs);
+  print(ps[0]);
+  print(divmod(17, 5));
+}

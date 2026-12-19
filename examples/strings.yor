@@ -1,0 +1,85 @@
+// Text is an array of character codes: "abc" is [97, 98, 99], 'a' is 97,
+// and the type str is another name for [int].
+
+pure fn is_lower(c: int) -> bool = 'a' <= c && c <= 'z';
+
+// The first place c occurs in s, or -1.
+proved fn index_of(s: str, c: int) -> int
+  ensures -1 <= result && result < len(s)
+  ensures result >= 0 ==> s[result] == c && (forall k in 0..result: s[k] != c)
+  ensures result == -1 ==> (forall k in 0..len(s): s[k] != c)
+{
+  let i: int = 0;
+  while i < len(s)
+    invariant 0 <= i && i <= len(s)
+    invariant forall k in 0..i: s[k] != c
+    decreases len(s) - i
+  {
+    if s[i] == c { return i; }
+    i = i + 1;
+  }
+  return -1;
+}
+
+proved fn is_palindrome(s: str) -> bool
+  ensures result == (forall k in 0..len(s): s[k] == s[len(s) - 1 - k])
+{
+  let i: int = 0;
+  while i < len(s) / 2
+    invariant 0 <= i && i <= len(s) / 2
+    invariant forall k in 0..i: s[k] == s[len(s) - 1 - k] && s[len(s) - 1 - k] == s[k]
+    decreases len(s) - i
+  {
+    if s[i] != s[len(s) - 1 - i] { return false; }
+    i = i + 1;
+  }
+  return true;
+}
+
+proved fn starts_with(s: str, prefix: str) -> bool
+  ensures result == (len(prefix) <= len(s) && (forall k in 0..len(prefix): s[k] == prefix[k]))
+{
+  if len(prefix) > len(s) { return false; }
+  let i: int = 0;
+  while i < len(prefix)
+    invariant 0 <= i && i <= len(prefix)
+    invariant forall k in 0..i: s[k] == prefix[k]
+    decreases len(prefix) - i
+  {
+    if s[i] != prefix[i] { return false; }
+    i = i + 1;
+  }
+  return true;
+}
+
+// Lowercase letters become uppercase; everything else stays.
+proved fn to_upper(s: str) -> str
+  ensures len(result) == len(s)
+  ensures forall k in 0..len(s): is_lower(s[k]) ==> result[k] == s[k] - 32
+  ensures forall k in 0..len(s): !is_lower(s[k]) ==> result[k] == s[k]
+{
+  let out: str = s;
+  let i: int = 0;
+  while i < len(s)
+    invariant 0 <= i && i <= len(s)
+    invariant len(out) == len(s)
+    invariant forall k in 0..i: is_lower(s[k]) ==> out[k] == s[k] - 32
+    invariant forall k in 0..i: !is_lower(s[k]) ==> out[k] == s[k]
+    invariant forall k in i..len(s): out[k] == s[k]
+    decreases len(s) - i
+  {
+    if is_lower(s[i]) { out[i] = s[i] - 32; }
+    i = i + 1;
+  }
+  return out;
+}
+
+proved fn main() io {
+  print(index_of("banana", 'n'));
+  print(is_palindrome("racecar"));
+  print(is_palindrome("yor"));
+  print(starts_with("proof", "pro"));
+  let u: str = to_upper("hi, yor!");
+  print(u[0]);
+  print(u[len(u) - 1]);
+}

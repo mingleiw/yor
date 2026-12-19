@@ -81,8 +81,20 @@ equals -1, then occurs(a, x, len(a)) is false, where occurs(a, x, len(a))
 means: for some index k of a, a[k] equals x".
 
 - **Types:** `int` (unbounded), `i64` (machine; every `+ - * /` is an overflow
-  check), `bool`, `[int]` (arrays, copied by value). `int` and `i64` never
-  mix in arithmetic; integer literals adapt.
+  check), `bool`, `[T]` for any T (`[int]`, `[bool]`, `[i64]`, `[[int]]`,
+  `[Point]`), `str` (the same as `[int]`), and records. Arrays and records
+  are copied by value. `int` and `i64` never mix in arithmetic; integer
+  literals adapt.
+- **Records:** `struct Point { x: int, y: int }` at top level (before or after
+  use). Build `Point { x: 1, y: 2 }`, read `p.x` / `ps[i].x` / `g[i][j]`, write
+  `p.x = e;` / `ps[i].x = e;` / `g[i][j] = e;` on a `let` (not a parameter).
+  `==` works on records of scalar fields. Return a record to return several
+  values. A loop that writes only some fields of a record keeps the others
+  (no invariant needed for them); a loop that writes array elements keeps the
+  array's length.
+- **Text:** `"abc"` is `[97, 98, 99]`, `'a'` is `97`, escapes `\n \t \0 \\ \" \'`.
+  Compare characters with char literals: `s[i] == ' '`, `'a' <= c && c <= 'z'`.
+  `print` of a string prints its codes; print characters or return the string.
 - **Claims** (one per function, before `fn`): `fn` (draft, no evidence),
   `tested fn` (200 random inputs that meet `requires`), `proved fn`,
   `trusted "reason" fn` (an assumption, reason required), `pure fn`. A
@@ -94,13 +106,27 @@ means: for some index k of a, a[k] equals x".
   included, see "Executable specs"). Several `requires`/`ensures` lines are
   joined with "and".
 - **Expressions:** `if c then a else b` works everywhere (code, contracts,
-  pure bodies); only the taken branch is evaluated and checked, so
-  `if i < len(a) then a[i] else 0` is safe. The else branch runs to the end
-  of the expression: parenthesize it when something follows.
-- **Statements:** `let x: int = e;`, `x = e;`, `a[i] = e;`, `if c { } else { }`,
-  `while c invariant P decreases m { }`, `return e;`, `assert P;`,
-  `print(e);`, `panic("message");`, calls as statements.
-- **Arrays:** `[1, 2, 3]`, `[0; n]` (n zeros), `len(a)`, `a[i]`.
+  invariants, pure bodies); only the taken branch is evaluated and checked,
+  so `if i < len(a) then a[i] else 0` is safe. The else branch runs to the
+  end of the expression: parenthesize it when something follows.
+- **Statements:** `let x: int = e;`, `x = e;`, `a[i] = e;`, `p.f = e;`, `g[i][j] = e;`, `if c { } else { }`,
+  `while c invariant P decreases m { }`, `for i in lo..hi invariant P { }`,
+  `return e;`, `assert P;`, `print(e);`, `print_text(s);` (a `str` as
+  characters), `panic("message");`, calls as statements.
+- **For loops:** `for i in lo..hi { }` runs i = lo, lo+1, ..., hi-1; the
+  bounds are read once and the body may not assign `i`. yor adds the bound
+  invariant `lo <= i <= hi` and the measure itself: write only what the loop
+  has computed so far, e.g. `invariant s == sum(a, i)`. After the loop `i`
+  equals `hi` (when `lo <= hi`). A second loop over the same name reuses it.
+- **Arrays:** `[1, 2, 3]`, `[0; n]` (n zeros), `[false; n]`, `[[0; m]; n]`
+  (an n by m grid), `[]` (takes the type it is used at), `len(a)`, `a[i]`.
+  To build a grid row by row, fill a `let row: [int] = [0; m];` and store it
+  with `g[i] = row;`: the solvers handle that more easily than nested writes.
+- **Not in yor (yet):** maps, sets, floats, `break`, induction proofs (see
+  "Executable specs"). Say what a contract can't state instead of faking it.
+  `yor build` compiles only int, i64, bool and `[int]` (strings included),
+  without if-expressions or calls to recursive pure fns at run time; other
+  programs stop at `done`.
 - **Rules that trip people up:** no shadowing (each `let` name is new in the
   function); parameters are read-only (copy into a `let`); `==>`, `forall`
   and `exists` are for contracts, invariants and asserts only; no chained
@@ -109,7 +135,7 @@ means: for some index k of a, a[k] equals x".
   `decreases` unless `diverge` is in its effects; recursion in a proved
   function needs `decreases` on the function.
 - **Names:** `io`, `effects`, `bound`, `secret`, `steps`, `depth`, `panic`,
-  `diverge` and `leak` are ordinary names outside a signature (`let depth = 0;`
+  `diverge`, `leak` and `then` are ordinary names outside a signature (`let depth = 0;`
   works). `steps` means the ghost step counter only in a function that has
   no variable named `steps`.
 - **Precedence:** `..` binds looser than `+` (`forall k in result + 1..len(a): ...`

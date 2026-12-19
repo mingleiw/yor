@@ -112,7 +112,7 @@ proved fn clamp(x: int, lo: int, hi: int) -> int
 
     def test_build_refuses_it_clearly(self):
         prog = parse("proved fn f(x: int) -> int ensures result >= 0 { return if x > 0 then x else 0; }")
-        self.assertIn("if expression", compilable(prog, prog.fns["f"]))
+        self.assertIn("if-expression", compilable(prog, prog.fns["f"]))
 
     def test_explain_reads_it(self):
         prog = parse("proved fn f(x: int) -> int ensures result == (if x > 0 then x else 0) "

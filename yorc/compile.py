@@ -1,18 +1,29 @@
-"""yor to x86-64 Linux assembly (Intel syntax), for scalar programs.
+"""yor to x86-64 Linux assembly (Intel syntax).
 
 The code generator is deliberately plain: every expression leaves its value
 in rax, temporaries go on the stack, locals live at fixed rbp offsets, and
 every arithmetic operation that can overflow 64 bits is followed by
-`jo yor_trap`. Division is made Euclidean to match yor's semantics. It is
-not trusted: x86check.py re-reads the emitted text and checks each function
-against the source with Z3. Contracts, asserts and invariants are not
-compiled; proved functions don't need them, and unproved ones carry no
-machine-code claim."""
+`jo yor_trap`. Division is made Euclidean to match yor's semantics.
+
+Arrays are pointers to heap blocks `[len, e0, e1, ...]` of 64-bit words,
+taken from a bump allocator over a fixed arena (running out traps; memory
+is never reclaimed). Value semantics come from ownership: parameters are
+read-only in yor, so a callee only borrows its array arguments; every
+array local owns its block, so `let b = a`, `b = a` and returning a
+parameter copy the block (with `rep movsq`). Indexing is bounds-checked
+and traps when out of range. Fills use `rep stosq`.
+
+The loop head of the k-th `while` (in source order) of function f is the
+label `.Lloop_f_k`; the validator uses it to match machine loops with
+source loops. None of this is trusted: x86check.py re-reads the emitted
+text and checks each function against the source with Z3. Contracts,
+asserts and invariants are not compiled; proved functions don't need them,
+and unproved ones carry no machine-code claim."""
 from __future__ import annotations
 
 import itertools
 
-from .lang import (Program, Fn, IntLit, BoolLit, Var, Unary, Binary, Call, Let, Assign, If, While,
+from .lang import (Program, Fn, IntLit, BoolLit, Var, Unary, Binary, Call, Let, Assign, AssignIndex, If, While,
                    Return, Assert, Print, ExprStmt, Index, Len, Quant, ArrLit, ArrRepeat, INT, I64, BOOL,
                    ARR, VOID, YorError, walk_stmts, stmt_exprs, walk_expr)
 
@@ -27,6 +38,10 @@ _start:
     syscall
 yor_trap:
     mov rdi, 70
+    mov rax, 60
+    syscall
+yor_oom:
+    mov rdi, 71
     mov rax, 60
     syscall
 yor_print_int:
@@ -81,10 +96,20 @@ yor_pb_write:
     ret
 """
 
-DATA = """
+HEAP_BYTES = 256 * 1024 * 1024
+
+DATA = f"""
 .section .rodata
 yor_true: .ascii "true\\n"
 yor_false: .ascii "false\\n"
+.p2align 3
+yor_heap_limit: .quad yor_heap + {HEAP_BYTES}
+.data
+.p2align 3
+yor_hp: .quad yor_heap
+.bss
+.p2align 4
+yor_heap: .zero {HEAP_BYTES}
 """
 
 
@@ -92,27 +117,55 @@ class Unsupported(YorError):
     pass
 
 
+def code_exprs(s):
+    """The expressions of a statement that run (not invariants, measures or asserts)."""
+    if isinstance(s, Assert):
+        return []
+    if isinstance(s, While):
+        return [s.cond]
+    return list(stmt_exprs(s))
+
+
 def compilable(prog: Program, fn: Fn):
     """Reason the function can't be compiled, or None."""
-    for _, t in fn.params:
-        if t == ARR:
-            return "takes an array; the compiler handles int, i64 and bool only"
-    if fn.ret == ARR:
-        return "returns an array; the compiler handles int, i64 and bool only"
     for s in walk_stmts(fn.body):
-        for root in stmt_exprs(s):
-            if isinstance(s, Assert):
-                continue
+        if isinstance(s, Print) and s.value.ty == ARR:
+            return "prints an array; print its elements instead"
+        for root in code_exprs(s):
             for e in walk_expr(root):
-                if isinstance(e, (Index, Len, ArrLit, ArrRepeat, Quant)):
-                    return "uses arrays or quantifiers in code"
+                if isinstance(e, Quant):
+                    return "uses quantifiers in code"
                 if isinstance(e, Call):
                     callee = prog.fns[e.name]
                     if callee.status == "pure":
                         for x in walk_expr(callee.pure_body):
-                            if isinstance(x, (Index, Len, ArrLit, ArrRepeat, Quant)):
-                                return f"uses pure '{e.name}', which needs arrays or quantifiers"
+                            if isinstance(x, (Quant, ArrLit, ArrRepeat)):
+                                return f"uses pure '{e.name}', which builds arrays or uses quantifiers"
+                            if isinstance(x, Call) and prog.fns[x.name].status == "pure":
+                                return f"uses pure '{e.name}', which calls another pure function"
     return None
+
+
+def loop_label(fn_name: str, k: int) -> str:
+    return f".Lloop_{fn_name}_{k}"
+
+
+def loops_in_order(stmts):
+    """The function's while loops in source (preorder) order."""
+    return [s for s in walk_stmts(stmts) if isinstance(s, While)]
+
+
+def call_sites(prog: Program, fn: Fn):
+    """The function's calls to non-pure functions, in source order. The
+    compiler marks each machine `call` with its index here (`# yor-call k`)
+    so the validator can pair it with the source call."""
+    out = []
+    for s in walk_stmts(fn.body):
+        for root in code_exprs(s):
+            for e in walk_expr(root):
+                if isinstance(e, Call) and prog.fns[e.name].status != "pure":
+                    out.append(e)
+    return out
 
 
 class Gen:
@@ -150,6 +203,9 @@ class Gen:
         for j, name in enumerate(locals_):
             self.slots[name] = -8 * (j + 1)
         self.ret_label = f".Lret_{fn.name}"
+        self.loop_names = {id(w): loop_label(fn.name, k) for k, w in enumerate(loops_in_order(fn.body))}
+        self.params = {p for p, _ in fn.params}
+        self.call_index = {id(c): k for k, c in enumerate(call_sites(self.prog, fn))}
         self.label(f"yor_{fn.name}")
         self.emit("push rbp")
         self.emit("mov rbp, rsp")
@@ -172,7 +228,20 @@ class Gen:
     def stmt(self, s):
         if isinstance(s, (Let, Assign)):
             self.expr(s.value)
+            if s.value.ty == ARR and isinstance(s.value, Var):
+                self.copy_array()           # the new name owns its own block
             self.emit(f"mov {self.mem(s.name)}, rax")
+        elif isinstance(s, AssignIndex):
+            self.expr(s.idx)
+            self.emit("push rax")
+            self.expr(s.value)
+            self.emit("mov rdx, rax")
+            self.emit("pop rcx")
+            self.emit(f"mov rax, {self.mem(s.name)}")
+            self.emit("mov r8, qword ptr [rax]")
+            self.emit("cmp rcx, r8")
+            self.emit("jae yor_trap")       # unsigned: a negative index is huge
+            self.emit("mov qword ptr [rax+rcx*8+8], rdx")
         elif isinstance(s, If):
             els, end = self.fresh("else"), self.fresh("endif")
             self.expr(s.cond)
@@ -186,7 +255,7 @@ class Gen:
                 self.stmt(x)
             self.label(end)
         elif isinstance(s, While):
-            top, end = self.fresh("loop"), self.fresh("endloop")
+            top, end = self.loop_names[id(s)], self.fresh("endloop")
             self.label(top)
             self.expr(s.cond)
             self.emit("test rax, rax")
@@ -198,6 +267,8 @@ class Gen:
         elif isinstance(s, Return):
             if s.value is not None:
                 self.expr(s.value)
+                if s.value.ty == ARR and isinstance(s.value, Var) and s.value.name in self.params:
+                    self.copy_array()       # never hand the caller back its own block
             self.emit(f"jmp {self.ret_label}")
         elif isinstance(s, Print):
             self.expr(s.value)
@@ -245,13 +316,86 @@ class Gen:
             for a in e.args:
                 self.expr(a, env)
                 self.emit("push rax")
+            self.out.append(f"    # yor-call {self.call_index[id(e)]}")
             self.emit(f"call yor_{e.name}")
             if e.args:
                 self.emit(f"add rsp, {8 * len(e.args)}")
         elif isinstance(e, _Closed):
             self.expr(e.expr, e.env)
+        elif isinstance(e, Index):
+            self.expr(e.arr, env)
+            self.emit("push rax")
+            self.expr(e.idx, env)
+            self.emit("mov rcx, rax")
+            self.emit("pop rax")
+            self.emit("mov rdx, qword ptr [rax]")
+            self.emit("cmp rcx, rdx")
+            self.emit("jae yor_trap")
+            self.emit("mov rax, qword ptr [rax+rcx*8+8]")
+        elif isinstance(e, Len):
+            self.expr(e.arr, env)
+            self.emit("mov rax, qword ptr [rax]")
+        elif isinstance(e, ArrLit):
+            for x in e.elems:
+                self.expr(x, env)
+                self.emit("push rax")
+            self.emit(f"mov rax, {len(e.elems)}")
+            self.alloc()
+            for i in reversed(range(len(e.elems))):
+                self.emit("pop rcx")
+                self.emit(f"mov qword ptr [rax+{8 + 8 * i}], rcx")
+        elif isinstance(e, ArrRepeat):
+            self.expr(e.count, env)         # the interpreter reads the length first
+            self.emit("push rax")
+            self.expr(e.value, env)
+            self.emit("push rax")
+            self.emit("mov rax, qword ptr [rsp+8]")
+            self.alloc()
+            self.emit("mov rdi, rax")
+            self.emit("add rdi, 8")
+            self.emit("mov rcx, qword ptr [rdi-8]")
+            self.emit("mov rsi, rax")
+            self.emit("pop rax")
+            self.emit("add rsp, 8")
+            self.emit("rep stosq")
+            self.emit("mov rax, rsi")
         else:
             raise Unsupported(f"can't compile {type(e).__name__}", e.line)
+
+    # ---- arrays
+    def alloc(self):
+        """rax = n (any word): trap if n < 0 (the source fails too), stop
+        with exit 71 if the arena has no room for 8 + 8n bytes, else rax = a
+        new block whose length word is n. Clobbers rcx and rdx."""
+        self.emit("test rax, rax")
+        self.emit("js yor_trap")
+        self.emit("mov rcx, rax")
+        self.emit("add rax, 1")
+        self.emit("jo yor_oom")
+        for _ in range(3):                  # 8 (n + 1) bytes
+            self.emit("add rax, rax")
+            self.emit("jo yor_oom")
+        self.emit("mov rdx, qword ptr [rip+yor_hp]")
+        self.emit("add rax, rdx")
+        self.emit("jo yor_oom")
+        self.emit("cmp rax, qword ptr [rip+yor_heap_limit]")
+        self.emit("ja yor_oom")
+        self.emit("mov qword ptr [rip+yor_hp], rax")
+        self.emit("mov qword ptr [rdx], rcx")
+        self.emit("mov rax, rdx")
+
+    def copy_array(self):
+        """rax = a block: rax = a fresh copy of it."""
+        self.emit("mov rsi, rax")
+        self.emit("mov rax, qword ptr [rsi]")
+        self.alloc()
+        self.emit("push rax")
+        self.emit("mov rdi, rax")
+        self.emit("add rdi, 8")
+        self.emit("mov rcx, qword ptr [rax]")
+        self.emit("add rsi, 8")
+        self.emit("rep movsq")
+        self.emit("pop rax")
 
     def binary(self, e, env):
         op = e.op

@@ -9,7 +9,7 @@
 
 yor is a small research prototype of a contract-checked language built around one rule: a claim must be backed by evidence. Functions carry `requires` and `ensures` contracts that a machine checks; every claim in the source is a keyword the toolchain must back; every check must have been seen to fail; and nothing is called done until a fresh process re-derives the evidence.
 
-It is a prototype written in Python on top of the Z3 and cvc5 SMT solvers. It has an interpreter and a small x86-64 compiler whose output is checked against the source function by function. See "What is proved, and what is still trusted" below.
+It is a prototype written in Python on top of the Z3 and cvc5 SMT solvers. It has an interpreter and a small x86-64 compiler whose output is checked against the source function by function, for every input and loops of any length, and whose assembled bytes are decoded and checked against the checked text. See "What is proved, and what is still trusted" below.
 
 ## Quick start
 
@@ -21,7 +21,8 @@ python3 -m yorc explain examples/loops.yor  # every contract in plain English
 python3 -m yorc run examples/loops.yor      # run main() with every contract checked
 python3 -m yorc check examples/compiled.yor && python3 -m yorc done examples/compiled.yor
 python3 -m yorc build examples/compiled.yor # compile, check the machine code, run it (needs a done certificate)
-python3 -m unittest discover -s tests       # 43 end-to-end tests, about 70 seconds
+python3 -m yorc check examples/arrays.yor && python3 -m yorc done examples/arrays.yor && python3 -m yorc build examples/arrays.yor
+python3 -m unittest discover -s tests       # 53 end-to-end tests, about 90 seconds
 ```
 
 Run these from the folder that holds `yorc/`. The `yor` script does the same as `python3 -m yorc` once it is executable (`chmod +x yor`).
@@ -96,24 +97,29 @@ A function can't claim more than the functions it calls: a `proved fn` that call
 | `examples/resources.yor` | proved `steps` and `depth` bounds, and a wrong steps bound caught |
 | `examples/secret.yor`, `examples/secret_error*.yor` | constant-time code accepted and built; leaky code rejected |
 | `examples/compiled.yor` | a program that passes `done` and `build`: machine code validated, run on the CPU |
+| `examples/arrays.yor` | arrays compiled and validated: binary search, a reversed copy, value semantics |
 
 `evidence/` holds the output of every command run on these files when this prototype was built.
 
 ## The compiler
 
-`yor build` compiles scalar programs (int, i64, bool, loops, calls, recursion, print) to x86-64 Linux assembly and a static binary. It refuses unless the source has a current `done` certificate (`--force` overrides). Then it:
+`yor build` compiles programs with int, i64, bool and `[int]` arrays, loops, calls, recursion and print to x86-64 Linux assembly and a static binary. Arrays are heap blocks `[len, e0, e1, ...]` from a bump allocator over a fixed 256 MiB arena; value semantics come from ownership (parameters are read-only, so callees borrow; `let b = a`, `b = a` and returning a parameter copy). It refuses unless the source has a current `done` certificate (`--force` overrides). Then it:
 
-1. checks each function's emitted assembly against the source with Z3 (`x86check.py`): on every input where the source finishes within 4 loop iterations, the machine code returns the same result and prints the same output, or aborts with exit code 70 (64-bit overflow or a division trap), restores rsp and rbp, and writes only inside its own frame;
-2. for `secret` parameters, proves that no conditional jump and no division operand depends on a secret, on any path;
-3. breaks the machine code in small ways and requires the checker to reject the changes (a variant that still passes was proved to compute the same thing);
-4. assembles with gcc, runs 40 inputs per function and `main` on the CPU, and compares with the interpreter;
-5. bounds stack use from the proved depth bound and each function's measured frame.
+1. checks each function's emitted assembly against the source with Z3 (`x86check.py`), for every input and loops of any length. Each source `while` head is a cut point matched with a machine label. At a cut point the *simulation relation* says how the machine state encodes the source state: each variable in its frame slot, each array as a well-formed block holding its length and elements, the function's own blocks disjoint and in memory it allocated, parameter blocks in older memory, rsp, rbp and the saved rbp in place, the heap pointer in range, the same output so far. Every segment between cut points is loop-free; the checker starts it from an arbitrary state that satisfies the relation and proves that each machine path either aborts where the source fails, or reaches the next cut point with the relation holding again, or returns what the source returns. By induction that covers runs of any length. A machine loop that matches no source loop is refused;
+2. requires that the machine code aborts (exit 70) only where the source fails: an error (division by zero, an index out of bounds, a negative length) or a result that doesn't fit in 64 bits. Running out of heap is the only other stop (exit 71);
+3. for `secret` parameters, proves for runs of any length that no conditional jump, division operand, `rep` count or computed memory address depends on a secret: two runs that agree on public data agree on all of them, and public variables, the heap pointer and the output stay equal at every loop head. At loop heads of proved functions it uses the loop invariants that `yor check` proved;
+4. breaks the machine code in small ways and requires the checker to reject the changes (a variant that still passes was proved to behave like the original);
+5. assembles with gcc, then reads the ELF file itself, decodes every validated function's bytes with its own x86-64 decoder (`x86decode.py`), and requires them to be exactly the checked instructions, with jumps, calls and rip-relative operands landing on the right labels and symbols; it also reads the memory layout the checker assumes from the file;
+6. runs 40 inputs per function and `main` on the CPU, and compares with the interpreter;
+7. bounds stack use from the proved depth bound and each function's measured frame.
+
+Calls are matched by position (`# yor-call k` in the assembly) with the source call; the checker proves the arguments equal (arrays by length and elements) and then uses the source call's result. That is sound because a callee computes a function of its arguments, and each callee is validated in turn.
 
 ## What is proved, and what is still trusted
 
-- **Machine code:** checked per function for loops up to 4 iterations, not for every input; arrays aren't compiled. The x86 instruction model is tested by running, not proved. The assembler, linker, runtime print routines, Linux and the CPU are trusted. A machine `int` may abort on 64-bit overflow where the mathematical source would continue.
-- **Time and memory:** proved in steps (loop iterations plus calls) and stack frames, not CPU cycles. Array memory is bounded only in the interpreter.
-- **Side channels:** no secret-dependent branch, index or division, in the source and in the machine code. Caches and speculative execution aren't modeled; `imul` is assumed constant time.
+- **Machine code:** checked per function for every input and loops of any length (arrays included). It stops early only where the source fails or the heap is full. The x86 instruction model in `x86check.py` is tested by running, not proved. The assembler is not trusted: its output is decoded and compared. Trusted instead: yor's decoder and ELF reader, the runtime print and exit routines, Linux (including that it starts the stack above 2^41 and with the direction flag clear) and the CPU. A machine `int` may stop on 64-bit overflow where the mathematical source would continue, and memory is never reclaimed.
+- **Time and memory:** proved in steps (loop iterations plus calls) and stack frames, not CPU cycles. Heap use is bounded only by the arena.
+- **Side channels:** no secret-dependent branch, index, division, `rep` count or memory address, in the source and in the machine code. Caches and speculative execution aren't modeled; `imul` is assumed constant time.
 - **The tools:** Z3 and cvc5 must agree, and two independent encodings must agree, but the parser, type checker and Python are trusted, and there is no small proof-checking kernel.
 - **Contracts:** a contract can still say something other than what you meant. Mutation and `yor explain` help a person check it.
 
@@ -128,9 +134,11 @@ yorc/testing.py    property tests and counterexample replay
 yorc/mutate.py     contract-strength mutants
 yorc/gates.py      ledger, fresh verifier, done gate
 yorc/explain.py    contracts in plain English
-yorc/symexec.py    bounded symbolic execution: independent re-check, mutant equivalence, source side of validation
-yorc/compile.py    x86-64 code generator
-yorc/x86check.py   translation validation and machine-level secret check
+yorc/symexec.py    bounded symbolic execution: independent re-check, mutant equivalence
+yorc/segsx.py      source side of validation: yor on 64-bit words, one loop-free segment at a time
+yorc/compile.py    x86-64 code generator (scalars, arrays, loops, calls)
+yorc/x86check.py   translation validation at loop heads, and the machine-level secret check
+yorc/x86decode.py  ELF reader and x86-64 decoder: checks the assembler's output
 yorc/build.py      build gate: validation, self-test, CPU runs, stack bounds
 yorc/cli.py        command line
 tests/             end-to-end tests

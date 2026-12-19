@@ -13,15 +13,17 @@ import subprocess
 import tempfile
 import time
 
-from .lang import Program, BOOL, VOID, INT, I64
+from .lang import Program, BOOL, VOID, INT, I64, ARR
 from .compile import Gen, compilable, reachable, Unsupported
 from .x86check import validate, split_functions
+from .x86decode import check_binary
 from .interp import Interp, Violation, OutOfFuel
 from .testing import gen_value
 from .verify import static_depth
 from .lang import show
 
 TRAP_EXIT = 70
+OOM_EXIT = 71
 
 
 def sha(t):
@@ -47,6 +49,34 @@ def targets(prog: Program):
     return names, skipped
 
 
+def harness_array(xs):
+    """Harness code (not validated) that leaves a new array block in rax."""
+    g = Gen(None)
+    g.out = []
+    g.emit(f"mov rax, {len(xs)}")
+    g.alloc()
+    for i, x in enumerate(xs):
+        g.emit(f"mov rcx, {x}")
+        g.emit(f"mov qword ptr [rax+{8 + 8 * i}], rcx")
+    return g.out
+
+
+def harness_print_array(k):
+    """Print an array result as its length, then each element."""
+    top, end = f".Lharness_top_{k}", f".Lharness_end_{k}"
+    return ["    push rax", "    mov rax, qword ptr [rax]", "    push rax", "    call yor_print_int",
+            "    mov rax, 0", "    push rax", f"{top}:", "    mov rax, qword ptr [rsp]",
+            "    cmp rax, qword ptr [rsp+8]", f"    jge {end}", "    mov rcx, qword ptr [rsp+16]",
+            "    mov rax, qword ptr [rcx+rax*8+8]", "    call yor_print_int", "    mov rax, qword ptr [rsp]",
+            "    add rax, 1", "    mov qword ptr [rsp], rax", f"    jmp {top}", f"{end}:", "    add rsp, 24"]
+
+
+def expected_lines(v):
+    if isinstance(v, list):
+        return [str(len(v))] + [str(x) for x in v]
+    return ["true" if v is True else "false" if v is False else str(v)]
+
+
 def assemble(prog, names, harness_calls=None):
     """Assembly for `names`. With harness_calls, yor_main is replaced by a
     sequence of calls that print each result."""
@@ -54,17 +84,22 @@ def assemble(prog, names, harness_calls=None):
     text = g.program(names)
     if harness_calls is not None or "main" not in names:
         lines = ["yor_main:", "    push rbp", "    mov rbp, rsp"]
-        for fname, args in (harness_calls or []):
+        for k, (fname, args) in enumerate(harness_calls or []):
             f = prog.fns[fname]
             for a in args:
-                v = 1 if a is True else 0 if a is False else a
-                lines.append(f"    mov rax, {v}")
+                if isinstance(a, list):
+                    lines += harness_array(a)
+                else:
+                    v = 1 if a is True else 0 if a is False else a
+                    lines.append(f"    mov rax, {v}")
                 lines.append("    push rax")
             lines.append(f"    call yor_{fname}")
             if args:
                 lines.append(f"    add rsp, {8 * len(args)}")
             if f.ret == BOOL:
                 lines.append("    call yor_print_bool")
+            elif f.ret == ARR:
+                lines += harness_print_array(k)
             elif f.ret != VOID:
                 lines.append("    call yor_print_int")
         lines += ["    mov rsp, rbp", "    pop rbp", "    ret"]
@@ -161,14 +196,14 @@ def self_test(prog, asm, names, K=3):
 
 # ---------------------------------------------------------------- differential runs
 
-def diff_test(prog, names, cases=40, seed=7):
+def diff_test(prog, names, cases=40, seed=7, timeout=60):
     rng = random.Random(seed)
     report = {}
     for n in names:
         f = prog.fns[n]
         if n == "main" or f.io:
             continue
-        calls, expect = [], []
+        calls, expect, counts = [], [], []
         tries = 0
         while len(calls) < cases and tries < 4000:
             tries += 1
@@ -188,16 +223,24 @@ def diff_test(prog, names, cases=40, seed=7):
                 continue
             if isinstance(v, int) and not isinstance(v, bool) and not -(2 ** 63) <= v < 2 ** 63:
                 continue
+            if isinstance(v, list) and any(not -(2 ** 63) <= x < 2 ** 63 for x in v):
+                continue
             calls.append((n, args))
-            expect.append("true" if v is True else "false" if v is False else str(v))
+            lines = expected_lines(v)
+            expect.append(lines)
+            counts.append(len(lines))
         with tempfile.TemporaryDirectory() as tmp:
             exe = os.path.join(tmp, "h")
             gcc(assemble(prog, names, calls), exe)
-            code, out = run_binary(exe)
-        agree = sum(1 for a, b in zip(out, expect) if a == b)
+            code, out = run_binary(exe, timeout=timeout)
+        got, pos = [], 0
+        for c in counts:                       # one result may print several lines (an array)
+            got.append(out[pos:pos + c])
+            pos += c
+        agree = sum(1 for a, b in zip(got, expect) if a == b)
         report[n] = {"cases": len(calls), "agree": agree, "exit": code,
-                     "first_mismatch": next(({"args": calls[i][1], "machine": out[i], "interpreter": expect[i]}
-                                             for i in range(min(len(out), len(expect))) if out[i] != expect[i]), None)}
+                     "first_mismatch": next(({"args": calls[i][1], "machine": got[i], "interpreter": expect[i]}
+                                             for i in range(min(len(got), len(expect))) if got[i] != expect[i]), None)}
     return report
 
 
@@ -250,6 +293,11 @@ def build(prog: Program, path: str, force=False):
     caught = sum(r["caught"] for r in selft)
     exe = base + ".bin"
     gcc(asm, exe)
+    t1 = time.time()
+    binchk = check_binary(exe, asm, names)
+    t_bin = time.time() - t1
+    if not binchk["ok"]:
+        problems += [f"assembler output: {p}" for p in binchk["problems"]]
     dt = diff_test(prog, names)
     main_run = None
     if "main" in names:
@@ -263,7 +311,7 @@ def build(prog: Program, path: str, force=False):
         if r["verdict"] != "VALIDATED":
             problems.append(f"{n}: machine code {r['verdict'].lower()}: " + "; ".join(r["problems"] + r["secret_branches"]))
     for n, r in dt.items():
-        if r["agree"] != r["cases"] and r["exit"] != TRAP_EXIT:
+        if r["agree"] != r["cases"] and r["exit"] not in (TRAP_EXIT, OOM_EXIT):
             problems.append(f"{n}: the binary disagrees with the interpreter: {r['first_mismatch']}")
     if selft and caught == 0:
         problems.append("validator self-test: no broken machine-code variant was rejected, so the validator "
@@ -278,37 +326,45 @@ def build(prog: Program, path: str, force=False):
         lines.append("Blocking:")
         lines += [f"  - {p}" for p in problems]
         lines.append("")
-    lines.append(f"Machine code checked against the source (Z3, loops up to 4 iterations, {t_val:.1f}s):")
+    lines.append(f"Machine code checked against the source (Z3, loops of any length, {t_val:.1f}s):")
     for n in names:
         r = val[n]
         p = r["paths"]
-        ct = ", no secret-dependent branch or division" if r["secret_checked"] and not r["secret_branches"] else ""
+        ct = ", no secret-dependent branch, division or address" if r["secret_checked"] and not r["secret_branches"] else ""
         d = dt.get(n)
         run = f"; ran {d['agree']}/{d['cases']} inputs on the CPU, same answers as the interpreter" if d else ""
-        lines.append(f"  {n:<14} {r['verdict']:<10} {p['ret']} return paths, {p['trap']} trap paths{ct}{run}")
+        loops = f", {r['segments'] - 1} loop heads" if r.get("segments", 1) > 1 else ""
+        lines.append(f"  {n:<14} {r['verdict']:<10} {p['ret']} return paths, {p['trap']} trap paths{loops}{ct}{run}")
+    total_ins = sum(binchk["instructions"].values())
+    lines.append(f"Assembler output decoded from the binary and matched to the checked text: "
+                 f"{'yes' if binchk['ok'] else 'NO'} ({total_ins} instructions, {t_bin:.2f}s)")
     if main_run:
         lines.append(f"  main's binary printed {len(main_run['machine'])} lines, "
                      f"{'the same as' if main_run['agree'] else 'NOT the same as'} the interpreter")
     lines.append(f"Validator self-test: {caught}/{len(selft)} changed machine-code variants rejected")
     for r in selft:
         if not r["caught"]:
-            lines.append(f"  passed validation, so it computes the same thing within the loop bound: {r['mutant']}")
+            lines.append(f"  passed validation, so it was proved to behave like the original: {r['mutant']}")
     lines.append("Stack:")
     lines += [f"  {n:<14} {s}" for n, s in stack.items()]
     if skipped:
         lines.append("Not compiled: " + "; ".join(f"{n} ({r})" for n, r in skipped))
     lines.append("")
-    lines.append("What this shows: on every input where the source finishes within the loop bound, each "
-                 "function's machine code either aborts (exit 70: 64-bit overflow or a division trap) or "
-                 "returns the source's answer and prints the source's output.")
+    lines.append("What this shows: on every input, each function's machine code either stops where the source "
+                 "fails (exit 70: an error or a result that doesn't fit in 64 bits), or stops because the heap "
+                 "arena is full (exit 71), or runs forever exactly when the source does, or returns the source's "
+                 "answer and prints the source's output. Loops are covered for any number of iterations, by an "
+                 "inductive check at each loop head.")
     lines.append("Still trusted: the x86 instruction model in x86check.py (tested by running, not proved), "
-                 "the assembler and linker, the runtime print and trap routines, Linux and the CPU.")
+                 "yor's x86 decoder and ELF reader (x86decode.py), the linker's placement of code (checked "
+                 "from the ELF file), the runtime print and trap routines, Linux and the CPU.")
     cert = {
         "file": os.path.basename(path),
         "source_sha256": src_sha,
         "assembly_sha256": sha(asm),
         "done_certificate": proved_ok,
         "validation": val,
+        "binary_check": binchk,
         "validator_self_test": selft,
         "differential": dt,
         "main_run": main_run,

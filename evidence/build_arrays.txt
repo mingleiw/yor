@@ -1,0 +1,24 @@
+$ yor build examples/arrays.yor
+BUILT
+
+Machine code checked against the source (Z3, loops of any length, 13.6s):
+  main           VALIDATED  1 return paths, 2 trap paths
+  with_first     VALIDATED  1 return paths, 1 trap paths; ran 40/40 inputs on the CPU, same answers as the interpreter
+  reversed       VALIDATED  1 return paths, 3 trap paths, 1 loop heads; ran 40/40 inputs on the CPU, same answers as the interpreter
+  binary_search  VALIDATED  2 return paths, 2 trap paths, 1 loop heads; ran 40/40 inputs on the CPU, same answers as the interpreter
+  array_max      VALIDATED  1 return paths, 2 trap paths, 1 loop heads; ran 40/40 inputs on the CPU, same answers as the interpreter
+Assembler output decoded from the binary and matched to the checked text: yes (448 instructions, 0.00s)
+  main's binary printed 7 lines, the same as the interpreter
+Validator self-test: 17/20 changed machine-code variants rejected
+  passed validation, so it was proved to behave like the original: reversed: `jo yor_trap` -> `cmp rax, rax`
+  passed validation, so it was proved to behave like the original: reversed: `jo yor_trap` -> `cmp rax, rax`
+  passed validation, so it was proved to behave like the original: binary_search: `sub rax, 1` -> `add rax, 1`
+Stack:
+  main           at most 224 bytes of stack (call depth 2, no recursion)
+  with_first     at most 88 bytes of stack (call depth 1, no recursion)
+  reversed       at most 88 bytes of stack (call depth 1, no recursion)
+  binary_search  at most 88 bytes of stack (call depth 1, no recursion)
+  array_max      at most 88 bytes of stack (call depth 1, no recursion)
+
+What this shows: on every input, each function's machine code either stops where the source fails (exit 70: an error or a result that doesn't fit in 64 bits), or stops because the heap arena is full (exit 71), or runs forever exactly when the source does, or returns the source's answer and prints the source's output. Loops are covered for any number of iterations, by an inductive check at each loop head.
+Still trusted: the x86 instruction model in x86check.py (tested by running, not proved), yor's x86 decoder and ELF reader (x86decode.py), the linker's placement of code (checked from the ELF file), the runtime print and trap routines, Linux and the CPU.

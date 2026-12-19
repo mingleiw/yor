@@ -1,0 +1,40 @@
+// A program that may stop early, compiled to x86-64. Each function lists
+// panic in its effects, so `yor check` proves what happens on the runs that
+// return, and `yor build` checks that the machine code stops (exit 72 for
+// panic, 70 for a failed runtime check) exactly where the source does.
+
+// panic("...") stops the program; the ensures covers the runs that return.
+proved fn digit_value(c: int) -> int
+  effects { panic }
+  ensures 48 <= c && c <= 57 && result == c - 48
+{
+  if c < 48 || c > 57 { panic("not a digit"); }
+  return c - 48;
+}
+
+// An assert is a runtime check here: the compiled code tests it and stops
+// when it fails.
+proved fn checked_div(a: int, b: int) -> int
+  effects { panic }
+  ensures b > 0 && result == a / b
+{
+  assert b > 0;
+  return a / b;
+}
+
+// A caller inherits panic from its callee.
+proved fn two_digits(hi: int, lo: int) -> int
+  effects { panic }
+  ensures result == 10 * (hi - 48) + (lo - 48)
+{
+  return 10 * digit_value(hi) + digit_value(lo);
+}
+
+// main may print and may stop. Every call here returns.
+proved fn main()
+  effects { io, panic }
+{
+  print(two_digits(52, 50));
+  print(checked_div(100, 7));
+  print(digit_value(57));
+}

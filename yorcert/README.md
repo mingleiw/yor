@@ -30,13 +30,13 @@ Lines of code that must be correct for PROVED to mean the contract holds. Python
 | Parser and type rules | `yorc/lang.py`, 913 lines | inside `yorcert.py` |
 | VC generator | `yorc/verify.py`, 464 lines | inside `yorcert.py` |
 | Verdict and gate logic | `yorc/gates.py` and `yorc/cli.py`, 452 lines | inside `yorcert.py` |
-| **yor code to trust** | **1,829 lines** | **902 lines** (`yorcert.py`) **+ 20 rewrite rules** (`rules.rare`, 80 lines) |
+| **yor code to trust** | **1,829 lines** | **952 lines** (`yorcert.py`, with the effects clause) **+ 20 rewrite rules** (`rules.rare`, 80 lines) |
 | Solvers, per VC | Z3 and cvc5 must agree on every VC | Carcara (about 29,500 lines of Rust) for VCs closed by a proof; Z3 and cvc5 must agree on the rest |
 | Runtime | Python | Python, for the checker only |
 
 What changed besides the count: the trusted code is now one file that does one thing. The rest of the toolchain (the compiler, the mutation and test gates, `explain`, caching, the ledger) can change without touching it, and a bug there can at worst make `yor done` refuse.
 
-On the examples in `examples/`, the 238 VCs behind PROVED verdicts are closed like this:
+On the examples in `examples/` as they stood when the checker was written (before the effects clause, `panic` and the array examples), the 238 VCs behind PROVED verdicts are closed like this:
 
 | Closed by | VCs |
 |---|---|
@@ -51,5 +51,6 @@ The 35 are mostly VCs with integer division or remainder: cvc5's proofs of those
 - `rules.rare`: 20 rewrite rules that Carcara takes as axioms, such as `(not (not t)) = t`. They come from cvc5's rule definitions and each is a short, readable identity.
 - Carcara, for VCs closed by a proof; Z3 and cvc5, for the rest.
 - The Python runtime and standard library that run the checker.
-- What the checker does not look at: the `io` effect rule, the source-level `secret` rule, everything about tested, trusted and draft functions, and the strength gates (vacuity, trivial ensures, mutants). A vacuous `requires` still gives a valid certificate, because the conditions really do hold; `yor done` catches that separately.
+- Effects: the checker reads the `effects { ... }` clause itself. With `panic` in a function's row, a runtime check (overflow, bounds, division, assert) is not a condition, the runs that pass it may assume it, and `panic("...")` ends the run; without it, each check is a condition and `panic` must be unreachable. With `diverge`, loops and recursion need no measure. It refuses a proved function that calls one whose row has `panic` or `diverge` when its own row doesn't.
+- What the checker does not look at: the `io` and `leak` effect rules, the source-level `secret` rule, everything about tested, trusted and draft functions, and the strength gates (vacuity, trivial ensures, mutants). A vacuous `requires` still gives a valid certificate, because the conditions really do hold; `yor done` catches that separately.
 - When you run `yor done` instead of the checker directly, `yorc/gates.py` decides whether to run the checker and reads its answer.

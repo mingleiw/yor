@@ -11,7 +11,17 @@ different things:
 * test evidence runs the interpreter, so it depends on the full text of
   everything the function reaches, bodies included.
 
-Each half is stored under a key that hashes exactly those inputs. Editing a
+Each half is stored under a key that hashes exactly those inputs, plus the
+effect row (`effects { ... }`, with the defaults a claim implies) of every
+function in it: what a function may do decides which runtime checks are
+obligations and which test failures are allowed stops. A function with a
+depth bound also depends on the bodies of everything it reaches, because a
+callee without its own depth bound is charged its static call depth.
+
+Proof certificates are cached apart, one entry per verification condition,
+under the SHA-256 of the condition's text and the solver version: the text
+says exactly what was proved. `yor done` checks every certificate again
+with the separate checker, so a reused proof is never taken on trust. Editing a
 callee's body therefore re-runs the caller's tests but reuses its proofs;
 editing a callee's contract re-runs both; editing an unrelated function
 re-runs nothing.
@@ -35,7 +45,7 @@ import tempfile
 
 from .lang import Program, calls_of, code_calls_of
 
-FORMAT = 1
+FORMAT = 2
 _TOOLCHAIN = None
 
 
@@ -106,6 +116,8 @@ def proof_deps(prog: Program, name: str) -> dict:
                 stack.append(c)
     for m in scc_of(prog, name):          # same_scc() looks at their bodies
         deps[m] = fns[m].source
+    if fns[name].bound_depth is not None:  # static_depth() looks at callee bodies
+        deps.update(test_deps(prog, name))
     return deps
 
 
@@ -122,9 +134,15 @@ def test_deps(prog: Program, name: str) -> dict:
     return deps
 
 
-def _key(kind: str, name: str, deps: dict, options: dict, tools: dict) -> str:
+def effect_rows(prog: Program, deps: dict) -> dict:
+    """name -> the effect row each function in deps actually has."""
+    from .effects import row
+    return {n: (["pure"] if prog.fns[n].status == "pure" else row(prog.fns[n])) for n in deps}
+
+
+def _key(kind: str, name: str, deps: dict, options: dict, tools: dict, effects=None) -> str:
     blob = json.dumps({"format": FORMAT, "kind": kind, "fn": name, "deps": deps, "options": options,
-                       "tools": tools, "toolchain": toolchain_sha()}, sort_keys=True)
+                       "tools": tools, "toolchain": toolchain_sha(), "effects": effects}, sort_keys=True)
     return _sha(blob)
 
 
@@ -197,7 +215,7 @@ class Cache:
 
     def get(self, kind: str, prog: Program, name: str):
         deps = self._deps(kind, prog, name)
-        key = _key(kind, name, deps, self.options, self.tools)
+        key = _key(kind, name, deps, self.options, self.tools, effect_rows(prog, deps))
         try:
             with open(self._file(key)) as fh:
                 rec = json.load(fh)
@@ -215,8 +233,27 @@ class Cache:
 
     def put(self, kind: str, prog: Program, name: str, value) -> None:
         deps = self._deps(kind, prog, name)
-        key = _key(kind, name, deps, self.options, self.tools)
+        key = _key(kind, name, deps, self.options, self.tools, effect_rows(prog, deps))
         rec = {"format": FORMAT, "kind": kind, "fn": name, "starts": _spans(prog, deps), "value": value}
+        self._write(key, rec)
+
+    # one verification condition's certificate entry, by the VC's own hash
+    def _vc_key(self, vc_sha: str, timeout_ms: int) -> str:
+        return _sha(json.dumps({"format": FORMAT, "kind": "vc", "vc": vc_sha, "timeout_ms": timeout_ms,
+                                "tools": self.tools}, sort_keys=True))
+
+    def get_vc(self, vc_sha: str, timeout_ms: int):
+        try:
+            with open(self._file(self._vc_key(vc_sha, timeout_ms))) as fh:
+                rec = json.load(fh)
+            return rec["value"] if rec.get("vc") == vc_sha else None
+        except (OSError, ValueError, KeyError):
+            return None
+
+    def put_vc(self, vc_sha: str, timeout_ms: int, value) -> None:
+        self._write(self._vc_key(vc_sha, timeout_ms), {"format": FORMAT, "kind": "vc", "vc": vc_sha, "value": value})
+
+    def _write(self, key: str, rec) -> None:
         target = self._file(key)
         try:
             os.makedirs(os.path.dirname(target), exist_ok=True)

@@ -24,6 +24,15 @@ Run from the folder that contains `yorc/` (the yor repository), or set
 | `python3 -m yorc done F.yor` | re-derive everything in a fresh process; prints `DONE` or `NOT DONE` with the blocking reasons |
 | `python3 -m yorc run F.yor` | run `main()` with every contract checked at run time |
 | `python3 -m yorc test F.yor NAME` | property-test one function |
+| `python3 -m yorc watch F.yor` | re-check on every save, reusing unchanged evidence; fast, but writes no proof certificate |
+| `python3 -m yorc build F.yor` | compile a done program to x86-64, check the machine code against the source, run it |
+
+`check` reuses evidence from `.yor-cache/` when nothing it depends on
+changed, so re-running it after a small edit is cheap. `done` needs the
+proof certificate that a full `check` writes (not `watch` or
+`check --no-proofs`), and `build` needs a current `done`. A built binary
+exits 70 where the source fails a runtime check, 71 when its heap is full,
+and 72 at `panic("...")`.
 
 `explain` uses the ledger from `check` when it is current, and otherwise
 runs a quicker check itself. Use `--fn NAME` to focus on one function.

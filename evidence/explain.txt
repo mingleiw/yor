@@ -1,5 +1,12 @@
 $ yor explain examples/weak_invariant.yor
-PROBLEMS (1)  (light check: run `yor check` for full evidence)
+count_up(n: int) -> int claims a machine-checked proof. Verdict: FAILED.
+  Callers must make sure that:
+    - n is at least 0   [line 5: n >= 0]
+  When it returns:
+    - the result equals n   [line 6: result == n]
+  Effects: It never prints. It never stops the program early (proved). It always finishes (proved).
+
+PROBLEMS (1)
 
 1. count_up: the promise `result == n` (line 6) is not proved.
    Smallest input found: n = 0
@@ -7,9 +14,27 @@ PROBLEMS (1)  (light check: run `yor check` for full evidence)
    The prover's state at that point: i = 1. No real run reaches it; the annotations just don't rule it out.
    Next step: The code is right on this input; the proof is missing a fact. The prover only knows what the loop invariants and callee ensures say, and they allow the state shown. Strengthen a loop invariant (or a callee's ensures) to rule it out.
    Fix that works (checked by re-running the proof): add `invariant i <= n` to the loop on line 9.
-[exit 0]
-
 $ yor explain examples/needs_invariant.yor
+triangle(n: int) -> int is a definition used by contracts: it equals (n * (n + 1)) / 2.
+
+sum_to(n: int) -> int claims a machine-checked proof. Verdict: FAILED.
+  Callers must make sure that:
+    - n is at least 0   [line 7: n >= 0]
+  When it returns:
+    - the result equals triangle(n)   [line 8: result == triangle(n)]
+  where triangle(n) means: the number (n * (n + 1)) / 2.
+  Effects: It never prints. It never stops the program early (proved). It always finishes (proved).
+
+last_index_of(a: [int], x: int) -> int claims a machine-checked proof. Verdict: FAILED.
+  Anyone may call it with any arguments.
+  When it returns:
+    - the result is at least -1   [line 24: result >= -1]
+    - the result is less than the length of a   [line 24: result < len(a)]
+    - if the result is at least 0, then a[result] equals x   [line 25: (result >= 0) ==> (a[result] == x)]
+    - if the result is at least 0, then for every k from the result + 1 up to (not including) the length of a, a[k] is not x   [line 26: (result >= 0) ==> (forall k in result + 1..len(a): a[k] != x)]
+    - if the result equals -1, then for every index k of a, a[k] is not x   [line 27: (result == -1) ==> (forall k in 0..len(a): a[k] != x)]
+  Effects: It never prints. It never stops the program early (proved). It always finishes (proved).
+
 PROBLEMS (3)  (light check: run `yor check` for full evidence)
 
 1. sum_to: the promise `result == triangle(n)` (line 8) is not proved.
@@ -32,9 +57,22 @@ PROBLEMS (3)  (light check: run `yor check` for full evidence)
    The prover's state at that point: i = 0. No real run reaches it; the annotations just don't rule it out.
    Next step: The code is right on this input; the proof is missing a fact. The prover only knows what the loop invariants and callee ensures say, and they allow the state shown. Strengthen a loop invariant (or a callee's ensures) to rule it out.
    The fix for problem 2 closes this one too (checked).
-[exit 0]
-
 $ yor explain examples/bugs.yor
+find_max(a: [int]) -> int claims a machine-checked proof. Verdict: FAILED.
+  Callers must make sure that:
+    - the length of a is greater than 0   [line 6: len(a) > 0]
+  When it returns:
+    - for every index k of a, a[k] is at most the result   [line 7: forall k in 0..len(a): a[k] <= result]
+  Effects: It never prints. It never stops the program early (proved). It always finishes (proved).
+
+midpoint(lo: int, hi: int) -> int claims passing property tests. Verdict: FAILED.
+  Callers must make sure that:
+    - lo is at most hi   [line 23: lo <= hi]
+  When it returns:
+    - lo is at most the result   [line 24: lo <= result]
+    - the result is at most hi   [line 24: result <= hi]
+  Effects: It never prints. It never stops the program early (checked by tests). It is expected to finish; tests report runs that take too long but don't prove it.
+
 PROBLEMS (2)  (light check: run `yor check` for full evidence)
 
 1. find_max: `a[i]` on line 15 can be outside the array.
@@ -55,10 +93,22 @@ PROBLEMS (2)  (light check: run `yor check` for full evidence)
      line 26   return (lo + hi) / 2 + 1;                returns 1
      line 24   ensures lo <= result && result <= hi     stops here: postcondition
    Next step: Fix the body for this input, or change the contract if it asks for the wrong thing.
-[exit 0]
-
 $ yor explain examples/overflow.yor
-PROBLEMS (1)  (light check: run `yor check` for full evidence)
+abs64_buggy(x: i64) -> i64 claims a machine-checked proof. Verdict: FAILED.
+  Anyone may call it with any arguments.
+  When it returns:
+    - the result is at least 0   [line 6: result >= 0]
+  Effects: It never prints. It never stops the program early (proved). It always finishes (proved).
+
+abs64(x: i64) -> i64 claims a machine-checked proof. Verdict: PROVED.
+  Callers must make sure that:
+    - x is greater than -9223372036854775808   [line 14: x > -9223372036854775808]
+  When it returns:
+    - the result is at least 0   [line 15: result >= 0]
+    - the result equals x, or the result equals minus x   [line 16: (result == x) || (result == -x)]
+  Effects: It never prints. It never stops the program early (proved). It always finishes (proved).
+
+PROBLEMS (1)
 
 1. abs64_buggy: `-x` on line 8 can overflow i64.
    Smallest input found: x = -9223372036854775808 (the smallest i64)
@@ -67,100 +117,6 @@ PROBLEMS (1)  (light check: run `yor check` for full evidence)
      line 8    if x < 0 { return -x; }                  condition is true
      line 8    if x < 0 { return -x; }                  stops here: i64 overflow
    Next step: Rule this input out with a requires, check it before the operation, or use int (unbounded) instead of i64.
-[exit 0]
-
-$ yor check examples/effects.yor
-yor check effects.yor  (z3 5.5.0)
-
-digit_value  [proved] -> PROVED
-   obligations: 2/2 proved by Z3, 2 of those also by cvc5
-   independent bounded re-check (loops unrolled 4 times): holds
-   contract strength: 6/9 broken bodies rejected (6 by the ensures itself)
-      survived: line 15: `<` -> `<=` in `c < 48`  [contract gap: behaves differently on c = 48]
-      survived: line 15: `48` -> `49`  [contract gap: behaves differently on c = 48]
-      survived: line 15: `>` -> `>=` in `c > 57`  [contract gap: behaves differently on c = 57]
-   tests: 200 passed (200 inputs tried, 199 stopped early as its effects allow)
-   effects: { panic }
-   may stop early at line 15, as its effects allow
-
-digit_value_checked  [proved] -> PROVED
-   obligations: 3/3 proved by Z3, 3 of those also by cvc5
-   independent bounded re-check (loops unrolled 4 times): holds
-   contract strength: 7/9 broken bodies rejected (3 by the ensures itself)
-      survived: line 24: `||` -> `&&` in `(c < 48) || (c > 57)`  [harmless: same behavior on every input]
-      survived: line 24: `57` -> `58`  [harmless: same behavior on every input]
-   tests: 3 passed (5000 inputs tried)
-   effects: { }  (from its claim)
-
-quotient  [proved] -> PROVED
-   obligations: 1/1 proved by Z3, 1 of those also by cvc5
-   independent bounded re-check (loops unrolled 4 times): holds
-   contract strength: 1/1 broken bodies rejected (1 by the ensures itself)
-   tests: 200 passed (200 inputs tried, 11 stopped early as its effects allow)
-   effects: { panic }
-   may stop early at line 33, as its effects allow
-
-collatz_steps  [proved] -> PROVED
-   obligations: 12/12 proved by Z3, 12 of those also by cvc5
-   independent bounded re-check (loops unrolled 4 times): holds
-   contract strength: 5/14 broken bodies rejected (2 by the ensures itself)
-      survived: line 50: negate `if (x % 2) == 0`  [contract gap: behaves differently on n = 2]
-      survived: line 50: `==` -> `!=` in `(x % 2) == 0`  [contract gap: behaves differently on n = 2]
-      survived: line 50: `2` -> `3`  [harmless: same behavior on every input (runs of up to 4 loop iterations)]
-      survived: line 50: `0` -> `1`  [contract gap: behaves differently on n = 2]
-      survived: line 50: delete `x = (3 * x) + 1;`  [harmless: same behavior on every input (runs of up to 4 loop iterations)]
-      survived: line 50: `+` -> `-` in `(3 * x) + 1`  [harmless: same behavior on every input (runs of up to 4 loop iterations)]
-      survived: line 50: `*` -> `+` in `3 * x`  [harmless: same behavior on every input (runs of up to 4 loop iterations)]
-      survived: line 50: `3` -> `4`  [harmless: same behavior on every input (runs of up to 4 loop iterations)]
-      survived: line 50: `1` -> `2`  [harmless: same behavior on every input (runs of up to 4 loop iterations)]
-   tests: 200 passed (427 inputs tried)
-   effects: { diverge }
-
-sign_bit  [proved] -> PROVED
-   obligations: 2/2 proved by Z3, 2 of those also by cvc5
-   independent bounded re-check (loops unrolled 4 times): holds
-   contract strength: 6/6 broken bodies rejected (6 by the ensures itself)
-   tests: 200 passed (200 inputs tried)
-   effects: { leak }
-
-countdown  [proved] -> PROVED
-   obligations: 6/6 proved by Z3, 6 of those also by cvc5
-   independent bounded re-check (loops unrolled 4 times): holds
-   contract strength: 5/6 broken bodies rejected (1 by the ensures itself)
-      survived: line 79: `return i` -> `return 0`  [harmless: same behavior on every input (runs of up to 4 loop iterations)]
-   tests: 200 passed (417 inputs tried, 15 too slow to finish, not counted)
-   effects: { steps <= n }
-
-show_digit  [proved] -> PROVED
-   obligations: 0/0 proved by Z3, 0 of those also by cvc5
-   independent bounded re-check (loops unrolled 4 times): holds
-   tests: 200 passed (200 inputs tried, 200 stopped early as its effects allow)
-   effects: { io, panic }
-
-ledger written to examples/effects.ledger.json
-$ yor done examples/effects.yor
-DONE
-
-Evidence (re-derived by a fresh process, not read from the ledger):
-  collatz_steps      PROVED     12 obligations proved by Z3, 5/14 broken bodies rejected, 200 tests passed
-  countdown          PROVED     6 obligations proved by Z3, 5/6 broken bodies rejected, 200 tests passed
-  digit_value        PROVED     2 obligations proved by Z3, 6/9 broken bodies rejected, 200 tests passed
-  digit_value_checked PROVED     3 obligations proved by Z3, 7/9 broken bodies rejected, 3 tests passed
-  quotient           PROVED     1 obligations proved by Z3, 1/1 broken bodies rejected, 200 tests passed
-  show_digit         PROVED     0 obligations proved by Z3, no ensures to test for strength, 200 tests passed
-  sign_bit           PROVED     2 obligations proved by Z3, 6/6 broken bodies rejected, 200 tests passed
-
-For a human to look at:
-Traceback (most recent call last):
-  File "<frozen runpy>", line 203, in _run_module_as_main
-  File "<frozen runpy>", line 88, in _run_code
-  File "/mnt/attach/project-files/yor-swarm/legibility/yorc/__main__.py", line 3, in <module>
-    sys.exit(main())
-             ~~~~^^
-  File "/mnt/attach/project-files/yor-swarm/legibility/yorc/cli.py", line 230, in main
-    print(f"\ncertificate written to {cp}")
-    ~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-BrokenPipeError: [Errno 32] Broken pipe
 $ yor explain examples/effects.yor --contracts
 digit_value(c: int) -> int claims a machine-checked proof.
   Anyone may call it with any arguments.

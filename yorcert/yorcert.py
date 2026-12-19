@@ -37,7 +37,8 @@ class Reject(Exception):
 TOKENS = re.compile(r"""(?P<sp>[ \t\r]+)|(?P<nl>\n)|(?P<cm>//[^\n]*)|(?P<num>[0-9]+)|(?P<str>"[^"\n]*")
   |(?P<id>[A-Za-z_][A-Za-z0-9_]*)|(?P<op>==>|==|!=|<=|>=|&&|\|\||->|\.\.|[-(){}\[\],;:=<>+*/%!])""", re.X)
 WORDS = set("fn pure proved tested trusted requires ensures decreases invariant let if else while return "
-            "assert print true false forall exists in len io int i64 bool result bound steps depth secret".split())
+            "assert print true false forall exists in len io int i64 bool result bound steps depth secret effects "
+            "panic".split())
 
 
 def tokens(src):
@@ -108,7 +109,8 @@ class Parse:
             claim = "trusted"
         line = self.take("fn")[2]
         f = {"name": self.ident(), "claim": claim, "line": line, "params": [], "ret": "void",
-             "requires": [], "ensures": [], "dec": None, "bsteps": None, "bdepth": None, "body": None, "pure": None}
+             "requires": [], "ensures": [], "dec": None, "bsteps": None, "bdepth": None, "body": None, "pure": None,
+             "panic": claim == "draft", "diverge": claim == "draft", "effects": False}
         self.take("(")
         while not self.is_(")"):
             p = self.ident()
@@ -145,10 +147,40 @@ class Parse:
                 self.i += 1
                 self.take("<=")
                 f[which] = self.expr()
+            elif self.is_("effects"):
+                self.effects(f)
             else:
                 break
         f["body"] = self.block()
         return f
+
+    def effects(self, f):
+        """effects { io, panic, diverge, leak, steps <= e, depth <= e }: a row
+        lists what the function may do; what it leaves out is checked."""
+        line = self.take("effects")[2]
+        if f["effects"]:
+            raise Reject(f"line {line}: a function has one effects clause")
+        f["effects"], f["panic"], f["diverge"] = True, False, False
+        self.take("{")
+        seen = set()
+        while not self.is_("}"):
+            tk = self.peek()
+            if self.is_("steps") or self.is_("depth"):
+                self.i += 1
+                self.take("<=")
+                f["bsteps" if tk[1] == "steps" else "bdepth"] = self.expr()
+            elif tk[1] in ("io", "panic", "diverge", "leak") and tk[0] in ("kw", "id"):
+                if tk[1] in seen:
+                    raise Reject(f"line {tk[2]}: effect {tk[1]} listed twice")
+                seen.add(tk[1])
+                self.i += 1
+                if tk[1] in ("panic", "diverge"):
+                    f[tk[1]] = True
+            else:
+                raise Reject(f"line {tk[2]}: unknown effect {tk[1]!r}")
+            if not self.is_("}"):
+                self.take(",")
+        self.take("}")
 
     def ty(self):
         tk = self.peek()
@@ -201,6 +233,15 @@ class Parse:
             e = None if self.is_(";") else self.expr()
             self.take(";")
             return ("ret", line, e)
+        if self.is_("panic"):
+            self.i += 1
+            self.take("(")
+            if self.peek()[0] != "str":
+                raise Reject(f"line {line}: panic takes a message in quotes")
+            self.i += 1
+            self.take(")")
+            self.take(";")
+            return ("panic", line)
         if self.is_("assert") or self.is_("print"):
             self.i += 1
             e = self.expr()
@@ -384,7 +425,7 @@ def exprs_of_stmt(s):
                     yield y
 
 
-STMT_TAGS = {"let", "set", "seti", "if", "while", "ret", "assert", "print", "do"}
+STMT_TAGS = {"let", "set", "seti", "if", "while", "ret", "assert", "print", "do", "panic"}
 
 
 def body_calls(fns, f):
@@ -548,6 +589,15 @@ class VCGen:
             hyps = list(st.facts) + list(st.guards)
         self.vcs.append((kind, line, hyps, goal))
 
+    def runtime(self, st, goal, kind, line):
+        """A runtime check in running code. It is an obligation, unless the
+        function's effects include panic: then a failed check stops the
+        program, and the runs that go on satisfy it."""
+        if not self.f["panic"]:
+            self.must(st, goal, kind, line)
+        elif not st.bound:
+            st.know(goal)                   # know() adds the short-circuit guards
+
     def run(self):
         f = self.f
         st = State({}, [])
@@ -601,15 +651,19 @@ class VCGen:
                     raise Reject(f"line {line}: {s[2]} is not an array")
                 a, n = st.env[s[2]]
                 ix = self.ev(s[3], st, CODE)
-                self.must(st, f"(and (<= 0 {ix}) (< {ix} {n}))", "index in bounds", line)
+                self.runtime(st, f"(and (<= 0 {ix}) (< {ix} {n}))", "index in bounds", line)
                 v = self.ev(s[4], st, CODE)
                 st.env[s[2]] = (f"(store {a} {ix} {v})", n)
             elif tag == "assert":
                 g = self.ev(s[2], st, CHECK, "assert is well-defined")
-                self.must(st, g, "assert", line)
+                self.runtime(st, g, "assert", line)
                 st.know(g)
             elif tag in ("print", "do"):
                 self.ev(s[2], st, CODE)
+            elif tag == "panic":
+                if not self.f["panic"]:
+                    self.must(st, "false", "panic is unreachable", line)
+                return                      # nothing after a panic runs
             else:
                 raise Reject(f"line {line}: unknown statement {tag}")
         if self.f["ret"] == "void":
@@ -752,13 +806,13 @@ class VCGen:
 
     def safe(self, st, mode, goal, kind, line):
         if mode == CODE:
-            self.must(st, goal, kind, line)
+            self.runtime(st, goal, kind, line)
         elif mode == CHECK:
             self.must(st, goal, f"{self._what}: {kind}", line)
 
     def machine(self, t, e, st, mode, extra):
         if mode == CODE and self.ty(e, None, extra) == "i64":
-            self.must(st, in_i64(t), "no i64 overflow", e[1])
+            self.runtime(st, in_i64(t), "no i64 overflow", e[1])
         return t
 
     def call(self, e, st, mode, extra):
@@ -786,7 +840,7 @@ class VCGen:
         for _, r in g["requires"]:
             self.must(st, assume(r), f"precondition of '{name}'", line)
         me = self.f["name"]
-        if name == me or (name in reach(self.fns, me) and me in reach(self.fns, name)):
+        if not self.f["diverge"] and (name == me or (name in reach(self.fns, me) and me in reach(self.fns, name))):
             if self.dec0 is None or g["dec"] is None:
                 self.must(st, "false", "recursion terminates", line)
             else:
@@ -850,8 +904,12 @@ def parse_program(src):
             for c in body_calls(fns, f):
                 if fns[c]["claim"] not in ("proved", "trusted"):
                     raise Reject(f"proved fn {f['name']} calls {fns[c]['claim']} fn {c}")
+                for eff in ("panic", "diverge"):
+                    if fns[c][eff] and not f[eff]:
+                        raise Reject(f"proved fn {f['name']} calls {c}, whose effects include {eff}, "
+                                     f"but its own effects don't")
             for s in stmts_in(f["body"]):
-                if s[0] == "while" and s[4] is None:
+                if s[0] == "while" and s[4] is None and not f["diverge"]:
                     raise Reject(f"line {s[1]}: a loop in a proved function needs decreases")
     return fns
 

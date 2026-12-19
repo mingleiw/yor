@@ -1,7 +1,7 @@
 $ yor build examples/compiled.yor
 BUILT
 
-Machine code checked against the source (Z3, loops of any length, 7.2s):
+Machine code checked against the source (Z3, loops of any length, 3.9s):
   main           VALIDATED  1 return paths, 0 trap paths
   sum_to         VALIDATED  1 return paths, 1 trap paths, 1 loop heads; ran 40/40 inputs on the CPU, same answers as the interpreter
   mod_pos        VALIDATED  4 return paths, 2 trap paths; ran 40/40 inputs on the CPU, same answers as the interpreter
@@ -24,5 +24,5 @@ Stack:
   is_even        at most (n + 1) x 40 + 0 bytes of stack (proved depth bound)
   clamp          at most 40 bytes of stack (call depth 1, no recursion)
 
-What this shows: on every input, each function's machine code either stops where the source fails (exit 70: an error or a result that doesn't fit in 64 bits), or stops because the heap arena is full (exit 71), or runs forever exactly when the source does, or returns the source's answer and prints the source's output. Loops are covered for any number of iterations, by an inductive check at each loop head.
+What this shows: on every input, each function's machine code either stops where the source fails (exit 70: an error or a result that doesn't fit in 64 bits; exit 72: panic), or stops because the heap arena is full (exit 71), or runs forever exactly when the source does, or returns the source's answer and prints the source's output. Loops are covered for any number of iterations, by an inductive check at each loop head.
 Still trusted: the x86 instruction model in x86check.py (tested by running, not proved), yor's x86 decoder and ELF reader (x86decode.py), the linker's placement of code (checked from the ELF file), the runtime print and trap routines, Linux and the CPU.

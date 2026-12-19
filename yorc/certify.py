@@ -67,7 +67,10 @@ def cvc5_proof(text: str, timeout_ms: int):
     return answer, None
 
 
-def make(source: str, file: str, timeout_ms: int = 10000) -> dict:
+def make(source: str, file: str, timeout_ms: int = 10000, cache=None) -> dict:
+    """The certificate for every proved function. With `cache` (cache.Cache),
+    a VC whose exact text was answered before reuses that answer and proof;
+    only sat and unsat answers are kept."""
     yc = checker_module()
     cert = {"format": "yor proof certificate 1", "file": os.path.basename(file),
             "source_sha256": yc.sha256(source), "functions": {}}
@@ -79,10 +82,16 @@ def make(source: str, file: str, timeout_ms: int = 10000) -> dict:
     for name, items in vcs.items():
         out = []
         for v in items:
-            answer, proof = cvc5_proof(v["smt"], timeout_ms)
+            hit = cache.get_vc(v["sha256"], timeout_ms) if cache is not None else None
+            if hit is not None:
+                answer, proof = hit["cvc5"], hit.get("proof")
+            else:
+                answer, proof = cvc5_proof(v["smt"], timeout_ms)
+                if cache is not None and answer in ("sat", "unsat"):
+                    cache.put_vc(v["sha256"], timeout_ms, {"cvc5": answer, "proof": proof})
             rec = {"kind": v["kind"], "line": v["line"], "sha256": v["sha256"], "cvc5": answer}
             if proof is not None:
-                rec["proof"] = base64.b64encode(gzip.compress(proof.encode(), 9)).decode()
+                rec["proof"] = base64.b64encode(gzip.compress(proof.encode(), 9, mtime=0)).decode()
             out.append(rec)
         cert["functions"][name] = {"vcs": out}
     return cert

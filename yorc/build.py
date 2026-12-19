@@ -18,12 +18,13 @@ from .compile import Gen, compilable, reachable, Unsupported
 from .x86check import validate, split_functions
 from .x86decode import check_binary
 from .interp import Interp, Violation, OutOfFuel
-from .testing import gen_value
+from .testing import gen_value, allowed_stop
 from .verify import static_depth
 from .lang import show
 
 TRAP_EXIT = 70
 OOM_EXIT = 71
+PANIC_EXIT = 72
 
 
 def sha(t):
@@ -204,6 +205,7 @@ def diff_test(prog, names, cases=40, seed=7, timeout=60):
         if n == "main" or f.io:
             continue
         calls, expect, counts = [], [], []
+        stops = []                             # (args, exit code the source's stop calls for)
         tries = 0
         while len(calls) < cases and tries < 4000:
             tries += 1
@@ -219,7 +221,13 @@ def diff_test(prog, names, cases=40, seed=7, timeout=60):
                 if not all(it.ev(c.expr, env, f) for c in f.requires):
                     continue
                 v = Interp(prog, fuel=200_000).call(n, args)
-            except (Violation, OutOfFuel, RecursionError):
+            except Violation as vio:
+                # with panic in its effects the function may stop here: the
+                # machine code must stop too (checked on the CPU below)
+                if f.panic and len(stops) < 3 and allowed_stop(prog, vio):
+                    stops.append((args, PANIC_EXIT if vio.kind == "panic" else TRAP_EXIT))
+                continue
+            except (OutOfFuel, RecursionError):
                 continue
             if isinstance(v, int) and not isinstance(v, bool) and not -(2 ** 63) <= v < 2 ** 63:
                 continue
@@ -238,7 +246,15 @@ def diff_test(prog, names, cases=40, seed=7, timeout=60):
             got.append(out[pos:pos + c])
             pos += c
         agree = sum(1 for a, b in zip(got, expect) if a == b)
+        stopped = 0
+        for args, want in stops:
+            with tempfile.TemporaryDirectory() as tmp:
+                exe = os.path.join(tmp, "s")
+                gcc(assemble(prog, names, [(n, args)]), exe)
+                got_code, _ = run_binary(exe, timeout=timeout)
+            stopped += got_code in (want, OOM_EXIT)
         report[n] = {"cases": len(calls), "agree": agree, "exit": code,
+                     "stops": len(stops), "stops_agree": stopped,
                      "first_mismatch": next(({"args": calls[i][1], "machine": got[i], "interpreter": expect[i]}
                                              for i in range(min(len(got), len(expect))) if got[i] != expect[i]), None)}
     return report
@@ -303,16 +319,24 @@ def build(prog: Program, path: str, force=False):
     if "main" in names:
         code, out = run_binary(exe)
         it = Interp(prog, fuel=5_000_000)
-        it.call("main", [])
-        main_run = {"exit": code, "machine": out, "interpreter": it.out, "agree": out == it.out}
+        want = 0
+        try:
+            it.call("main", [])
+        except Violation as vio:            # main stopped early, as its effects allow
+            want = PANIC_EXIT if vio.kind == "panic" else TRAP_EXIT
+        main_run = {"exit": code, "machine": out, "interpreter": it.out,
+                    "agree": out == it.out and code in (want, OOM_EXIT if want else want)}
         if not main_run["agree"]:
-            problems.append("main: the binary's output differs from the interpreter's")
+            problems.append(f"main: the binary's output or exit code (exit {code}) differs from the "
+                            f"interpreter's (exit {want})")
     for n, r in val.items():
         if r["verdict"] != "VALIDATED":
             problems.append(f"{n}: machine code {r['verdict'].lower()}: " + "; ".join(r["problems"] + r["secret_branches"]))
     for n, r in dt.items():
         if r["agree"] != r["cases"] and r["exit"] not in (TRAP_EXIT, OOM_EXIT):
             problems.append(f"{n}: the binary disagrees with the interpreter: {r['first_mismatch']}")
+        if r.get("stops_agree", 0) != r.get("stops", 0):
+            problems.append(f"{n}: on an input where the source stops early, the binary did not stop the same way")
     if selft and caught == 0:
         problems.append("validator self-test: no broken machine-code variant was rejected, so the validator "
                         "has not been seen to fail")
@@ -333,6 +357,8 @@ def build(prog: Program, path: str, force=False):
         ct = ", no secret-dependent branch, division or address" if r["secret_checked"] and not r["secret_branches"] else ""
         d = dt.get(n)
         run = f"; ran {d['agree']}/{d['cases']} inputs on the CPU, same answers as the interpreter" if d else ""
+        if d and d.get("stops"):
+            run += f", and {d['stops_agree']}/{d['stops']} inputs where it stops early, stopped the same way"
         loops = f", {r['segments'] - 1} loop heads" if r.get("segments", 1) > 1 else ""
         lines.append(f"  {n:<14} {r['verdict']:<10} {p['ret']} return paths, {p['trap']} trap paths{loops}{ct}{run}")
     total_ins = sum(binchk["instructions"].values())
@@ -351,7 +377,7 @@ def build(prog: Program, path: str, force=False):
         lines.append("Not compiled: " + "; ".join(f"{n} ({r})" for n, r in skipped))
     lines.append("")
     lines.append("What this shows: on every input, each function's machine code either stops where the source "
-                 "fails (exit 70: an error or a result that doesn't fit in 64 bits), or stops because the heap "
+                 "fails (exit 70: an error or a result that doesn't fit in 64 bits; exit 72: panic), or stops because the heap "
                  "arena is full (exit 71), or runs forever exactly when the source does, or returns the source's "
                  "answer and prints the source's output. Loops are covered for any number of iterations, by an "
                  "inductive check at each loop head.")

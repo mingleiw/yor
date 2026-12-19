@@ -1,0 +1,20 @@
+$ yor build examples/stops.yor
+BUILT
+
+Machine code checked against the source (Z3, loops of any length, 2.4s):
+  main           VALIDATED  1 return paths, 0 trap paths
+  two_digits     VALIDATED  1 return paths, 2 trap paths; ran 0/0 inputs on the CPU, same answers as the interpreter, and 3/3 inputs where it stops early, stopped the same way
+  digit_value    VALIDATED  1 return paths, 2 trap paths; ran 3/3 inputs on the CPU, same answers as the interpreter, and 3/3 inputs where it stops early, stopped the same way
+  checked_div    VALIDATED  2 return paths, 1 trap paths; ran 40/40 inputs on the CPU, same answers as the interpreter, and 3/3 inputs where it stops early, stopped the same way
+Assembler output decoded from the binary and matched to the checked text: yes (128 instructions, 0.00s)
+  main's binary printed 3 lines, the same as the interpreter
+Validator self-test: 17/18 changed machine-code variants rejected
+  passed validation, so it was proved to behave like the original: checked_div: `setg al` -> `setge al`
+Stack:
+  main           at most 144 bytes of stack (call depth 3, no recursion)
+  two_digits     at most 64 bytes of stack (call depth 2, no recursion)
+  digit_value    at most 32 bytes of stack (call depth 1, no recursion)
+  checked_div    at most 32 bytes of stack (call depth 1, no recursion)
+
+What this shows: on every input, each function's machine code either stops where the source fails (exit 70: an error or a result that doesn't fit in 64 bits; exit 72: panic), or stops because the heap arena is full (exit 71), or runs forever exactly when the source does, or returns the source's answer and prints the source's output. Loops are covered for any number of iterations, by an inductive check at each loop head.
+Still trusted: the x86 instruction model in x86check.py (tested by running, not proved), yor's x86 decoder and ELF reader (x86decode.py), the linker's placement of code (checked from the ELF file), the runtime print and trap routines, Linux and the CPU.

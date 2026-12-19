@@ -96,6 +96,10 @@ def cvc5_check(smt2: str, timeout_ms: int) -> str:
         tm = cvc5.TermManager()
         slv = cvc5.Solver(tm)
         slv.setOption("tlimit-per", str(timeout_ms))
+        if "as const" in smt2 or "lambda" in smt2:
+            # constant arrays (array literals, [v; n]) need cvc5's extended
+            # array theory; without it cvc5 answers with an error
+            slv.setOption("arrays-exp", "true")
         slv.setLogic("ALL")
         sm = cvc5.SymbolManager(tm)
         ip = cvc5.InputParser(slv, sm)
@@ -108,6 +112,8 @@ def cvc5_check(smt2: str, timeout_ms: int) -> str:
             out = cmd.invoke(slv, sm).strip()
             if out in ("sat", "unsat", "unknown"):
                 answer = out
+            elif out.startswith("(error"):
+                return "error"
         return answer
     except Exception:
         return "error"
@@ -246,6 +252,9 @@ class FnVerifier:
                 v = None if s.value is None else self.code(s.value, st)
                 self.check_ensures(st, v, s.line)
                 return
+            if isinstance(s, Panic):
+                self.simple(s, st)
+                return                          # the run ends here: nothing after it is checked
             self.simple(s, st)
             i += 1
         if self.fn.ret == VOID:

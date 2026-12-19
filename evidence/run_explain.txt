@@ -3,128 +3,172 @@ $ yor run examples/loops.yor
 9
 3
 -1
-[exit 0]
-
 $ yor run examples/resources.yor
 5050
 1024
 16
-
+$ yor run examples/stops.yor
+42
+14
+9
 $ yor explain examples/loops.yor
-triangle(n: int) is a definition used by contracts: triangle means (n * (n + 1)) / 2.
+triangle(n: int) -> int is a definition used by contracts: it equals (n * (n + 1)) / 2.
 
-sum_to(n: int) claims a machine-checked proof.
+sum_to(n: int) -> int claims a machine-checked proof. Verdict: PROVED.
   Callers must make sure that:
-    - n is at least 0
+    - n is at least 0   [line 6: n >= 0]
   When it returns:
-    - the result equals triangle(n)
+    - the result equals triangle(n)   [line 7: result == triangle(n)]
+  where triangle(n) means: the number (n * (n + 1)) / 2.
+  Effects: It never prints. It never stops the program early (proved). It always finishes (proved).
 
-is_max(a: [int], m: int) is a definition used by contracts: is_max means for every k from 0 up to but not including the length of a, a[k] is at most m, and for some k from 0 up to but not including the length of a, a[k] equals m.
+is_max(a: [int], m: int) -> bool is a definition used by contracts: it is true when for every index k of a, a[k] is at most m, and for some index k of a, a[k] equals m.
 
-array_max(a: [int]) claims a machine-checked proof.
+array_max(a: [int]) -> int claims a machine-checked proof. Verdict: PROVED.
   Callers must make sure that:
-    - the length of a is greater than 0
+    - the length of a is greater than 0   [line 26: len(a) > 0]
   When it returns:
-    - is_max(a, the result) holds
+    - is_max(a, result) is true   [line 27: is_max(a, result)]
+  where is_max(a, result) means: for every index k of a, a[k] is at most the result, and for some index k of a, a[k] equals the result.
+  Effects: It never prints. It never stops the program early (proved). It always finishes (proved).
 
-is_max_prefix(a: [int], n: int, m: int) is a definition used by contracts: is_max_prefix means for every k from 0 up to but not including n, a[k] is at most m, and for some k from 0 up to but not including n, a[k] equals m.
+is_max_prefix(a: [int], n: int, m: int) -> bool is a definition used by contracts: it is true when for every k from 0 up to (not including) n, a[k] is at most m, and for some k from 0 up to (not including) n, a[k] equals m.
 
-sorted(a: [int]) is a definition used by contracts: sorted means for every i from 0 up to but not including the length of a, for every j from i up to but not including the length of a, a[i] is at most a[j].
+sorted(a: [int]) -> bool is a definition used by contracts: it is true when for every index i of a, for every j from i up to (not including) the length of a, a[i] is at most a[j].
 
-binary_search(a: [int], x: int) claims a machine-checked proof.
+binary_search(a: [int], x: int) -> int claims a machine-checked proof. Verdict: PROVED.
   Callers must make sure that:
-    - sorted(a) holds
+    - sorted(a) is true   [line 49: sorted(a)]
   When it returns:
-    - the result is at least minus 1
-    - the result is less than the length of a
-    - if the result is at least 0, then a[result] equals x
-    - if the result equals minus 1, then for every k from 0 up to but not including the length of a, a[k] is not x
+    - the result is at least -1   [line 50: result >= -1]
+    - the result is less than the length of a   [line 50: result < len(a)]
+    - if the result is at least 0, then a[result] equals x   [line 51: (result >= 0) ==> (a[result] == x)]
+    - if the result equals -1, then for every index k of a, a[k] is not x   [line 52: (result == -1) ==> (forall k in 0..len(a): a[k] != x)]
+  where sorted(a) means: for every index i of a, for every j from i up to (not including) the length of a, a[i] is at most a[j].
+  Effects: It never prints. It never stops the program early (proved). It always finishes (proved).
 
-main() claims a machine-checked proof.
-  It may print (io).
-  Anyone may call it with any arguments.
-  It promises nothing about its result beyond running safely and stopping.
-
-$ yor explain examples/adoption.yor
-isqrt(n: int) is assumed correct, because: integer square root from the platform library, checked by hand.
-  Callers must make sure that:
-    - n is at least 0
-  When it returns:
-    - the result * the result is at most n
-    - n is less than (the result + 1) * (the result + 1)
-
-roomy_side(n: int) claims a machine-checked proof.
-  Callers must make sure that:
-    - n is at least 0
-  When it returns:
-    - n is less than the result * the result
-    - the result is at least 1
-
-clamp(x: int, lo: int, hi: int) claims passing property tests.
-  Callers must make sure that:
-    - lo is at most hi
-  When it returns:
-    - lo is at most the result
-    - the result is at most hi
-
-describe(x: int) makes no claim yet (draft).
+main() claims a machine-checked proof. Verdict: PROVED.
   Anyone may call it with any arguments.
   It promises nothing about its result.
+  Effects: It may print. It never stops the program early (proved). It always finishes (proved).
 
+No problems found.
+$ yor explain examples/adoption.yor
+isqrt(n: int) -> int is assumed correct, because: integer square root from the platform library, checked by hand. Verdict: ASSUMED.
+  Callers must make sure that:
+    - n is at least 0   [line 7: n >= 0]
+  When it returns:
+    - the result squared is at most n   [line 8: (result * result) <= n]
+    - n is less than the result + 1 squared   [line 8: n < ((result + 1) * (result + 1))]
+  Effects: It never prints. It never stops the program early (assumed). It is assumed to finish.
+
+roomy_side(n: int) -> int claims a machine-checked proof. Verdict: PROVED.
+  Callers must make sure that:
+    - n is at least 0   [line 18: n >= 0]
+  When it returns:
+    - n is less than the result squared   [line 19: n < (result * result)]
+    - the result is at least 1   [line 20: result >= 1]
+  Effects: It never prints. It never stops the program early (proved). It always finishes (proved).
+
+clamp(x: int, lo: int, hi: int) -> int claims passing property tests. Verdict: TESTED.
+  Callers must make sure that:
+    - lo is at most hi   [line 28: lo <= hi]
+  When it returns:
+    - lo is at most the result   [line 29: lo <= result]
+    - the result is at most hi   [line 29: result <= hi]
+  Effects: It never prints. It never stops the program early (checked by tests). It is expected to finish; tests report runs that take too long but don't prove it.
+
+describe(x: int) -> int makes no claim yet (draft). Verdict: DRAFT.
+  Anyone may call it with any arguments.
+  It promises nothing about its result.
+  Effects: It never prints. It may stop the program early. It may run forever.
+
+PROBLEMS (1)
+
+1. roomy_side: its contract doesn't pin down what it does: 1 changed body passes every check, yet behaves differently from yours.
+   Next step: Strengthen the ensures so it says what the result must be on inputs like these (each line below is a wrong program your contract accepts).
+     - `1` -> `2` behaves differently on n = 0; your code returns 1 there
 $ yor explain examples/resources.yor
-sum_to(n: int) claims a machine-checked proof.
+sum_to(n: int) -> int claims a machine-checked proof. Verdict: PROVED.
   Callers must make sure that:
-    - n is at least 0
+    - n is at least 0   [line 5: n >= 0]
   When it returns:
-    - the result equals (n * (n + 1)) / 2
-  It takes at most n steps (loop iterations plus calls).
+    - the result equals (n * (n + 1)) / 2   [line 7: result == ((n * (n + 1)) / 2)]
+  Effects: It never prints. It never stops the program early (proved). It always finishes (proved). It takes at most n steps (loop iterations plus calls) (proved).
 
-pow2(n: int) claims a machine-checked proof.
+pow2(n: int) -> int claims a machine-checked proof. Verdict: PROVED.
   Callers must make sure that:
-    - n is at least 0
-    - n is at most 62
+    - n is at least 0   [line 25: n >= 0]
+    - n is at most 62   [line 25: n <= 62]
   When it returns:
-    - the result is at least 1
-  It takes at most n steps (loop iterations plus calls).
-  Its calls nest at most n + 1 frames deep.
-  Its recursion stops because n goes down on every call and never drops below 0.
+    - the result is at least 1   [line 29: result >= 1]
+  Effects: It never prints. It never stops the program early (proved). It always finishes (proved). It takes at most n steps (loop iterations plus calls) (proved). Its calls nest at most n + 1 frames deep (proved).
+  Its recursion stops because n goes down on every recursive call and never drops below 0.
 
-pairs_buggy(n: int) claims a machine-checked proof.
+pairs_buggy(n: int) -> int claims a machine-checked proof. Verdict: FAILED.
   Callers must make sure that:
-    - n is at least 0
+    - n is at least 0   [line 37: n >= 0]
   When it returns:
-    - the result equals n * n
-  It takes at most 2 * n steps (loop iterations plus calls).
+    - the result equals n squared   [line 39: result == (n * n)]
+  Effects: It never prints. It never stops the program early (proved). It always finishes (proved). It takes at most 2 * n steps (loop iterations plus calls) (proved).
 
-pairs(n: int) claims a machine-checked proof.
+pairs(n: int) -> int claims a machine-checked proof. Verdict: PROVED.
   Callers must make sure that:
-    - n is at least 0
+    - n is at least 0   [line 65: n >= 0]
   When it returns:
-    - the result equals n * n
-  It takes at most n * (n + 1) steps (loop iterations plus calls).
+    - the result equals n squared   [line 67: result == (n * n)]
+  Effects: It never prints. It never stops the program early (proved). It always finishes (proved). It takes at most n * (n + 1) steps (loop iterations plus calls) (proved).
 
-main() claims a machine-checked proof.
-  It may print (io).
+main() claims a machine-checked proof. Verdict: PROVED.
   Anyone may call it with any arguments.
-  It promises nothing about its result beyond running safely and stopping.
-  Its calls nest at most 64 frames deep.
+  It promises nothing about its result.
+  Effects: It may print. It never stops the program early (proved). It always finishes (proved). Its calls nest at most 64 frames deep (proved).
 
+PROBLEMS (2)
+
+1. pow2: its contract doesn't pin down what it does: 3 changed bodies pass every check, yet behave differently from yours.
+   Next step: Strengthen the ensures so it says what the result must be on inputs like these (each line below is a wrong program your contract accepts).
+     - `1` -> `2` behaves differently on n = 0; your code returns 1 there
+     - `*` -> `+` in `2 * pow2(n - 1)` behaves differently on n = 1; your code returns 2 there
+     - `2` -> `3` behaves differently on n = 1; your code returns 2 there
+
+2. pairs_buggy: the steps bound (2 * n) is not proved.
+   Smallest input found: n = 2
+   Running it: pairs_buggy(2) stops at line 36: steps bound: took 6 steps, bound is 4.
+   Trace:
+     line 41   let c: int = 0;                          c = 0
+     line 42   let i: int = 0;                          i = 0
+     line 43   while i < n                              loop check: c = 0, i = 0
+     line 49   let j: int = 0;                          j = 0
+     line 50   while j < n                              loop check: c = 0, i = 0, j = 0
+     line 56   j = j + 1;                               j = 1
+     line 57   c = c + 1;                               c = 1
+     ... 11 more steps ...
+     line 56   j = j + 1;                               j = 2
+     line 57   c = c + 1;                               c = 4
+     line 50   while j < n                              loop check: c = 4, i = 1, j = 2
+     line 59   i = i + 1;                               i = 2
+     line 43   while i < n                              loop check: c = 4, i = 2, j = 2
+     line 61   return c;                                returns 4
+     line 36   proved fn pairs_buggy(n: int) -> int     stops here: steps bound
+   Next step: The function takes more steps than its bound on this input: raise the bound or make the code cheaper.
 $ yor explain examples/secret.yor
-ct_select(bit: i64, a: i64, b: i64) claims a machine-checked proof.
+ct_select(bit: secret i64, a: i64, b: i64) -> i64 claims a machine-checked proof. Verdict: PROVED.
   Callers must make sure that:
-    - bit equals 0, or bit equals 1
-    - a is at least minus 1000000
-    - a is at most 1000000
-    - b is at least minus 1000000
-    - b is at most 1000000
+    - bit equals 0, or bit equals 1   [line 7: (bit == 0) || (bit == 1)]
+    - a is at least -1000000   [line 8: a >= -1000000]
+    - a is at most 1000000   [line 8: a <= 1000000]
+    - b is at least -1000000   [line 8: b >= -1000000]
+    - b is at most 1000000   [line 8: b <= 1000000]
   When it returns:
-    - if bit equals 1, then the result equals a
-    - if bit equals 0, then the result equals b
-  Its timing and memory accesses don't depend on: bit.
+    - if bit equals 1, then the result equals a   [line 9: (bit == 1) ==> (result == a)]
+    - if bit equals 0, then the result equals b   [line 10: (bit == 0) ==> (result == b)]
+  Effects: It never prints. It never stops the program early (proved). It always finishes (proved). Its timing and memory accesses don't depend on bit.
 
-ct_equal(x: i64, y: i64) claims a machine-checked proof.
+ct_equal(x: secret i64, y: secret i64) -> bool claims a machine-checked proof. Verdict: PROVED.
   Anyone may call it with any arguments.
   When it returns:
-    - the result equals (x equals y)
-  Its timing and memory accesses don't depend on: x, y.
+    - the result is true exactly when x equals y   [line 17: result == (x == y)]
+  Effects: It never prints. It never stops the program early (proved). It always finishes (proved). Its timing and memory accesses don't depend on x, y.
 
+No problems found.

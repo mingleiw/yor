@@ -190,7 +190,8 @@ class Binary(unittest.TestCase):
         self.assertTrue(rep["ok"], rep["problems"])
         self.assertGreater(sum(rep["instructions"].values()), 200)
         # change one instruction's bytes behind the text's back: add -> sub
-        data = bytearray(open(exe, "rb").read())
+        with open(exe, "rb") as fh:
+            data = bytearray(fh.read())
         from yorc.x86decode import read_elf
         sections, symbols, _ = read_elf(exe)
         taddr, toff = sections[".text"][0], sections[".text"][1]

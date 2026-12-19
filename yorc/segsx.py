@@ -32,7 +32,7 @@ from __future__ import annotations
 import z3
 
 from .lang import (Program, Fn, IntLit, Var, Index, Len, Call, ArrLit, ArrRepeat, Let, Assign,
-                   AssignIndex, If, While, BOOL, ARR, VOID, INT, I64, YorError)
+                   AssignIndex, If, While, Assert, BOOL, ARR, VOID, INT, I64, YorError)
 from .symexec import SX, S, OUTBV, ite
 
 W = z3.BitVecSort(64)
@@ -224,6 +224,12 @@ class SegSX(SX):
             v = self.ev(s.value, st, st.active)
             self.error(st, st.active, z3.Not(z3.And(i >= 0, i < n)))
             st.env[s.name] = (z3.If(st.active, z3.Store(arr, i, v), arr), n)
+            return st
+        if isinstance(s, Assert) and self.fn.panic:
+            # with panic in the effects an assert is a runtime check, compiled
+            # as code: evaluate it on words, as the machine does
+            c = self.ev(s.cond, st, st.active)
+            self.error(st, st.active, z3.Not(c))
             return st
         return super().stmt(s, st)
 

@@ -18,13 +18,16 @@ label `.Lloop_f_k`; the validator uses it to match machine loops with
 source loops. None of this is trusted: x86check.py re-reads the emitted
 text and checks each function against the source with Z3. Contracts,
 asserts and invariants are not compiled; proved functions don't need them,
-and unproved ones carry no machine-code claim."""
+and unproved ones carry no machine-code claim. The exception is a function
+whose effects include panic: its asserts are runtime checks, compiled to
+stop (exit 70) when they fail, and `panic("...")` stops with exit 72."""
 from __future__ import annotations
 
 import itertools
 
 from .lang import (Program, Fn, IntLit, BoolLit, Var, Unary, Binary, Call, Let, Assign, AssignIndex, If, While,
-                   Return, Assert, Print, ExprStmt, Index, Len, Quant, ArrLit, ArrRepeat, INT, I64, BOOL,
+                   Return, Assert, Print, ExprStmt, Panic, Index, Len, Quant, ArrLit, ArrRepeat, Steps, Result,
+                   INT, I64, BOOL,
                    ARR, VOID, YorError, walk_stmts, stmt_exprs, walk_expr)
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
@@ -42,6 +45,10 @@ yor_trap:
     syscall
 yor_oom:
     mov rdi, 71
+    mov rax, 60
+    syscall
+yor_panic:
+    mov rdi, 72
     mov rax, 60
     syscall
 yor_print_int:
@@ -117,10 +124,12 @@ class Unsupported(YorError):
     pass
 
 
-def code_exprs(s):
-    """The expressions of a statement that run (not invariants, measures or asserts)."""
+def code_exprs(s, fn=None):
+    """The expressions of a statement that run (not invariants or measures).
+    An assert runs only in a function whose effects include panic: there it
+    is a runtime check that may stop the program; elsewhere it is proved."""
     if isinstance(s, Assert):
-        return []
+        return [s.cond] if (fn is not None and fn.panic) else []
     if isinstance(s, While):
         return [s.cond]
     return list(stmt_exprs(s))
@@ -131,10 +140,13 @@ def compilable(prog: Program, fn: Fn):
     for s in walk_stmts(fn.body):
         if isinstance(s, Print) and s.value.ty == ARR:
             return "prints an array; print its elements instead"
-        for root in code_exprs(s):
+        for root in code_exprs(s, fn):
             for e in walk_expr(root):
                 if isinstance(e, Quant):
-                    return "uses quantifiers in code"
+                    return "uses quantifiers in code" if not isinstance(s, Assert) else \
+                        "checks an assert with a quantifier at run time (its effects include panic)"
+                if isinstance(e, (Steps, Result)):
+                    return "checks an assert that mentions steps or result at run time (its effects include panic)"
                 if isinstance(e, Call):
                     callee = prog.fns[e.name]
                     if callee.status == "pure":
@@ -276,7 +288,13 @@ class Gen:
         elif isinstance(s, ExprStmt):
             self.expr(s.expr)
         elif isinstance(s, Assert):
-            pass
+            if self.fn.panic:               # a runtime check here: stop when it fails
+                self.expr(s.cond)
+                self.emit("test rax, rax")
+                self.emit("jz yor_trap")
+            # elsewhere `yor check` proved it, and it compiles to nothing
+        elif isinstance(s, Panic):
+            self.emit("jmp yor_panic")      # stop the program with exit code 72
         else:
             raise Unsupported(f"can't compile {type(s).__name__}", s.line)
 

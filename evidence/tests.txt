@@ -1,8 +1,17 @@
 $ python3 -m unittest discover -s tests -v
-test_assembler_output_matches_and_tampering_is_caught (test_compiler_unbounded.Binary.test_assembler_output_matches_and_tampering_is_caught) ... /mnt/attach/project-files/yor-swarm/compiler/tests/test_compiler_unbounded.py:193: ResourceWarning: unclosed file <_io.BufferedReader name='/tmp/tmpzydwliw9/a.bin'>
-  data = bytearray(open(exe, "rb").read())
-ResourceWarning: Enable tracemalloc to get the object allocation traceback
-ok
+test_certificate_for_other_source_proves_nothing (test_certificates.Checker.test_certificate_for_other_source_proves_nothing) ... ok
+test_certifies_and_checks_proofs (test_certificates.Checker.test_certifies_and_checks_proofs) ... ok
+test_checker_rejects_proved_resting_on_draft (test_certificates.Checker.test_checker_rejects_proved_resting_on_draft) ... ok
+test_missing_vcs_are_open (test_certificates.Checker.test_missing_vcs_are_open) ... ok
+test_proofs_are_bound_to_their_vc (test_certificates.Checker.test_proofs_are_bound_to_their_vc)
+A proof moved onto another VC, or a forged one, is not accepted as a proof. ... ok
+test_refuses_what_is_false (test_certificates.Checker.test_refuses_what_is_false) ... ok
+test_a_bug_in_yorc_is_caught (test_certificates.DoneUsesTheChecker.test_a_bug_in_yorc_is_caught)
+Break yorc's verifier so it skips one kind of obligation. yorc then ... ok
+test_done_refuses_without_a_proof_certificate (test_certificates.DoneUsesTheChecker.test_done_refuses_without_a_proof_certificate) ... ok
+test_checker_imports_only_the_standard_library (test_certificates.Independence.test_checker_imports_only_the_standard_library) ... ok
+test_examples (test_certificates.SameVerdicts.test_examples) ... ok
+test_assembler_output_matches_and_tampering_is_caught (test_compiler_unbounded.Binary.test_assembler_output_matches_and_tampering_is_caught) ... ok
 test_binaries_agree_with_the_interpreter_on_arrays (test_compiler_unbounded.Binary.test_binaries_agree_with_the_interpreter_on_arrays) ... ok
 test_abort_where_the_source_does_not_fail_is_caught (test_compiler_unbounded.Unbounded.test_abort_where_the_source_does_not_fail_is_caught) ... ok
 test_arrays_and_nested_loops_validate (test_compiler_unbounded.Unbounded.test_arrays_and_nested_loops_validate) ... ok
@@ -12,6 +21,29 @@ test_missing_bounds_check_is_caught (test_compiler_unbounded.Unbounded.test_miss
 test_missing_copy_is_caught (test_compiler_unbounded.Unbounded.test_missing_copy_is_caught) ... ok
 test_returning_a_parameter_copies_it (test_compiler_unbounded.Unbounded.test_returning_a_parameter_copies_it) ... ok
 test_secret_check_in_a_loop (test_compiler_unbounded.Unbounded.test_secret_check_in_a_loop) ... ok
+test_allowed_stops_are_not_test_failures (test_legibility.EffectRows.test_allowed_stops_are_not_test_failures) ... ok
+test_bounded_recheck_respects_panic (test_legibility.EffectRows.test_bounded_recheck_respects_panic) ... ok
+test_caller_must_allow_callee_diverge (test_legibility.EffectRows.test_caller_must_allow_callee_diverge) ... ok
+test_caller_must_allow_callee_panic (test_legibility.EffectRows.test_caller_must_allow_callee_panic) ... ok
+test_claim_sets_the_default_row (test_legibility.EffectRows.test_claim_sets_the_default_row) ... ok
+test_diverge_drops_the_termination_proof (test_legibility.EffectRows.test_diverge_drops_the_termination_proof) ... ok
+test_effects_example_is_proved (test_legibility.EffectRows.test_effects_example_is_proved) ... ok
+test_leak_is_allowed_and_propagates (test_legibility.EffectRows.test_leak_is_allowed_and_propagates) ... ok
+test_old_spellings_mean_the_same_row (test_legibility.EffectRows.test_old_spellings_mean_the_same_row) ... ok
+test_panic_statement_needs_the_effect_outside_proofs (test_legibility.EffectRows.test_panic_statement_needs_the_effect_outside_proofs) ... ok
+test_proved_panic_must_be_unreachable_without_the_effect (test_legibility.EffectRows.test_proved_panic_must_be_unreachable_without_the_effect) ... ok
+test_unknown_or_repeated_effect (test_legibility.EffectRows.test_unknown_or_repeated_effect) ... ok
+test_effects_in_english (test_legibility.ExplainContracts.test_effects_in_english) ... ok
+test_plain_english_contracts (test_legibility.ExplainContracts.test_plain_english_contracts) ... ok
+test_clean_program_reports_no_problems (test_legibility.ExplainFailures.test_clean_program_reports_no_problems) ... ok
+test_cli_json_is_stable (test_legibility.ExplainFailures.test_cli_json_is_stable) ... ok
+test_contract_gaps_are_grouped_with_the_real_behavior (test_legibility.ExplainFailures.test_contract_gaps_are_grouped_with_the_real_behavior) ... ok
+test_invariant_search_scans_the_ensures_quantifiers (test_legibility.ExplainFailures.test_invariant_search_scans_the_ensures_quantifiers) ... ok
+test_invariant_search_uses_definitions (test_legibility.ExplainFailures.test_invariant_search_uses_definitions) ... ok
+test_one_root_cause_is_reported_once (test_legibility.ExplainFailures.test_one_root_cause_is_reported_once) ... ok
+test_overflow_gets_smallest_input_and_trace (test_legibility.ExplainFailures.test_overflow_gets_smallest_input_and_trace) ... ok
+test_proof_gap_gets_a_checked_invariant (test_legibility.ExplainFailures.test_proof_gap_gets_a_checked_invariant) ... ok
+test_test_failures_are_shrunk (test_legibility.ExplainFailures.test_test_failures_are_shrunk) ... ok
 test_build_needs_done (test_limits.Build.test_build_needs_done) ... ok
 test_full_build_runs_on_the_cpu (test_limits.Build.test_full_build_runs_on_the_cpu) ... ok
 test_catches_a_loop_that_runs_too_long (test_limits.Compiler.test_catches_a_loop_that_runs_too_long) ... ok
@@ -33,6 +65,31 @@ test_equivalent_mutant_is_recognized (test_limits.CrossChecks.test_equivalent_mu
 test_gap_comes_with_an_input (test_limits.CrossChecks.test_gap_comes_with_an_input) ... ok
 test_bounds_run_too (test_limits.Resources.test_bounds_run_too) ... ok
 test_steps_and_depth_bounds (test_limits.Resources.test_steps_and_depth_bounds) ... ok
+test_certificate_entries_are_reused_and_done_still_checks_them (test_merged.CacheAndEffects.test_certificate_entries_are_reused_and_done_still_checks_them) ... ok
+test_dropping_panic_from_a_row_is_not_reused (test_merged.CacheAndEffects.test_dropping_panic_from_a_row_is_not_reused) ... ok
+test_key_changes_with_the_effect_row (test_merged.CacheAndEffects.test_key_changes_with_the_effect_row) ... ok
+test_watch_ledgers_do_not_pass_done (test_merged.CacheAndEffects.test_watch_ledgers_do_not_pass_done) ... ok
+test_caller_must_list_callee_panic (test_merged.CheckerReadsEffects.test_caller_must_list_callee_panic) ... ok
+test_diverge_needs_no_measure (test_merged.CheckerReadsEffects.test_diverge_needs_no_measure) ... ok
+test_panic_row_turns_checks_into_stops (test_merged.CheckerReadsEffects.test_panic_row_turns_checks_into_stops) ... ok
+test_unreachable_panic_is_a_condition (test_merged.CheckerReadsEffects.test_unreachable_panic_is_a_condition) ... ok
+test_without_panic_the_check_is_a_condition (test_merged.CheckerReadsEffects.test_without_panic_the_check_is_a_condition) ... ok
+test_cvc5_agrees_on_array_literals (test_merged.Cvc5ArrayLiterals.test_cvc5_agrees_on_array_literals) ... ok
+test_a_panic_where_the_source_goes_on_is_caught (test_merged.PanicCompiles.test_a_panic_where_the_source_goes_on_is_caught) ... ok
+test_binary_stops_with_exit_72_where_main_panics (test_merged.PanicCompiles.test_binary_stops_with_exit_72_where_main_panics) ... ok
+test_dropping_a_panic_or_an_assert_check_is_caught (test_merged.PanicCompiles.test_dropping_a_panic_or_an_assert_check_is_caught) ... ok
+test_panic_and_runtime_asserts_validate (test_merged.PanicCompiles.test_panic_and_runtime_asserts_validate) ... ok
+test_stops_example_builds (test_merged.PanicCompiles.test_stops_example_builds) ... ok
+test_agrees_with_tree_walker_on_every_example (test_speed.CompiledInterpreter.test_agrees_with_tree_walker_on_every_example) ... ok
+test_copied_bodies_compile_anew (test_speed.CompiledInterpreter.test_copied_bodies_compile_anew) ... ok
+test_a_poisoned_cache_cannot_get_past_done (test_speed.Incremental.test_a_poisoned_cache_cannot_get_past_done) ... ok
+test_callee_body_edit_reruns_caller_tests_but_reuses_its_proof (test_speed.Incremental.test_callee_body_edit_reruns_caller_tests_but_reuses_its_proof) ... ok
+test_callee_contract_edit_reruns_caller_proof (test_speed.Incremental.test_callee_contract_edit_reruns_caller_proof) ... ok
+test_changed_options_are_not_reused (test_speed.Incremental.test_changed_options_are_not_reused) ... ok
+test_moved_text_reuses_evidence_with_shifted_lines (test_speed.Incremental.test_moved_text_reuses_evidence_with_shifted_lines) ... ok
+test_parallel_check_matches_serial (test_speed.Incremental.test_parallel_check_matches_serial) ... ok
+test_warm_run_reuses_everything_and_matches_cold (test_speed.Incremental.test_warm_run_reuses_everything_and_matches_cold) ... ok
+test_watch_prints_a_verdict (test_speed.Incremental.test_watch_prints_a_verdict) ... ok
 test_done_on_proved_program (test_yor.DoneGate.test_done_on_proved_program) ... ok
 test_refuses_broken_body_behind_patched_ledger (test_yor.DoneGate.test_refuses_broken_body_behind_patched_ledger) ... ok
 test_refuses_contracts_that_promise_nothing (test_yor.DoneGate.test_refuses_contracts_that_promise_nothing) ... ok
@@ -57,6 +114,6 @@ test_refuted_assumption (test_yor.Verdicts.test_refuted_assumption) ... ok
 test_weak_invariant_is_not_reproduced (test_yor.Verdicts.test_weak_invariant_is_not_reproduced) ... ok
 
 ----------------------------------------------------------------------
-Ran 53 tests in 90.830s
+Ran 111 tests in 147.885s
 
 OK

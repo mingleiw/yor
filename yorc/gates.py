@@ -25,8 +25,9 @@ TRUSTED_BASE = [
     "for conditions closed by a proof: the Carcara proof checker and the rewrite rules in yorcert/rules.rare",
     "for the other conditions: Z3 and cvc5, which must both answer unsat",
     "the Python runtime that runs the checker",
-    "the checks the separate checker does not repeat: the io effect rule and the source-level secret rule "
-    "(yorc's lang.py), and everything about tested, trusted and draft functions",
+    "the checks the separate checker does not repeat: the io and leak effect rules and the source-level secret "
+    "rule (yorc's lang.py and effects.py), and everything about tested, trusted and draft functions "
+    "(it does repeat the panic and diverge rules)",
 ]
 
 NOT_PROVED = [
@@ -135,7 +136,7 @@ def check(prog: Program, path: str, timeout_ms: int = 5000, cases: int = 200, mu
         report["functions"][name] = assemble(prog, name, proof, tests, cases)
     if proofs:
         from .certify import make
-        report["proof_certificate"] = make(prog.source, path, timeout_ms=max(timeout_ms, 10000))
+        report["proof_certificate"] = make(prog.source, path, timeout_ms=max(timeout_ms, 10000), cache=cache)
     report["incremental"] = {
         "functions_checked": len(todo),
         "functions_reused": sum(1 for n in halves if n not in todo),

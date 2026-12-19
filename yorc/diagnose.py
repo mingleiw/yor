@@ -12,7 +12,7 @@ import z3
 
 from .lang import (Program, Fn, Var, IntLit, Binary, Call, Len, While, If, Quant, Result, Print, INT, I64, BOOL,
                    ARR, show, walk_stmts, walk_expr)
-from .interp import Interp, Violation, OutOfFuel, _Return
+from .interp import Interp, TreeInterp, Violation, OutOfFuel, _Return
 from .testing import gen_value, allowed_stop
 from .verify import FnVerifier, ARR as VARR
 
@@ -198,8 +198,9 @@ def shrink(prog: Program, fn: Fn, inputs: dict, same, budget=300):
 # ---------------------------------------------------------------- traces
 
 
-class _Tracer(Interp):
-    """Records what the top frame of one function does."""
+class _Tracer(TreeInterp):
+    """Records what the top frame of one function does. It walks the tree
+    (TreeInterp), so every statement and branch passes through its hooks."""
 
     def __init__(self, prog, target, fuel=50_000, samples=None):
         super().__init__(prog, fuel=fuel)

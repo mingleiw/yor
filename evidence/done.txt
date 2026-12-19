@@ -2,57 +2,53 @@ $ yor done examples/max.yor
 DONE
 
 Evidence (re-derived by a fresh process, not read from the ledger):
-  max                PROVED     4 obligations proved by Z3, 3/4 broken bodies rejected, 200 tests passed
+  max                PROVED     4 obligations proved by Z3, 3/4 broken bodies rejected, 200 tests passed; separate checker: 4 VCs, 0 by checked proof, 4 by Z3 and cvc5
 
 This does not prove:
-  - machine code: that is `yor build`'s job, and it checks loops only up to a bound
+  - machine code: that is `yor build`'s job (it checks every compiled function for loops of any length)
   - time in CPU cycles, caches or speculative execution: bounds are in steps and stack frames
   - that the contracts say what you meant: read them, or run `yor explain`
   - that trusted functions meet their contracts: those are assumptions
   - anything about draft and tested functions beyond the inputs their tests ran
 Trusted base:
-  - the yor parser and type checker (source to AST is not verified)
-  - Z3 and cvc5, which must agree on every proved obligation
-  - the verifier in verify.py and the bounded re-check in symexec.py, which must agree
-  - the interpreter in interp.py, which runs tests and replays counterexamples
-  - the Python runtime that runs all of the above
+  - yorcert/yorcert.py, the separate checker: it parses the source and derives every verification condition itself, so yorc's parser, type checker and verifier are not trusted for PROVED
+  - for conditions closed by a proof: the Carcara proof checker and the rewrite rules in yorcert/rules.rare
+  - for the other conditions: Z3 and cvc5, which must both answer unsat
+  - the Python runtime that runs the checker
+  - the checks the separate checker does not repeat: the io and leak effect rules and the source-level secret rule (yorc's lang.py and effects.py), and everything about tested, trusted and draft functions (it does repeat the panic and diverge rules)
 
 certificate written to examples/max.done.json
-[exit 0]
-
 $ yor done examples/loops.yor
 DONE
 
 Evidence (re-derived by a fresh process, not read from the ledger):
-  array_max          PROVED     21 obligations proved by Z3, 9/10 broken bodies rejected, 200 tests passed
-  binary_search      PROVED     33 obligations proved by Z3, 13/14 broken bodies rejected, 200 tests passed
+  array_max          PROVED     21 obligations proved by Z3, 9/10 broken bodies rejected, 200 tests passed; separate checker: 21 VCs, 0 by checked proof, 21 by Z3 and cvc5
+  binary_search      PROVED     33 obligations proved by Z3, 13/14 broken bodies rejected, 200 tests passed; separate checker: 33 VCs, 0 by checked proof, 33 by Z3 and cvc5
   is_max             DEFINITION 
   is_max_prefix      DEFINITION 
-  main               PROVED     4 obligations proved by Z3, no ensures to test for strength, 200 tests passed
+  main               PROVED     4 obligations proved by Z3, no ensures to test for strength, 200 tests passed; separate checker: 4 VCs, 0 by checked proof, 4 by Z3 and cvc5
   sorted             DEFINITION 
-  sum_to             PROVED     10 obligations proved by Z3, 9/9 broken bodies rejected, 200 tests passed
+  sum_to             PROVED     10 obligations proved by Z3, 9/9 broken bodies rejected, 200 tests passed; separate checker: 10 VCs, 0 by checked proof, 10 by Z3 and cvc5
   triangle           DEFINITION 
 
 For a human to look at:
-  - binary_search: a changed body still passes its contract (line 62: `2` -> `3`), and Z3 could not decide whether the change matters.
+  - binary_search: the contract accepts a changed body that behaves differently (line 62: `2` -> `3`; it differs on a = [0, 0], x = 0). The contract leaves this open.
   - main has no ensures: it is proved safe and terminating, nothing more
 
 This does not prove:
-  - machine code: that is `yor build`'s job, and it checks loops only up to a bound
+  - machine code: that is `yor build`'s job (it checks every compiled function for loops of any length)
   - time in CPU cycles, caches or speculative execution: bounds are in steps and stack frames
   - that the contracts say what you meant: read them, or run `yor explain`
   - that trusted functions meet their contracts: those are assumptions
   - anything about draft and tested functions beyond the inputs their tests ran
 Trusted base:
-  - the yor parser and type checker (source to AST is not verified)
-  - Z3 and cvc5, which must agree on every proved obligation
-  - the verifier in verify.py and the bounded re-check in symexec.py, which must agree
-  - the interpreter in interp.py, which runs tests and replays counterexamples
-  - the Python runtime that runs all of the above
+  - yorcert/yorcert.py, the separate checker: it parses the source and derives every verification condition itself, so yorc's parser, type checker and verifier are not trusted for PROVED
+  - for conditions closed by a proof: the Carcara proof checker and the rewrite rules in yorcert/rules.rare
+  - for the other conditions: Z3 and cvc5, which must both answer unsat
+  - the Python runtime that runs the checker
+  - the checks the separate checker does not repeat: the io and leak effect rules and the source-level secret rule (yorc's lang.py and effects.py), and everything about tested, trusted and draft functions (it does repeat the panic and diverge rules)
 
 certificate written to examples/loops.done.json
-[exit 0]
-
 $ yor done examples/adoption.yor
 NOT DONE
 
@@ -64,7 +60,7 @@ Evidence (re-derived by a fresh process, not read from the ledger):
   clamp              TESTED     200 tests passed
   describe           DRAFT      
   isqrt              ASSUMED    assumed: integer square root from the platform library, checked by hand; 200 spot-check tests passed
-  roomy_side         PROVED     3 obligations proved by Z3, 2/3 broken bodies rejected, 200 tests passed
+  roomy_side         PROVED     3 obligations proved by Z3, 2/3 broken bodies rejected, 200 tests passed; separate checker: 3 VCs, 0 by checked proof, 3 by Z3 and cvc5
 
 Rests on these assumptions (trusted functions):
   - isqrt: integer square root from the platform library, checked by hand
@@ -73,19 +69,17 @@ For a human to look at:
   - roomy_side: the contract accepts a changed body that behaves differently (line 23: `1` -> `2`; it differs on n = 0). The contract leaves this open.
 
 This does not prove:
-  - machine code: that is `yor build`'s job, and it checks loops only up to a bound
+  - machine code: that is `yor build`'s job (it checks every compiled function for loops of any length)
   - time in CPU cycles, caches or speculative execution: bounds are in steps and stack frames
   - that the contracts say what you meant: read them, or run `yor explain`
   - that trusted functions meet their contracts: those are assumptions
   - anything about draft and tested functions beyond the inputs their tests ran
 Trusted base:
-  - the yor parser and type checker (source to AST is not verified)
-  - Z3 and cvc5, which must agree on every proved obligation
-  - the verifier in verify.py and the bounded re-check in symexec.py, which must agree
-  - the interpreter in interp.py, which runs tests and replays counterexamples
-  - the Python runtime that runs all of the above
-[exit 1]
-
+  - yorcert/yorcert.py, the separate checker: it parses the source and derives every verification condition itself, so yorc's parser, type checker and verifier are not trusted for PROVED
+  - for conditions closed by a proof: the Carcara proof checker and the rewrite rules in yorcert/rules.rare
+  - for the other conditions: Z3 and cvc5, which must both answer unsat
+  - the Python runtime that runs the checker
+  - the checks the separate checker does not repeat: the io and leak effect rules and the source-level secret rule (yorc's lang.py and effects.py), and everything about tested, trusted and draft functions (it does repeat the panic and diverge rules)
 $ yor done examples/misleading.yor
 NOT DONE
 
@@ -96,8 +90,8 @@ Blocking:
   - says_nothing: no broken version of the body ever failed its ensures, so the postcondition has not been shown to be able to fail
 
 Evidence (re-derived by a fresh process, not read from the ledger):
-  double_weak        PROVED     1 obligations proved by Z3, 0/2 broken bodies rejected, 200 tests passed
-  says_nothing       PROVED     1 obligations proved by Z3, 0/3 broken bodies rejected, 200 tests passed
+  double_weak        PROVED     1 obligations proved by Z3, 0/2 broken bodies rejected, 200 tests passed; separate checker: 1 VCs, 0 by checked proof, 1 by Z3 and cvc5
+  says_nothing       PROVED     1 obligations proved by Z3, 0/3 broken bodies rejected, 200 tests passed; separate checker: 1 VCs, 0 by checked proof, 1 by Z3 and cvc5
   vacuous            VACUOUS    
 
 For a human to look at:
@@ -108,19 +102,17 @@ For a human to look at:
   - says_nothing: the contract accepts a changed body that behaves differently (line 16: `2` -> `3`; it differs on x = 1). The contract leaves this open.
 
 This does not prove:
-  - machine code: that is `yor build`'s job, and it checks loops only up to a bound
+  - machine code: that is `yor build`'s job (it checks every compiled function for loops of any length)
   - time in CPU cycles, caches or speculative execution: bounds are in steps and stack frames
   - that the contracts say what you meant: read them, or run `yor explain`
   - that trusted functions meet their contracts: those are assumptions
   - anything about draft and tested functions beyond the inputs their tests ran
 Trusted base:
-  - the yor parser and type checker (source to AST is not verified)
-  - Z3 and cvc5, which must agree on every proved obligation
-  - the verifier in verify.py and the bounded re-check in symexec.py, which must agree
-  - the interpreter in interp.py, which runs tests and replays counterexamples
-  - the Python runtime that runs all of the above
-[exit 1]
-
+  - yorcert/yorcert.py, the separate checker: it parses the source and derives every verification condition itself, so yorc's parser, type checker and verifier are not trusted for PROVED
+  - for conditions closed by a proof: the Carcara proof checker and the rewrite rules in yorcert/rules.rare
+  - for the other conditions: Z3 and cvc5, which must both answer unsat
+  - the Python runtime that runs the checker
+  - the checks the separate checker does not repeat: the io and leak effect rules and the source-level secret rule (yorc's lang.py and effects.py), and everything about tested, trusted and draft functions (it does repeat the panic and diverge rules)
 $ yor done examples/corners.yor
 NOT DONE
 
@@ -131,28 +123,26 @@ Blocking:
 
 Evidence (re-derived by a fresh process, not read from the ledger):
   at                 DEFINITION 
-  first_positive     PROVED     3 obligations proved by Z3, 2/2 broken bodies rejected, 200 tests passed
+  first_positive     PROVED     3 obligations proved by Z3, 2/2 broken bodies rejected, 200 tests passed; separate checker: 3 VCs, 0 by checked proof, 3 by Z3 and cvc5
   first_positive_buggy FAILED     
-  is_even            PROVED     6 obligations proved by Z3, 5/5 broken bodies rejected, 200 tests passed
-  is_odd             PROVED     6 obligations proved by Z3, 5/5 broken bodies rejected, 200 tests passed
-  ratio              PROVED     3 obligations proved by Z3, 1/1 broken bodies rejected, 200 tests passed
+  is_even            PROVED     6 obligations proved by Z3, 5/5 broken bodies rejected, 200 tests passed; separate checker: 6 VCs, 0 by checked proof, 6 by Z3 and cvc5
+  is_odd             PROVED     6 obligations proved by Z3, 5/5 broken bodies rejected, 200 tests passed; separate checker: 6 VCs, 0 by checked proof, 6 by Z3 and cvc5
+  ratio              PROVED     3 obligations proved by Z3, 1/1 broken bodies rejected, 200 tests passed; separate checker: 3 VCs, 0 by checked proof, 3 by Z3 and cvc5
   ratio_buggy        FAILED     
   uses_at_buggy      FAILED     
 
 This does not prove:
-  - machine code: that is `yor build`'s job, and it checks loops only up to a bound
+  - machine code: that is `yor build`'s job (it checks every compiled function for loops of any length)
   - time in CPU cycles, caches or speculative execution: bounds are in steps and stack frames
   - that the contracts say what you meant: read them, or run `yor explain`
   - that trusted functions meet their contracts: those are assumptions
   - anything about draft and tested functions beyond the inputs their tests ran
 Trusted base:
-  - the yor parser and type checker (source to AST is not verified)
-  - Z3 and cvc5, which must agree on every proved obligation
-  - the verifier in verify.py and the bounded re-check in symexec.py, which must agree
-  - the interpreter in interp.py, which runs tests and replays counterexamples
-  - the Python runtime that runs all of the above
-[exit 1]
-
+  - yorcert/yorcert.py, the separate checker: it parses the source and derives every verification condition itself, so yorc's parser, type checker and verifier are not trusted for PROVED
+  - for conditions closed by a proof: the Carcara proof checker and the rewrite rules in yorcert/rules.rare
+  - for the other conditions: Z3 and cvc5, which must both answer unsat
+  - the Python runtime that runs the checker
+  - the checks the separate checker does not repeat: the io and leak effect rules and the source-level secret rule (yorc's lang.py and effects.py), and everything about tested, trusted and draft functions (it does repeat the panic and diverge rules)
 $ yor done examples/resources.yor
 NOT DONE
 
@@ -160,11 +150,11 @@ Blocking:
   - pairs_buggy has a claim that failed
 
 Evidence (re-derived by a fresh process, not read from the ledger):
-  main               PROVED     7 obligations proved by Z3, no ensures to test for strength, 200 tests passed
-  pairs              PROVED     18 obligations proved by Z3, 14/14 broken bodies rejected, 200 tests passed
+  main               PROVED     7 obligations proved by Z3, no ensures to test for strength, 200 tests passed; separate checker: 7 VCs, 0 by checked proof, 7 by Z3 and cvc5
+  pairs              PROVED     18 obligations proved by Z3, 14/14 broken bodies rejected, 200 tests passed; separate checker: 18 VCs, 0 by checked proof, 18 by Z3 and cvc5
   pairs_buggy        FAILED     
-  pow2               PROVED     8 obligations proved by Z3, 7/10 broken bodies rejected, 200 tests passed
-  sum_to             PROVED     13 obligations proved by Z3, 9/9 broken bodies rejected, 200 tests passed
+  pow2               PROVED     8 obligations proved by Z3, 7/10 broken bodies rejected, 200 tests passed; separate checker: 8 VCs, 0 by checked proof, 8 by Z3 and cvc5
+  sum_to             PROVED     13 obligations proved by Z3, 9/9 broken bodies rejected, 200 tests passed; separate checker: 13 VCs, 0 by checked proof, 13 by Z3 and cvc5
 
 For a human to look at:
   - main has no ensures: it is proved safe and terminating, nothing more
@@ -173,70 +163,158 @@ For a human to look at:
   - pow2: the contract accepts a changed body that behaves differently (line 32: `2` -> `3`; it differs on n = 1). The contract leaves this open.
 
 This does not prove:
-  - machine code: that is `yor build`'s job, and it checks loops only up to a bound
+  - machine code: that is `yor build`'s job (it checks every compiled function for loops of any length)
   - time in CPU cycles, caches or speculative execution: bounds are in steps and stack frames
   - that the contracts say what you meant: read them, or run `yor explain`
   - that trusted functions meet their contracts: those are assumptions
   - anything about draft and tested functions beyond the inputs their tests ran
 Trusted base:
-  - the yor parser and type checker (source to AST is not verified)
-  - Z3 and cvc5, which must agree on every proved obligation
-  - the verifier in verify.py and the bounded re-check in symexec.py, which must agree
-  - the interpreter in interp.py, which runs tests and replays counterexamples
-  - the Python runtime that runs all of the above
-[exit 1]
-
+  - yorcert/yorcert.py, the separate checker: it parses the source and derives every verification condition itself, so yorc's parser, type checker and verifier are not trusted for PROVED
+  - for conditions closed by a proof: the Carcara proof checker and the rewrite rules in yorcert/rules.rare
+  - for the other conditions: Z3 and cvc5, which must both answer unsat
+  - the Python runtime that runs the checker
+  - the checks the separate checker does not repeat: the io and leak effect rules and the source-level secret rule (yorc's lang.py and effects.py), and everything about tested, trusted and draft functions (it does repeat the panic and diverge rules)
 $ yor done examples/secret.yor
 DONE
 
 Evidence (re-derived by a fresh process, not read from the ledger):
-  ct_equal           PROVED     1 obligations proved by Z3, 1/1 broken bodies rejected, 200 tests passed
-  ct_select          PROVED     5 obligations proved by Z3, 4/4 broken bodies rejected, 200 tests passed
+  ct_equal           PROVED     1 obligations proved by Z3, 1/1 broken bodies rejected, 200 tests passed; separate checker: 1 VCs, 0 by checked proof, 1 by Z3 and cvc5
+  ct_select          PROVED     5 obligations proved by Z3, 4/4 broken bodies rejected, 200 tests passed; separate checker: 5 VCs, 0 by checked proof, 5 by Z3 and cvc5
 
 This does not prove:
-  - machine code: that is `yor build`'s job, and it checks loops only up to a bound
+  - machine code: that is `yor build`'s job (it checks every compiled function for loops of any length)
   - time in CPU cycles, caches or speculative execution: bounds are in steps and stack frames
   - that the contracts say what you meant: read them, or run `yor explain`
   - that trusted functions meet their contracts: those are assumptions
   - anything about draft and tested functions beyond the inputs their tests ran
 Trusted base:
-  - the yor parser and type checker (source to AST is not verified)
-  - Z3 and cvc5, which must agree on every proved obligation
-  - the verifier in verify.py and the bounded re-check in symexec.py, which must agree
-  - the interpreter in interp.py, which runs tests and replays counterexamples
-  - the Python runtime that runs all of the above
+  - yorcert/yorcert.py, the separate checker: it parses the source and derives every verification condition itself, so yorc's parser, type checker and verifier are not trusted for PROVED
+  - for conditions closed by a proof: the Carcara proof checker and the rewrite rules in yorcert/rules.rare
+  - for the other conditions: Z3 and cvc5, which must both answer unsat
+  - the Python runtime that runs the checker
+  - the checks the separate checker does not repeat: the io and leak effect rules and the source-level secret rule (yorc's lang.py and effects.py), and everything about tested, trusted and draft functions (it does repeat the panic and diverge rules)
 
 certificate written to examples/secret.done.json
-[exit 0]
-
 $ yor done examples/compiled.yor
 DONE
 
 Evidence (re-derived by a fresh process, not read from the ledger):
-  clamp              PROVED     6 obligations proved by Z3, 5/7 broken bodies rejected, 200 tests passed
-  is_even            PROVED     8 obligations proved by Z3, 5/5 broken bodies rejected, 200 tests passed
-  is_odd             PROVED     8 obligations proved by Z3, 5/5 broken bodies rejected, 200 tests passed
-  main               PROVED     12 obligations proved by Z3, no ensures to test for strength, 200 tests passed
-  max                PROVED     4 obligations proved by Z3, 3/4 broken bodies rejected, 200 tests passed
-  mod_pos            PROVED     4 obligations proved by Z3, 1/1 broken bodies rejected, 200 tests passed
-  sum_to             PROVED     15 obligations proved by Z3, 9/9 broken bodies rejected, 200 tests passed
+  clamp              PROVED     6 obligations proved by Z3, 5/7 broken bodies rejected, 200 tests passed; separate checker: 6 VCs, 0 by checked proof, 6 by Z3 and cvc5
+  is_even            PROVED     8 obligations proved by Z3, 5/5 broken bodies rejected, 200 tests passed; separate checker: 8 VCs, 0 by checked proof, 8 by Z3 and cvc5
+  is_odd             PROVED     8 obligations proved by Z3, 5/5 broken bodies rejected, 200 tests passed; separate checker: 8 VCs, 0 by checked proof, 8 by Z3 and cvc5
+  main               PROVED     12 obligations proved by Z3, no ensures to test for strength, 200 tests passed; separate checker: 12 VCs, 0 by checked proof, 12 by Z3 and cvc5
+  max                PROVED     4 obligations proved by Z3, 3/4 broken bodies rejected, 200 tests passed; separate checker: 4 VCs, 0 by checked proof, 4 by Z3 and cvc5
+  mod_pos            PROVED     4 obligations proved by Z3, 1/1 broken bodies rejected, 200 tests passed; separate checker: 4 VCs, 0 by checked proof, 4 by Z3 and cvc5
+  sum_to             PROVED     15 obligations proved by Z3, 9/9 broken bodies rejected, 200 tests passed; separate checker: 15 VCs, 0 by checked proof, 15 by Z3 and cvc5
 
 For a human to look at:
   - main has no ensures: it is proved safe and terminating, nothing more
 
 This does not prove:
-  - machine code: that is `yor build`'s job, and it checks loops only up to a bound
+  - machine code: that is `yor build`'s job (it checks every compiled function for loops of any length)
   - time in CPU cycles, caches or speculative execution: bounds are in steps and stack frames
   - that the contracts say what you meant: read them, or run `yor explain`
   - that trusted functions meet their contracts: those are assumptions
   - anything about draft and tested functions beyond the inputs their tests ran
 Trusted base:
-  - the yor parser and type checker (source to AST is not verified)
-  - Z3 and cvc5, which must agree on every proved obligation
-  - the verifier in verify.py and the bounded re-check in symexec.py, which must agree
-  - the interpreter in interp.py, which runs tests and replays counterexamples
-  - the Python runtime that runs all of the above
+  - yorcert/yorcert.py, the separate checker: it parses the source and derives every verification condition itself, so yorc's parser, type checker and verifier are not trusted for PROVED
+  - for conditions closed by a proof: the Carcara proof checker and the rewrite rules in yorcert/rules.rare
+  - for the other conditions: Z3 and cvc5, which must both answer unsat
+  - the Python runtime that runs the checker
+  - the checks the separate checker does not repeat: the io and leak effect rules and the source-level secret rule (yorc's lang.py and effects.py), and everything about tested, trusted and draft functions (it does repeat the panic and diverge rules)
 
 certificate written to examples/compiled.done.json
-[exit 0]
+$ yor done examples/arrays.yor
+DONE
 
+Evidence (re-derived by a fresh process, not read from the ledger):
+  array_max          PROVED     21 obligations proved by Z3, 9/10 broken bodies rejected, 200 tests passed; separate checker: 21 VCs, 0 by checked proof, 21 by Z3 and cvc5
+  binary_search      PROVED     33 obligations proved by Z3, 13/14 broken bodies rejected, 200 tests passed; separate checker: 33 VCs, 0 by checked proof, 33 by Z3 and cvc5
+  is_max             DEFINITION 
+  main               PROVED     8 obligations proved by Z3, no ensures to test for strength, 200 tests passed; separate checker: 8 VCs, 0 by checked proof, 8 by Z3 and cvc5
+  reversed           PROVED     19 obligations proved by Z3, 9/10 broken bodies rejected, 200 tests passed; separate checker: 19 VCs, 0 by checked proof, 19 by Z3 and cvc5
+  sorted             DEFINITION 
+  with_first         PROVED     7 obligations proved by Z3, 2/2 broken bodies rejected, 200 tests passed; separate checker: 7 VCs, 0 by checked proof, 7 by Z3 and cvc5
+
+For a human to look at:
+  - binary_search: a changed body still passes its contract (line 74: `2` -> `3`), and Z3 could not decide whether the change matters.
+  - main has no ensures: it is proved safe and terminating, nothing more
+
+This does not prove:
+  - machine code: that is `yor build`'s job (it checks every compiled function for loops of any length)
+  - time in CPU cycles, caches or speculative execution: bounds are in steps and stack frames
+  - that the contracts say what you meant: read them, or run `yor explain`
+  - that trusted functions meet their contracts: those are assumptions
+  - anything about draft and tested functions beyond the inputs their tests ran
+Trusted base:
+  - yorcert/yorcert.py, the separate checker: it parses the source and derives every verification condition itself, so yorc's parser, type checker and verifier are not trusted for PROVED
+  - for conditions closed by a proof: the Carcara proof checker and the rewrite rules in yorcert/rules.rare
+  - for the other conditions: Z3 and cvc5, which must both answer unsat
+  - the Python runtime that runs the checker
+  - the checks the separate checker does not repeat: the io and leak effect rules and the source-level secret rule (yorc's lang.py and effects.py), and everything about tested, trusted and draft functions (it does repeat the panic and diverge rules)
+
+certificate written to examples/arrays.done.json
+$ yor done examples/effects.yor
+DONE
+
+Evidence (re-derived by a fresh process, not read from the ledger):
+  collatz_steps      PROVED     12 obligations proved by Z3, 5/14 broken bodies rejected, 200 tests passed; separate checker: 12 VCs, 0 by checked proof, 12 by Z3 and cvc5
+  countdown          PROVED     6 obligations proved by Z3, 5/6 broken bodies rejected, 200 tests passed; separate checker: 6 VCs, 0 by checked proof, 6 by Z3 and cvc5
+  digit_value        PROVED     1 obligations proved by Z3, 6/9 broken bodies rejected, 200 tests passed; separate checker: 1 VCs, 0 by checked proof, 1 by Z3 and cvc5
+  digit_value_checked PROVED     2 obligations proved by Z3, 7/9 broken bodies rejected, 3 tests passed; separate checker: 2 VCs, 0 by checked proof, 2 by Z3 and cvc5
+  quotient           PROVED     1 obligations proved by Z3, 1/1 broken bodies rejected, 200 tests passed; separate checker: 1 VCs, 0 by checked proof, 1 by Z3 and cvc5
+  show_digit         PROVED     0 obligations proved by Z3, no ensures to test for strength, 200 tests passed; separate checker: 0 VCs, 0 by checked proof, 0 by Z3 and cvc5
+  sign_bit           PROVED     2 obligations proved by Z3, 6/6 broken bodies rejected, 200 tests passed; separate checker: 2 VCs, 0 by checked proof, 2 by Z3 and cvc5
+
+For a human to look at:
+  - collatz_steps: the contract accepts a changed body that behaves differently (line 50: negate `if (x % 2) == 0`; it differs on n = 2). The contract leaves this open.
+  - collatz_steps: the contract accepts a changed body that behaves differently (line 50: `==` -> `!=` in `(x % 2) == 0`; it differs on n = 2). The contract leaves this open.
+  - collatz_steps: the contract accepts a changed body that behaves differently (line 50: `0` -> `1`; it differs on n = 2). The contract leaves this open.
+  - digit_value: the contract accepts a changed body that behaves differently (line 15: `<` -> `<=` in `c < 48`; it differs on c = 48). The contract leaves this open.
+  - digit_value: the contract accepts a changed body that behaves differently (line 15: `48` -> `49`; it differs on c = 48). The contract leaves this open.
+  - digit_value: the contract accepts a changed body that behaves differently (line 15: `>` -> `>=` in `c > 57`; it differs on c = 57). The contract leaves this open.
+  - show_digit has no ensures: it is proved safe and terminating, nothing more
+
+This does not prove:
+  - machine code: that is `yor build`'s job (it checks every compiled function for loops of any length)
+  - time in CPU cycles, caches or speculative execution: bounds are in steps and stack frames
+  - that the contracts say what you meant: read them, or run `yor explain`
+  - that trusted functions meet their contracts: those are assumptions
+  - anything about draft and tested functions beyond the inputs their tests ran
+Trusted base:
+  - yorcert/yorcert.py, the separate checker: it parses the source and derives every verification condition itself, so yorc's parser, type checker and verifier are not trusted for PROVED
+  - for conditions closed by a proof: the Carcara proof checker and the rewrite rules in yorcert/rules.rare
+  - for the other conditions: Z3 and cvc5, which must both answer unsat
+  - the Python runtime that runs the checker
+  - the checks the separate checker does not repeat: the io and leak effect rules and the source-level secret rule (yorc's lang.py and effects.py), and everything about tested, trusted and draft functions (it does repeat the panic and diverge rules)
+
+certificate written to examples/effects.done.json
+$ yor done examples/stops.yor
+DONE
+
+Evidence (re-derived by a fresh process, not read from the ledger):
+  checked_div        PROVED     2 obligations proved by Z3, 1/1 broken bodies rejected, 200 tests passed; separate checker: 2 VCs, 0 by checked proof, 2 by Z3 and cvc5
+  digit_value        PROVED     1 obligations proved by Z3, 6/9 broken bodies rejected, 200 tests passed; separate checker: 1 VCs, 0 by checked proof, 1 by Z3 and cvc5
+  main               PROVED     0 obligations proved by Z3, no ensures to test for strength, 200 tests passed; separate checker: 0 VCs, 0 by checked proof, 0 by Z3 and cvc5
+  two_digits         PROVED     1 obligations proved by Z3, 4/4 broken bodies rejected, 200 tests passed; separate checker: 1 VCs, 0 by checked proof, 1 by Z3 and cvc5
+
+For a human to look at:
+  - digit_value: the contract accepts a changed body that behaves differently (line 11: `<` -> `<=` in `c < 48`; it differs on c = 48). The contract leaves this open.
+  - digit_value: the contract accepts a changed body that behaves differently (line 11: `48` -> `49`; it differs on c = 48). The contract leaves this open.
+  - digit_value: the contract accepts a changed body that behaves differently (line 11: `>` -> `>=` in `c > 57`; it differs on c = 57). The contract leaves this open.
+  - main has no ensures: it is proved safe and terminating, nothing more
+
+This does not prove:
+  - machine code: that is `yor build`'s job (it checks every compiled function for loops of any length)
+  - time in CPU cycles, caches or speculative execution: bounds are in steps and stack frames
+  - that the contracts say what you meant: read them, or run `yor explain`
+  - that trusted functions meet their contracts: those are assumptions
+  - anything about draft and tested functions beyond the inputs their tests ran
+Trusted base:
+  - yorcert/yorcert.py, the separate checker: it parses the source and derives every verification condition itself, so yorc's parser, type checker and verifier are not trusted for PROVED
+  - for conditions closed by a proof: the Carcara proof checker and the rewrite rules in yorcert/rules.rare
+  - for the other conditions: Z3 and cvc5, which must both answer unsat
+  - the Python runtime that runs the checker
+  - the checks the separate checker does not repeat: the io and leak effect rules and the source-level secret rule (yorc's lang.py and effects.py), and everything about tested, trusted and draft functions (it does repeat the panic and diverge rules)
+
+certificate written to examples/stops.done.json

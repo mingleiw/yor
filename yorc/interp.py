@@ -494,6 +494,13 @@ def _compile_stmt(s):
             _fuel(it)
             gv(it, env, fn)
         return ex
+    if isinstance(s, Panic):
+        line, msg = s.line, s.message
+
+        def pn(it, env, fn):
+            _fuel(it)
+            raise Violation("panic", fn.name, line, msg)
+        return pn
     return _fuel_only
 
 

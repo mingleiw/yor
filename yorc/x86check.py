@@ -804,7 +804,7 @@ class FnCheck:
             elif op in ("rep stosq", "rep movsq"):
                 self.rep(st, op, ins)
             elif op == "jmp":
-                if a[0] in ("yor_trap", "yor_oom"):
+                if a[0] in ("yor_trap", "yor_oom", "yor_panic"):
                     self.trap(st, a[0], ins)
                     return
                 st.idx = labels[a[0]]
@@ -817,7 +817,7 @@ class FnCheck:
                 taken.pc.append(cond)
                 fall.pc.append(z3.Not(cond))
                 if self.feasible(taken.pc):
-                    if a[0] in ("yor_trap", "yor_oom"):
+                    if a[0] in ("yor_trap", "yor_oom", "yor_panic"):
                         self.trap(taken, a[0], ins)
                     else:
                         self.paths += 1
@@ -843,9 +843,15 @@ class FnCheck:
         """yor_trap (exit 70) is allowed only where the source fails: an
         error (division by zero, index out of bounds, negative length) or a
         result that doesn't fit in 64 bits. yor_oom (exit 71: the heap arena
-        is full) is always allowed; the source has no memory limit."""
+        is full) is always allowed; the source has no memory limit.
+        yor_panic (exit 72) is allowed only where the source stops with an
+        error too, which is where it reaches `panic`."""
         if target == "yor_oom":
             self.leaves["oom"] += 1
+            return
+        if target == "yor_panic":
+            self.leaves["trap"] += 1
+            self.must(st, self.src.err, f"line {ins.line}: `{ins.text}` may panic where the source doesn't stop")
             return
         self.leaves["trap"] += 1
         self.must(st, z3.Or(self.src.err, self.src.ovf),

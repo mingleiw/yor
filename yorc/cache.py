@@ -140,10 +140,16 @@ def effect_rows(prog: Program, deps: dict) -> dict:
     return {n: (["pure"] if prog.fns[n].status == "pure" else row(prog.fns[n])) for n in deps}
 
 
-def _key(kind: str, name: str, deps: dict, options: dict, tools: dict, effects=None) -> str:
-    blob = json.dumps({"format": FORMAT, "kind": kind, "fn": name, "deps": deps, "options": options,
-                       "tools": tools, "toolchain": toolchain_sha(), "effects": effects}, sort_keys=True)
-    return _sha(blob)
+def _key(kind: str, name: str, deps: dict, options: dict, tools: dict, effects=None, structs=None) -> str:
+    d = {"format": FORMAT, "kind": kind, "fn": name, "deps": deps, "options": options,
+         "tools": tools, "toolchain": toolchain_sha(), "effects": effects}
+    if structs:
+        d["structs"] = structs      # every struct definition: a field change re-checks what uses it
+    return _sha(json.dumps(d, sort_keys=True))
+
+
+def struct_texts(prog: Program) -> dict:
+    return {n: sd.source for n, sd in getattr(prog, "structs", {}).items()}
 
 
 # ---------------------------------------------------------------- line shifting
@@ -215,7 +221,7 @@ class Cache:
 
     def get(self, kind: str, prog: Program, name: str):
         deps = self._deps(kind, prog, name)
-        key = _key(kind, name, deps, self.options, self.tools, effect_rows(prog, deps))
+        key = _key(kind, name, deps, self.options, self.tools, effect_rows(prog, deps), struct_texts(prog))
         try:
             with open(self._file(key)) as fh:
                 rec = json.load(fh)
@@ -233,7 +239,7 @@ class Cache:
 
     def put(self, kind: str, prog: Program, name: str, value) -> None:
         deps = self._deps(kind, prog, name)
-        key = _key(kind, name, deps, self.options, self.tools, effect_rows(prog, deps))
+        key = _key(kind, name, deps, self.options, self.tools, effect_rows(prog, deps), struct_texts(prog))
         rec = {"format": FORMAT, "kind": kind, "fn": name, "starts": _spans(prog, deps), "value": value}
         self._write(key, rec)
 

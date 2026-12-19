@@ -11,7 +11,7 @@ import copy
 import dataclasses
 
 from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call, Quant,
-                   ArrLit, ArrRepeat, show)
+                   ArrLit, ArrRepeat, show, Field, StructLit)
 from . import effects as fx
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
@@ -23,7 +23,8 @@ CLAIM_WORDS = {"proved": "claims a machine-checked proof",
                "tested": "claims passing property tests",
                "draft": "makes no claim yet (draft)"}
 
-EXPR_TYPES = (Var, Result, Steps, IntLit, BoolLit, Unary, Binary, Index, Len, Call, Quant, ArrLit, ArrRepeat)
+EXPR_TYPES = (Var, Result, Steps, IntLit, BoolLit, Unary, Binary, Index, Len, Call, Quant, ArrLit, ArrRepeat,
+              Field, StructLit)
 
 
 # ---------------------------------------------------------------- contracts in English
@@ -37,6 +38,16 @@ def _num(e):
 
 
 def noun(e) -> str:
+    if isinstance(e, IntLit) and getattr(e, "char", None):
+        return f"{e.char} (character code {e.value})"
+    if isinstance(e, ArrLit) and e.text is not None:
+        return f"the text {e.text}"
+    if isinstance(e, Field):
+        if isinstance(e.obj, Result):
+            return f"the result's {e.name}"
+        return show(e)
+    if isinstance(e, (StructLit, ArrLit, ArrRepeat)):
+        return show(e)
     n = _num(e)
     if n is not None:
         return str(n)
@@ -59,7 +70,9 @@ def noun(e) -> str:
     if isinstance(e, Binary) and e.op in ("+", "-", "*", "/", "%"):
         txt = show(e)
         return "the result" + txt[6:] if txt.startswith("result ") else txt
-    return f"({sentence(e)})"
+    if isinstance(e, (Binary, Unary, Quant)):
+        return f"({sentence(e)})"
+    return show(e)
 
 
 def _range(e: Quant) -> str:
@@ -96,8 +109,8 @@ def sentence(e) -> str:
         return f"{noun(e)} is true"
     if isinstance(e, BoolLit):
         return "always" if e.value else "never"
-    if isinstance(e, Var):
-        return f"{e.name} is true"
+    if isinstance(e, (Var, Field, Index)):
+        return f"{noun(e)} is true"
     return noun(e)
 
 

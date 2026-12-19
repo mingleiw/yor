@@ -436,4 +436,5 @@ def fresh_check(path, pkg_root=None, jobs=1):
 
 
 def fmt(d):
-    return ", ".join(f"{k} = {v}" for k, v in d.items())
+    from .interp import render
+    return ", ".join(f"{k} = {render(v)}" for k, v in d.items())

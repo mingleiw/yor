@@ -137,6 +137,21 @@ def code_exprs(s, fn=None):
 
 def compilable(prog: Program, fn: Fn):
     """Reason the function can't be compiled, or None."""
+    from .lang import is_core, Field, StructLit, AssignPath, Let
+    types = [t for _, t in fn.params] + [fn.ret]
+    types += [s.ty or s.value.ty for s in walk_stmts(fn.body) if isinstance(s, Let)]
+    for s in walk_stmts(fn.body):
+        if isinstance(s, AssignPath):
+            return "writes through a field or a nested index; `yor build` compiles int, i64, bool and [int] only"
+        for root in stmt_exprs(s):
+            for e in walk_expr(root):
+                if isinstance(e, (Field, StructLit)) or (e.ty is not None and not is_core(e.ty)):
+                    types.append(e.ty if e.ty is not None else fn.ret)
+                    if isinstance(e, (Field, StructLit)):
+                        return "uses records; `yor build` compiles int, i64, bool and [int] only"
+    for t in types:
+        if t is not None and not is_core(t):
+            return f"uses the type {t}; `yor build` compiles int, i64, bool and [int] only"
     for s in walk_stmts(fn.body):
         if isinstance(s, Print) and s.value.ty == ARR:
             return "prints an array; print its elements instead"

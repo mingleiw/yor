@@ -124,7 +124,7 @@ class TreeInterp:
                 for c in fn.ensures:
                     if not self.ev(c.expr, renv, fn):
                         raise Violation("postcondition", fn.name, c.line,
-                                        f"ensures {c.text} is false for {self.fmt(env)}, result = {value}")
+                                        f"ensures {c.text} is false for {self.fmt(env)}, result = {render(value)}")
                 if fn.bound_steps is not None and not self.steps[-1] <= self.ev(fn.bound_steps, env, fn):
                     raise Violation("steps bound", fn.name, fn.line,
                                     f"took {self.steps[-1]} steps, bound is {self.ev(fn.bound_steps, env, fn)}")
@@ -148,7 +148,7 @@ class TreeInterp:
 
     @staticmethod
     def fmt(env):
-        return ", ".join(f"{k} = {v}" for k, v in env.items() if not k.startswith("\0"))
+        return ", ".join(f"{k} = {render(v)}" for k, v in env.items() if not k.startswith("\0"))
 
     def block(self, stmts, env, fn):
         for s in stmts:

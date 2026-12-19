@@ -34,7 +34,8 @@ def make_cache(args):
 
 
 def fmt_inputs(d):
-    return ", ".join(f"{k} = {v}" for k, v in d.items()) or "(no inputs)"
+    from .interp import render
+    return ", ".join(f"{k} = {render(v)}" for k, v in d.items()) or "(no inputs)"
 
 
 def print_check(report, out):

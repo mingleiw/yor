@@ -192,7 +192,7 @@ class DoneGate(unittest.TestCase):
 class Explain(unittest.TestCase):
     def test_plain_english(self):
         text = explain(load("loops.yor"))
-        self.assertIn("for every k from 0 up to but not including the length of a", text)
+        self.assertIn("for every index k of a", text)
         self.assertIn("Callers must make sure that", text)
 
 

@@ -97,7 +97,7 @@ def check(prog: Program, path: str, timeout_ms: int = 5000, cases: int = 200, mu
             report["functions"][name] = entry
             continue
         entry["assumptions"] = assumptions_of(prog, name)
-        if fn.secret:
+        if fn.secret and not fn.leak:
             entry["constant_time_source"] = "checked"   # parse() rejects any secret-dependent branch, index or division
         if fn.status == "trusted":
             entry["trust_reason"] = fn.trust_reason

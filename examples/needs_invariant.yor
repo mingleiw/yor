@@ -1,0 +1,20 @@
+// Correct code with a proof that is missing a fact. `yor explain` shows that
+// the solver's counterexample runs fine, and finds an invariant that closes
+// the proof (it re-runs the proof with it before suggesting it).
+pure fn triangle(n: int) -> int = n * (n + 1) / 2;
+
+proved fn sum_to(n: int) -> int
+  requires n >= 0
+  ensures result == triangle(n)
+{
+  let s: int = 0;
+  let i: int = 0;
+  while i < n
+    invariant i <= n
+    decreases n - i
+  {
+    i = i + 1;
+    s = s + i;
+  }
+  return s;
+}

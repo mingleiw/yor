@@ -92,11 +92,12 @@ def print_check(report, out):
                 w(f"   tests: {t['passed']} passed ({t['attempts']} inputs tried{extra})\n")
         fx = e.get("effects")
         if fx and fx.get("row") is not None:
-            w(f"   effects: {{ {', '.join(fx['row'])} }}" + ("" if fx.get("declared") else "  (from its claim)") + "\n")
+            body = ", ".join(fx["row"])
+            w(f"   effects: {{{' ' + body + ' ' if body else ' '}}}" + ("" if fx.get("declared") else "  (from its claim)") + "\n")
         stops = [o for o in e.get("abort_points", []) if o["status"] == "failed"]
         if stops:
-            w(f"   may stop early at line{'s' if len(stops) > 1 else ''} "
-              f"{', '.join(str(o['line']) for o in stops)}, as its effects allow\n")
+            w(f"   may stop early at line{'s' if len({o['line'] for o in stops}) > 1 else ''} "
+              f"{', '.join(str(x) for x in sorted({o['line'] for o in stops}))}, as its effects allow\n")
         if e.get("constant_time_source"):
             w("   secrets: no branch, index, division or print depends on a secret parameter (source level)\n")
         if e.get("assumptions"):

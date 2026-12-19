@@ -1,0 +1,27 @@
+// Two real bugs. `yor explain` shrinks each to the smallest input that shows
+// it and traces the run to the line where it goes wrong.
+
+// Off by one: the loop reads one past the end.
+proved fn find_max(a: [int]) -> int
+  requires len(a) > 0
+  ensures forall k in 0..len(a): a[k] <= result
+{
+  let best: int = a[0];
+  let i: int = 1;
+  while i <= len(a)
+    invariant 1 <= i
+    decreases len(a) - i + 1
+  {
+    if a[i] > best { best = a[i]; }
+    i = i + 1;
+  }
+  return best;
+}
+
+// The + 1 pushes the result past hi when lo == hi.
+tested fn midpoint(lo: int, hi: int) -> int
+  requires lo <= hi
+  ensures lo <= result && result <= hi
+{
+  return (lo + hi) / 2 + 1;
+}

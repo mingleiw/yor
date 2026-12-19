@@ -38,8 +38,9 @@ TOKENS = re.compile(r"""(?P<sp>[ \t\r]+)|(?P<nl>\n)|(?P<cm>//[^\n]*)|(?P<num>[0-
   |(?P<chr>'(?:[^'\\\n]|\\.)')|(?P<id>[A-Za-z_][A-Za-z0-9_]*)
   |(?P<op>==>|==|!=|<=|>=|&&|\|\||->|\.\.|[-(){}\[\],;:=<>+*/%!.])""", re.X)
 WORDS = set("fn pure proved tested trusted requires ensures decreases invariant let if else while return "
-            "assert print true false forall exists in len io int i64 bool result bound steps depth secret effects "
-            "panic struct str".split())
+            "assert print true false forall exists in len int i64 bool result struct str".split())
+# io, effects, bound, secret, steps, depth, panic, diverge, leak and then mean
+# something only where they appear (see word()); anywhere else they are names
 ESCAPES = {"n": 10, "t": 9, "0": 0}
 
 
@@ -120,6 +121,11 @@ class Parse:
     def is_(self, s, k=0):
         tk = self.peek(k)
         return tk[0] in ("kw", "op") and tk[1] == s
+
+    def word(self, s, k=0):
+        """A word with a meaning only in this place: a name token with this text."""
+        tk = self.peek(k)
+        return tk[0] == "id" and tk[1] == s
 
     def take(self, s):
         if not self.is_(s):
@@ -209,7 +215,7 @@ class Parse:
         while not self.is_(")"):
             p = self.name()
             self.take(":")
-            if self.is_("secret"):
+            if self.word("secret") and not self.is_(",", 1) and not self.is_(")", 1):
                 self.i += 1
             f["params"].append((p, self.ty()))
             if not self.is_(")"):
@@ -219,11 +225,22 @@ class Parse:
             self.i += 1
             f["ret"] = self.ty()
         if claim == "pure":
+            # a definition: optional requires and decreases, then = body;
+            f["panic"] = f["diverge"] = False
+            while self.is_("requires") or self.is_("decreases"):
+                kw = self.peek()
+                self.i += 1
+                if kw[1] == "requires":
+                    f["requires"].append((kw[2], self.expr()))
+                elif f["dec"] is not None:
+                    raise Reject(f"line {kw[2]}: a pure function has one decreases clause")
+                else:
+                    f["dec"] = self.expr()
             self.take("=")
             f["pure"] = self.expr()
             self.take(";")
             return f
-        if self.is_("io"):
+        if self.word("io"):
             self.i += 1
         while True:
             if self.is_("requires") or self.is_("ensures"):
@@ -233,15 +250,15 @@ class Parse:
             elif self.is_("decreases"):
                 self.i += 1
                 f["dec"] = self.expr()
-            elif self.is_("bound"):
+            elif self.word("bound") and (self.word("steps", 1) or self.word("depth", 1)):
                 self.i += 1
-                which = "bsteps" if self.is_("steps") else "bdepth" if self.is_("depth") else None
+                which = "bsteps" if self.word("steps") else "bdepth" if self.word("depth") else None
                 if which is None:
                     raise Reject("bound needs steps or depth")
                 self.i += 1
                 self.take("<=")
                 f[which] = self.expr()
-            elif self.is_("effects"):
+            elif self.word("effects") and self.is_("{", 1):
                 self.effects(f)
             else:
                 break
@@ -251,7 +268,8 @@ class Parse:
     def effects(self, f):
         """effects { io, panic, diverge, leak, steps <= e, depth <= e }: a row
         lists what the function may do; what it leaves out is checked."""
-        line = self.take("effects")[2]
+        line = self.peek()[2]
+        self.i += 1
         if f["effects"]:
             raise Reject(f"line {line}: a function has one effects clause")
         f["effects"], f["panic"], f["diverge"] = True, False, False
@@ -259,11 +277,11 @@ class Parse:
         seen = set()
         while not self.is_("}"):
             tk = self.peek()
-            if self.is_("steps") or self.is_("depth"):
+            if self.word("steps") or self.word("depth"):
                 self.i += 1
                 self.take("<=")
                 f["bsteps" if tk[1] == "steps" else "bdepth"] = self.expr()
-            elif tk[1] in ("io", "panic", "diverge", "leak") and tk[0] in ("kw", "id"):
+            elif tk[1] in ("io", "panic", "diverge", "leak") and tk[0] == "id":
                 if tk[1] in seen:
                     raise Reject(f"line {tk[2]}: effect {tk[1]} listed twice")
                 seen.add(tk[1])
@@ -332,7 +350,7 @@ class Parse:
             e = None if self.is_(";") else self.expr()
             self.take(";")
             return ("ret", line, e)
-        if self.is_("panic"):
+        if self.word("panic") and self.is_("(", 1) and self.peek(2)[0] == "str":
             self.i += 1
             self.take("(")
             if self.peek()[0] != "str":
@@ -473,9 +491,19 @@ class Parse:
         if self.is_("true") or self.is_("false"):
             self.i += 1
             return ("tf", line, t == "true")
-        if self.is_("result") or self.is_("steps"):
+        if self.is_("result"):
             self.i += 1
             return (t, line)
+        if self.is_("if"):
+            # if c then a else b; the else branch runs to the end of the expression
+            self.i += 1
+            c = self.expr()
+            if not self.word("then"):
+                raise Reject(f"line {line}: expected then in an if expression")
+            self.i += 1
+            a = self.expr()
+            self.take("else")
+            return ("ite", line, c, a, self.expr())
         if self.is_("len"):
             self.i += 1
             self.take("(")
@@ -671,6 +699,8 @@ class VCGen:
         self.types = self.var_types()
         self.dec0 = self.depth0 = None
         self._what = "contract is well-defined"
+        self.pdefs = {}        # recursive pure functions: name -> [declaration, axiom or None]
+        self.own = set()       # checking a recursive definition: its group (calls must go down, no axioms)
 
     # names
     def fresh(self, base, ty):
@@ -815,8 +845,13 @@ class VCGen:
             if extra and e[2] in extra:
                 return "int"
             if e[2] not in t:
+                if e[2] == "steps":
+                    return "int"
                 raise Reject(f"line {e[1]}: unknown name {e[2]}")
             return t[e[2]]
+        if tag == "ite":
+            a = self.ty(e[3], t, extra)
+            return self.ty(e[4], t, extra) if a == "lit" else a
         if tag == "result":
             return t.get("$result", self.f["ret"])
         if tag in ("steps", "len"):
@@ -866,8 +901,29 @@ class VCGen:
         elif not st.bound:
             st.know(goal)                   # know() adds the short-circuit guards
 
+    def run_pure(self):
+        """A recursive pure definition: for every input that meets its requires,
+        its measure and body are well-defined, and every call within its
+        group meets the callee's requires and makes the measure go down
+        while it stays >= 0. Its own group's axioms are not assumed."""
+        f = self.f
+        self.own = set(f["group"])
+        st = State({}, [])
+        for p, ty in f["params"]:
+            v = self.fresh(p, ty)
+            st.env[p] = v
+            self.given(st, ty, v)
+        for line, r in f["requires"]:
+            st.know(self.sc(self.ev(r, st, CHECK, "requires is well-defined"), line))
+        self.dec0 = self.sc(self.ev(f["dec"], st, CHECK, "decreases is well-defined"), f["line"])
+        self._what = "definition is well-defined"
+        self.fit(self.val(f["pure"], st, CHECK, f["ret"]), f["ret"], f["line"])
+        return self.vcs
+
     def run(self):
         f = self.f
+        if f["claim"] == "pure":
+            return self.run_pure()
         st = State({}, [])
         self.entry = {}
         for p, ty in f["params"]:
@@ -1088,8 +1144,24 @@ class VCGen:
             return "true" if e[2] else "false"
         if tag == "var":
             if e[2] not in st.env:
+                if e[2] == "steps" and "$steps" in st.env:
+                    return st.env["$steps"]         # the ghost step counter
                 raise Reject(f"line {line}: {e[2]} has no value here")
             return st.env[e[2]]
+        if tag == "ite":
+            c = self.sc(sub(e[2]), line)
+            ty = self.ty(e, st.types, extra)
+            st.guards.append(c)
+            try:
+                a = self.val(e[3], st, mode, ty, extra) if ty != "lit" else sub(e[3])
+            finally:
+                st.guards.pop()
+            st.guards.append(f"(not {c})")
+            try:
+                b = self.val(e[4], st, mode, ty, extra) if ty != "lit" else sub(e[4])
+            finally:
+                st.guards.pop()
+            return self.ite(c, a, b, line)
         if tag == "result":
             if st.env.get("$result") is None:
                 raise Reject(f"line {line}: result has no value here")
@@ -1174,6 +1246,66 @@ class VCGen:
             return self.call(e, st, mode, extra)
         raise Reject(f"line {line}: cannot verify {tag}")
 
+    def ite(self, c, a, b, line):
+        if isinstance(a, Arr) and isinstance(b, Arr) and a.elem == b.elem:
+            return Arr(f"(ite {c} {a[0]} {b[0]})", f"(ite {c} {a[1]} {b[1]})", a.elem)
+        if isinstance(a, Rec) and isinstance(b, Rec) and a.name == b.name:
+            return Rec(a.name, [(f, self.ite(c, a[f], b[f], line)) for f in a])
+        if isinstance(a, str) and isinstance(b, str):
+            return f"(ite {c} {a} {b})"
+        raise Reject(f"line {line}: the branches of an if expression differ in type")
+
+    # recursive pure functions: a function symbol each, with a definitional axiom
+    def leaves(self, v):
+        if isinstance(v, Arr):
+            return [v[0], v[1]]
+        if isinstance(v, Rec):
+            return [x for f in v for x in self.leaves(v[f])]
+        return [v]
+
+    def leaf_sorts(self, ty):
+        if is_arr(ty):
+            return [f"(Array Int {self.sort(elem_of(ty))})", "Int"]
+        if is_st(ty):
+            return [x for _, ft in self.sdef(ty[1]) for x in self.leaf_sorts(ft)]
+        return ["Bool" if ty == "bool" else "Int"]
+
+    def from_leaves(self, ty, it):
+        if is_arr(ty):
+            return Arr(next(it), next(it), elem_of(ty))
+        if is_st(ty):
+            return Rec(ty[1], [(f, self.from_leaves(ft, it)) for f, ft in self.sdef(ty[1])])
+        return next(it)
+
+    def papp(self, g, args, line):
+        name = g["name"]
+        if name not in self.pdefs:
+            dom = [x for _, ty in g["params"] for x in self.leaf_sorts(ty)]
+            self.pdefs[name] = [f"(declare-fun pf_{name} ({' '.join(dom)}) {self.sort(g['ret'])})", None]
+            if name not in self.own:
+                self.define(g, line)
+        flat = [x for a in args for x in self.leaves(a)]
+        return self.unpack(f"(pf_{name} {' '.join(flat)})" if flat else f"pf_{name}", g["ret"])
+
+    def define(self, g, line):
+        name, xs, env, guard = g["name"], [], {}, []
+        for p, ty in g["params"]:
+            names = [f"x?{name}?{p}?{k}" for k in range(len(self.leaf_sorts(ty)))]
+            xs += list(zip(names, self.leaf_sorts(ty)))
+            env[p] = self.from_leaves(ty, iter(names))
+            guard += self.facts_of(env[p], ty, 0)
+        ctypes = dict(g["params"], **{"$result": g["ret"]})
+        facts = []
+        for _, r in g["requires"]:
+            guard.append(self.sc(self.ev(r, State(dict(env), facts, types=ctypes), ASSUME), line))
+        body = self.val(g["pure"], State(dict(env), facts, types=ctypes), ASSUME, g["ret"])
+        if facts:
+            raise Reject(f"line {line}: recursive pure function {name} builds [v; n] with a v that is not constant")
+        app = f"(pf_{name} {' '.join(n for n, _ in xs)})" if xs else f"pf_{name}"
+        eq = IMP(guard, f"(= {app} {self.pack(body, g['ret'], line)})")
+        self.pdefs[name][1] = (f"(forall ({' '.join(f'({n} {srt})' for n, srt in xs)}) (! {eq} :pattern ({app})))"
+                               if xs else eq)
+
     def rec_eq(self, a, b, line):
         """== on structs: field by field, down to scalars."""
         if not (isinstance(a, Rec) and isinstance(b, Rec) and a.name == b.name):
@@ -1208,6 +1340,17 @@ class VCGen:
         cenv = dict(zip([p for p, _ in g["params"]], args))
         ctypes = dict(g["params"], **{"$result": g["ret"]})
         if g["claim"] == "pure":
+            pre = None
+            if g["requires"]:
+                pre = AND([self.sc(self.ev(r, State(dict(cenv), [], types=ctypes), ASSUME), line)
+                           for _, r in g["requires"]])
+                if mode != ASSUME:
+                    self.safe(st, mode, pre, f"precondition of '{name}'", line)
+            if name in self.own:
+                m = self.sc(self.ev(g["dec"], State(dict(cenv), [], types=ctypes), ASSUME), line)
+                self.must(st, f"(and (>= {m} 0) (< {m} {self.dec0}))", "recursion measure goes down", line)
+            if g.get("group"):
+                return self.papp(g, args, line)
             depth = getattr(self, "_inline", 0)
             if depth > 64:
                 raise Reject(f"pure function {name} expands forever")
@@ -1215,7 +1358,8 @@ class VCGen:
             if mode == CODE:
                 self._what = f"'{name}' is well-defined"
             try:
-                return self.val(g["pure"], State(cenv, st.facts, st.guards, st.bound, ctypes),
+                guards = st.guards if pre is None else st.guards + [pre]
+                return self.val(g["pure"], State(cenv, st.facts, guards, st.bound, ctypes),
                                 CHECK if mode == CODE else mode, g["ret"])
             finally:
                 self._inline = depth
@@ -1262,8 +1406,20 @@ class VCGen:
 SYM = re.compile(r"[A-Za-z_][A-Za-z0-9_#]*![0-9]+")
 
 
-def smt_script(sorts, hyps, goal, dts=None):
-    text = "".join(f"(assert {h})\n" for h in hyps) + f"(assert (not {goal}))\n(check-sat)\n"
+def smt_script(sorts, hyps, goal, dts=None, pdefs=None):
+    body = "".join(f"(assert {h})\n" for h in hyps) + f"(assert (not {goal}))\n(check-sat)\n"
+    # the recursive pure functions the VC mentions, and those their axioms mention
+    used, todo = [], [body]
+    while todo:
+        t = todo.pop()
+        for n in sorted(pdefs or ()):
+            if n not in used and re.search(r"\bpf_" + re.escape(n) + r"\b", t):
+                used.append(n)
+                if pdefs[n][1]:
+                    todo.append(pdefs[n][1])
+    used.sort()
+    pre = "".join(pdefs[n][0] + "\n" for n in used) + "".join(f"(assert {pdefs[n][1]})\n" for n in used if pdefs[n][1])
+    text = pre + body
     used = sorted(set(SYM.findall(text)), key=lambda s: (int(s.rsplit("!", 1)[1]), s))
     decls = "".join(f"(declare-fun {quote(s)} () {sorts[s]})\n" for s in used)
     order = []
@@ -1290,8 +1446,43 @@ def quote_all(text, used):
     return pat.sub(lambda m: quote(m.group()), text)
 
 
+def pure_calls(fns, f):
+    out = set()
+    for e in [f["pure"], f["dec"]] + [r for _, r in f["requires"]]:
+        for x in sub_exprs(e) if e is not None else ():
+            if x[0] == "call":
+                if x[2] not in fns:
+                    raise Reject(f"line {x[1]}: unknown function {x[2]}")
+                if fns[x[2]]["claim"] != "pure":
+                    raise Reject(f"line {x[1]}: pure function {f['name']} calls non-pure {x[2]}")
+                out.add(x[2])
+    return out
+
+
+def checked(fns, f):
+    """Functions whose VCs the checker derives: proved ones, and recursive pure definitions."""
+    return f["claim"] == "proved" or bool(f.get("group"))
+
+
 def parse_program(src):
     fns = Parse(src).program()
+    graph = {n: pure_calls(fns, f) for n, f in fns.items() if f["claim"] == "pure"}
+
+    def reaches(a, b):
+        seen, todo = set(), [a]
+        while todo:
+            for c in graph.get(todo.pop(), ()):
+                if c == b:
+                    return True
+                if c not in seen:
+                    seen.add(c)
+                    todo.append(c)
+        return False
+    for n, f in fns.items():
+        if f["claim"] == "pure":
+            f["group"] = sorted(m for m in graph if (m == n and reaches(n, n)) or (m != n and reaches(n, m) and reaches(m, n)))
+            if f["group"] and f["dec"] is None:
+                raise Reject(f"line {f['line']}: recursive pure fn {n} needs decreases")
     for f in fns.values():
         if f["claim"] == "pure":
             continue
@@ -1313,14 +1504,14 @@ def function_vcs(fns, name):
     g = VCGen(fns, fns[name])
     out = []
     for kind, line, hyps, goal in g.run():
-        text = smt_script(g.sorts, hyps, goal, g.dts)
+        text = smt_script(g.sorts, hyps, goal, g.dts, g.pdefs)
         out.append({"kind": kind, "line": line, "smt": text, "sha256": sha256(text)})
     return out
 
 
 def all_vcs(src):
     fns = parse_program(src)
-    return {n: function_vcs(fns, n) for n, f in fns.items() if f["claim"] == "proved"}
+    return {n: function_vcs(fns, n) for n, f in fns.items() if checked(fns, f)}
 
 
 def assumptions(fns, name):
@@ -1440,8 +1631,12 @@ def close_all(vcs, given, carcara, timeout_ms):
     answers = cvc5_answers([vcs[i]["smt"] for i in need], timeout_ms)
     for i, a in zip(need, answers):
         out[i]["z3"], out[i]["cvc5"] = z3_answer(vcs[i]["smt"], timeout_ms), a
+    # z3 proved it and cvc5 could not decide (it did not find a counterexample):
+    # closed, but reported, so yor done lists it for a human to look at
     return [("proof" if d.get("proof") == "valid" else
-             "solvers" if d.get("z3") == "unsat" and d.get("cvc5") == "unsat" else "open", d) for d in out]
+             "solvers" if d.get("z3") == "unsat" and d.get("cvc5") == "unsat" else
+             "z3only" if d.get("z3") == "unsat" and d.get("cvc5") in ("unknown", "error") else "open", d)
+            for d in out]
 
 
 def check(src_path, cert_path, require_proofs=False, timeout_ms=10000):
@@ -1466,9 +1661,9 @@ def check(src_path, cert_path, require_proofs=False, timeout_ms=10000):
     carcara = carcara_path()
     result["carcara"] = carcara is not None
     for name, f in fns.items():
-        if f["claim"] != "proved":
+        if not checked(fns, f):
             continue
-        rec = {"vcs": 0, "proof": 0, "solvers": 0, "proof_holey": 0, "open": [],
+        rec = {"vcs": 0, "proof": 0, "solvers": 0, "proof_holey": 0, "open": [], "z3_only": [],
                "assumptions": assumptions(fns, name)}
         try:
             vcs = function_vcs(fns, name)
@@ -1485,10 +1680,13 @@ def check(src_path, cert_path, require_proofs=False, timeout_ms=10000):
             rec["proof_holey"] += d.get("proof") == "holey"
             if how == "open":
                 rec["open"].append(f"{v['kind']} (line {v['line']}): z3 says {d['z3']}, cvc5 says {d['cvc5']}")
+            elif how == "z3only":
+                rec["z3_only"].append(f"{v['kind']} (line {v['line']})")
             else:
                 rec[how] += 1
-        if require_proofs and rec["solvers"]:
-            rec["open"].append(f"{rec['solvers']} VCs have no fully checked proof (proofs were required)")
+        if require_proofs and (rec["solvers"] or rec["z3_only"]):
+            rec["open"].append(f"{rec['solvers'] + len(rec['z3_only'])} VCs have no fully checked proof "
+                               f"(proofs were required)")
         rec["ok"] = not rec["open"]
         result["functions"][name] = rec
     ok = not result["problems"] and all(r["ok"] for r in result["functions"].values())
@@ -1516,7 +1714,8 @@ def main(argv):
                 print("REJECT:", p)
             for n, r in res["functions"].items():
                 print(f"{n:<18} {'CERTIFIED' if r['ok'] else 'NOT CERTIFIED'}  {r['vcs']} VCs: "
-                      f"{r['proof']} by checked proof, {r['solvers']} by Z3 and cvc5 together")
+                      f"{r['proof']} by checked proof, {r['solvers']} by Z3 and cvc5 together"
+                      + (f", {len(r['z3_only'])} by Z3 alone (cvc5 could not confirm)" if r["z3_only"] else ""))
                 for o in r["open"]:
                     print("   open:", o)
             print("OK" if ok else "NOT OK")

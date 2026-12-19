@@ -2,11 +2,26 @@
 invariant, decreases, assert, bound and overflow is checked at run time."""
 from __future__ import annotations
 
+import sys
+
 from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call,
                    Quant, ArrLit, ArrRepeat, Let, Assign, AssignIndex, If, While, Return, Assert,
-                   Print, ExprStmt, Panic, I64, YorError, Field, StructLit, AssignPath, show_path)
+                   Print, ExprStmt, Panic, I64, YorError, Field, StructLit, AssignPath, show_path, IfExpr)
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
+
+# Recursive pure functions (executable specs such as sum(a, n)) recurse once
+# per element. Each level is a handful of Python frames, so the limit is
+# raised well past what PURE_DEPTH allows; deeper recursion is reported as
+# "recursion too deep" (out of fuel), never as a Python crash.
+PURE_DEPTH = 20_000
+if sys.getrecursionlimit() < 200_000:
+    sys.setrecursionlimit(200_000)
+
+# The most array elements one run may allocate with [v; n]. A run that asks
+# for more stops with OutOfHeap, which tests count as "too large to run
+# here" rather than letting a random n of 10^9 exhaust memory.
+HEAP_LIMIT = 10_000_000
 
 
 def vcopy(v):
@@ -63,6 +78,10 @@ class OutOfFuel(Exception):
     pass
 
 
+class OutOfHeap(OutOfFuel):
+    """A run allocated more array elements than the interpreter's heap limit."""
+
+
 class _Return(Exception):
     def __init__(self, value):
         self.value = value
@@ -82,9 +101,17 @@ class TreeInterp:
     runs the same semantics from closures compiled once per node, and
     tests/test_speed.py checks the two agree, fuel counts included."""
 
-    def __init__(self, prog: Program, fuel: int = 200_000, out=None, check_contracts: bool = True):
+    def __init__(self, prog: Program, fuel: int = 200_000, out=None, check_contracts: bool = True,
+                 heap: int = HEAP_LIMIT):
         self.prog = prog
         self.fuel = fuel
+        self.heap = heap      # array elements this run may still allocate
+        self.pdepth = 0       # nesting of pure calls
+        # results of recursive pure calls, keyed by the identity of array and
+        # record arguments (kept alive in the entry) and the value of scalars;
+        # cleared whenever a value is changed in place. Without it a loop
+        # invariant such as `s == sum(a, i)` would cost O(n^2) to check.
+        self.memo = {}
         self.out = out if out is not None else []
         self.check = check_contracts
         self.depth = 0
@@ -96,16 +123,54 @@ class TreeInterp:
         if self.fuel <= 0:
             raise OutOfFuel("ran out of steps (possible non-termination)")
 
+    def alloc(self, n, fn, line):
+        self.heap -= n
+        if self.heap < 0:
+            raise OutOfHeap(f"'{fn.name}' at line {line} allocates more than {HEAP_LIMIT:,} array elements in one "
+                            f"run (the interpreter's heap limit)")
+
     def call(self, name: str, args: list):
         fn = self.prog.fns[name]
+        if fn.status == "pure":
+            # a pure function can't change its arguments, so they are not copied
+            if fn.rec_group:
+                key = (name,) + tuple(id(a) if isinstance(a, (list, dict)) else a for a in args)
+                hit = self.memo.get(key)
+                if hit is not None:
+                    self.tick()
+                    return hit[0]
+                v = self._pure(fn, name, args)
+                if len(self.memo) > 200_000:
+                    self.memo.clear()
+                self.memo[key] = (v, args)
+                return v
+            return self._pure(fn, name, args)
         args = [vcopy(a) for a in args]
         env = {p: a for (p, _), a in zip(fn.params, args)}
-        if fn.status == "pure":
-            return self.ev(fn.pure_body, env, fn)
         if self.check:
             for c in fn.requires:
                 if not self.ev(c.expr, env, fn):
                     raise Violation("precondition", fn.name, c.line, f"requires {c.text} is false for {self.fmt(env)}")
+        return self._call_body(fn, env)
+
+    def _pure(self, fn, name, args):
+        env = {p: a for (p, _), a in zip(fn.params, args)}
+        if fn.rec_group:
+            self.tick()         # only recursion can make a pure call run long
+        if self.check:
+            for c in fn.requires:
+                if not self.ev(c.expr, env, fn):
+                    raise Violation("precondition", fn.name, c.line,
+                                    f"requires {c.text} is false for {self.fmt(env)}")
+        if self.pdepth >= PURE_DEPTH:
+            raise OutOfFuel(f"recursion too deep in pure '{name}' (more than {PURE_DEPTH} nested calls)")
+        self.pdepth += 1
+        try:
+            return self.ev(fn.pure_body, env, fn)
+        finally:
+            self.pdepth -= 1
+
+    def _call_body(self, fn, env):
         self.depth += 1
         if self.depth > 150:
             raise OutOfFuel("recursion too deep")
@@ -166,9 +231,13 @@ class TreeInterp:
             if not 0 <= i < len(arr):
                 raise Violation("index out of bounds", fn.name, s.line, f"{s.name}[{i}] with length {len(arr)}")
             arr[i] = vcopy(v)
+            if self.memo:
+                self.memo.clear()
         elif isinstance(s, AssignPath):
             steps = [("field", p) if isinstance(p, str) else self.ev(p, env, fn) for p in s.path]
             v = self.ev(s.value, env, fn)
+            if self.memo:
+                self.memo.clear()
             store_path(fn, s.line, show_path(s.name, s.path), env[s.name], steps, vcopy(v))
         elif isinstance(s, If):
             c = self.ev(s.cond, env, fn)
@@ -275,10 +344,13 @@ class TreeInterp:
             return e.kind == "forall"
         if isinstance(e, ArrLit):
             return [vcopy(self.ev(x, env, fn)) for x in e.elems]
+        if isinstance(e, IfExpr):
+            return self.ev(e.then if self.ev(e.cond, env, fn) else e.els, env, fn)
         if isinstance(e, ArrRepeat):
             n = self.ev(e.count, env, fn)
             if n < 0:
                 raise Violation("negative array length", fn.name, e.line, f"length {n}")
+            self.alloc(n, fn, e.line)
             v = self.ev(e.value, env, fn)
             if isinstance(v, (list, dict)):
                 return [vcopy(v) for _ in range(n)]
@@ -459,11 +531,15 @@ def _compile_expr(e):
             n = gc(it, env, fn)
             if n < 0:
                 raise Violation("negative array length", fn.name, e.line, f"length {n}")
+            it.alloc(n, fn, e.line)
             v = gv(it, env, fn)
             if isinstance(v, (list, dict)):
                 return [vcopy(v) for _ in range(n)]
             return [v] * n
         return rep
+    if isinstance(e, IfExpr):
+        gc, ga, gb = _cx(e.cond), _cx(e.then), _cx(e.els)
+        return lambda it, env, fn: ga(it, env, fn) if gc(it, env, fn) else gb(it, env, fn)
     if isinstance(e, Call):
         name, gs = e.name, [_cx(a) for a in e.args]
         return lambda it, env, fn: it.call(name, [g(it, env, fn) for g in gs])
@@ -492,6 +568,8 @@ def _compile_stmt(s):
             if not 0 <= i < len(arr):
                 raise Violation("index out of bounds", fn.name, s.line, f"{name}[{i}] with length {len(arr)}")
             arr[i] = vcopy(v)
+            if it.memo:
+                it.memo.clear()
         return seti
     if isinstance(s, AssignPath):
         name, gv, text = s.name, _cx(s.value), show_path(s.name, s.path)
@@ -500,6 +578,8 @@ def _compile_stmt(s):
         def setp(it, env, fn):
             _fuel(it)
             steps = [p if isinstance(p, tuple) else p(it, env, fn) for p in gp]
+            if it.memo:
+                it.memo.clear()
             store_path(fn, s.line, text, env[name], steps, vcopy(gv(it, env, fn)))
         return setp
     if isinstance(s, If):

@@ -8,7 +8,7 @@ import sys
 
 from .lang import parse, YorError
 from .interp import Interp, Violation, OutOfFuel
-from .testing import run_tests
+from .testing import run_tests, DEFAULT_FUEL
 from .explain import explain, report as explain_report, render as explain_render
 from . import gates
 
@@ -29,8 +29,10 @@ def default_jobs():
 def make_cache(args):
     from .cache import Cache
     root = args.cache_dir or Cache.default_dir(args.file)
-    return Cache(root, {"timeout_ms": args.timeout_ms, "cases": args.cases, "mutants": not args.no_mutants},
-                 gates.tool_versions())
+    opts = {"timeout_ms": args.timeout_ms, "cases": args.cases, "mutants": not args.no_mutants}
+    if args.fuel != DEFAULT_FUEL:
+        opts["fuel"] = args.fuel
+    return Cache(root, opts, gates.tool_versions())
 
 
 def fmt_inputs(d):
@@ -45,6 +47,15 @@ def print_check(report, out):
         claim, v = e["claim"], e["verdict"]
         w(f"{name}  [{claim}] -> {v}\n")
         if claim == "pure":
+            for o in e.get("obligations", []):
+                if o["status"] != "proved":
+                    w(f"   {o['status'].upper()}: {o['kind']} (line {o['line']}): {o['text']}\n")
+                    if o.get("counterexample") is not None:
+                        w(f"      counterexample: {fmt_inputs(o['counterexample'])}\n")
+            if e.get("obligations"):
+                n = len(e["obligations"])
+                k = sum(o["status"] == "proved" for o in e["obligations"])
+                w(f"   recursive definition: {k}/{n} obligations proved (terminates, well-defined)\n")
             continue
         for o in e.get("obligations", []):
             if o["status"] != "proved":
@@ -99,6 +110,8 @@ def print_check(report, out):
                 w(f"      {f['message']}\n")
             else:
                 extra = f", {t['gave_up']} too slow to finish, not counted" if t.get("gave_up") else ""
+                if t.get("too_big"):
+                    extra += f" ({t['too_big']} of them over the interpreter's heap limit)"
                 if t.get("stopped"):
                     extra += f", {t['stopped']} stopped early as its effects allow"
                 w(f"   tests: {t['passed']} passed ({t['attempts']} inputs tried{extra})\n")
@@ -131,6 +144,8 @@ def main(argv=None):
     c.add_argument("--no-cache", action="store_true", help="re-check every function; don't read or write the cache")
     c.add_argument("--cache-dir", help="where reusable evidence is kept (default: .yor-cache next to the file)")
     c.add_argument("--jobs", type=int, default=default_jobs(), help="check functions in this many processes")
+    c.add_argument("--fuel", type=int, default=DEFAULT_FUEL,
+                   help=f"most steps one test run may take (default {DEFAULT_FUEL:,})")
     wt = sub.add_parser("watch", help="re-check on every save, reusing unchanged evidence")
     wt.add_argument("file")
     wt.add_argument("--timeout-ms", type=int, default=5000)
@@ -138,14 +153,18 @@ def main(argv=None):
     wt.add_argument("--no-mutants", action="store_true")
     wt.add_argument("--cache-dir")
     wt.add_argument("--jobs", type=int, default=default_jobs())
+    wt.add_argument("--fuel", type=int, default=DEFAULT_FUEL)
     wt.add_argument("--interval", type=float, default=0.05, help=argparse.SUPPRESS)
     wt.add_argument("--max-runs", type=int, default=0, help=argparse.SUPPRESS)
     r = sub.add_parser("run", help="run main() with every contract checked")
     r.add_argument("file")
+    r.add_argument("--fuel", type=int, default=DEFAULT_FUEL, help=f"most steps the run may take (default {DEFAULT_FUEL:,})")
     t = sub.add_parser("test", help="property-test one function")
     t.add_argument("file")
     t.add_argument("fn")
     t.add_argument("--cases", type=int, default=200)
+    t.add_argument("--fuel", type=int, default=DEFAULT_FUEL,
+                   help=f"most steps one test run may take (default {DEFAULT_FUEL:,})")
     e = sub.add_parser("explain", help="every contract, effect and failure in plain English")
     e.add_argument("file")
     e.add_argument("--json", action="store_true", help="the same, as JSON for agents")
@@ -177,7 +196,7 @@ def main(argv=None):
         cache = None if args.no_cache else make_cache(args)
         report = gates.check(prog, args.file, timeout_ms=args.timeout_ms, cases=args.cases,
                              mutants=not args.no_mutants, proofs=not args.no_proofs, cache=cache,
-                             jobs=args.jobs)
+                             jobs=args.jobs, fuel=args.fuel)
         out = args.ledger_out or ledger_path(args.file)
         with open(out, "w") as fh:
             json.dump(report, fh, indent=2, sort_keys=True)
@@ -200,7 +219,7 @@ def main(argv=None):
         if "main" not in prog.fns:
             print("no main() to run", file=sys.stderr)
             return 2
-        it = Interp(prog, fuel=5_000_000)
+        it = Interp(prog, fuel=args.fuel)
         try:
             it.call("main", [])
             print("\n".join(it.out))
@@ -215,13 +234,15 @@ def main(argv=None):
         if fn is None or fn.status == "pure":
             print(f"no testable function '{args.fn}'", file=sys.stderr)
             return 2
-        res = run_tests(prog, fn, cases=args.cases)
+        res = run_tests(prog, fn, cases=args.cases, fuel=args.fuel)
         if res["failure"]:
             f = res["failure"]
             print(f"FAILED after {res['passed']} passing cases: {f['kind']} in '{f['fn']}' at line {f['line']} "
                   f"with {fmt_inputs(f['input'])}\n  {f['message']}")
             return 1
-        print(f"{res['passed']} cases passed ({res['attempts']} inputs tried)")
+        extra = f", {res['gave_up']} did not finish within --fuel {args.fuel:,} steps or the heap limit" \
+            if res.get("gave_up") else ""
+        print(f"{res['passed']} cases passed ({res['attempts']} inputs tried{extra})")
         return 0
 
     if args.cmd == "explain":

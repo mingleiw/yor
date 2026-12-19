@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.join(ROOT, "yorcert"))
 import yorcert as Y                      # noqa: E402
 from yorc import gates                   # noqa: E402
 from yorc.lang import parse              # noqa: E402
-from yorc.verify import FnVerifier       # noqa: E402
+from yorc.verify import FnVerifier, pure_obligations       # noqa: E402
 from yorc.certify import make            # noqa: E402
 
 STDLIB = {"base64", "gzip", "hashlib", "json", "os", "re", "shutil", "subprocess", "sys", "tempfile"}
@@ -55,7 +55,9 @@ class SameVerdicts(unittest.TestCase):
             except Exception:
                 continue        # yorc rejects it at compile time (claim, effect or secret rules)
             for fn, vcs in Y.all_vcs(text).items():
-                obs = FnVerifier(prog, prog.fns[fn], 5000).run()
+                f = prog.fns[fn]
+                # recursive pure definitions have VCs too: termination and well-definedness
+                obs = pure_obligations(prog, f) if f.status == "pure" else FnVerifier(prog, f, 5000).run()
                 self.assertEqual(len(vcs), len(obs), f"{name}:{fn}")
                 theirs = all(o.status == "proved" for o in obs)
                 mine = all(Y.z3_answer(v["smt"], 10000) == "unsat" for v in vcs)

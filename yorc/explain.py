@@ -11,7 +11,7 @@ import copy
 import dataclasses
 
 from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call, Quant,
-                   ArrLit, ArrRepeat, show, Field, StructLit)
+                   ArrLit, ArrRepeat, show, Field, StructLit, IfExpr)
 from . import effects as fx
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
@@ -24,7 +24,7 @@ CLAIM_WORDS = {"proved": "claims a machine-checked proof",
                "draft": "makes no claim yet (draft)"}
 
 EXPR_TYPES = (Var, Result, Steps, IntLit, BoolLit, Unary, Binary, Index, Len, Call, Quant, ArrLit, ArrRepeat,
-              Field, StructLit)
+              Field, StructLit, IfExpr)
 
 
 # ---------------------------------------------------------------- contracts in English
@@ -70,6 +70,8 @@ def noun(e) -> str:
     if isinstance(e, Binary) and e.op in ("+", "-", "*", "/", "%"):
         txt = show(e)
         return "the result" + txt[6:] if txt.startswith("result ") else txt
+    if isinstance(e, IfExpr):
+        return f"({noun(e.then)} if {sentence(e.cond)}, otherwise {noun(e.els)})"
     if isinstance(e, (Binary, Unary, Quant)):
         return f"({sentence(e)})"
     return show(e)
@@ -109,6 +111,8 @@ def sentence(e) -> str:
         return f"{noun(e)} is true"
     if isinstance(e, BoolLit):
         return "always" if e.value else "never"
+    if isinstance(e, IfExpr):
+        return f"if {sentence(e.cond)}, then {sentence(e.then)}; otherwise {sentence(e.els)}"
     if isinstance(e, (Var, Field, Index)):
         return f"{noun(e)} is true"
     return noun(e)
@@ -173,6 +177,13 @@ def contract_json(prog: Program, fn: Fn) -> dict:
     if fn.status == "pure":
         d["means"] = sentence(fn.pure_body) if fn.ret.name == "bool" else noun(fn.pure_body)
         d["returns_bool"] = fn.ret.name == "bool"
+        if fn.requires:
+            d["requires"] = [{"line": c.line, "text": show(x), "english": sentence(x)}
+                             for c in fn.requires for x in conjuncts(c.expr)]
+        if fn.rec_group:
+            d["recursive"] = True
+            d["terminates_because"] = (f"{noun(fn.decreases)} goes down on every recursive call and never "
+                                       f"drops below 0")
         return d
     if fn.status == "trusted":
         d["trust_reason"] = fn.trust_reason
@@ -313,8 +324,44 @@ def _clause_holds(prog, fn, ob, inputs, value):
     return None
 
 
+NEXT_DEFINITION = {
+    "index_out_of_bounds": "Give the pure function a requires that keeps every index in bounds on every recursive "
+                           "call, e.g. `requires 0 <= n && n <= len(a)` between its signature and `=`.",
+    "callee_precondition": "A recursive call may break the function's own requires: make the requires hold for "
+                           "the smaller arguments too, or guard the call with the base case (if n <= 0 then ...).",
+    "recursion_not_decreasing": "Pick a decreases measure that every recursive call makes smaller and that stays "
+                                "at 0 or more where the call happens (add a requires or a base case such as "
+                                "`if n <= 0 then ...`).",
+    "division_by_zero": "Give the pure function a requires that the divisor isn't 0, or guard the division with "
+                        "an if expression.",
+}
+
+
+def diagnose_definition(prog: Program, fn: Fn, ob: dict) -> dict:
+    """A recursive pure definition whose termination or well-definedness is not proved."""
+    mid, summary = what_failed(ob)
+    p = {"function": fn.name, "kind": mid, "line": ob["line"], "clause": ob["text"],
+         "summary": f"{fn.name} (a recursive definition): {summary}."}
+    if ob["status"] == "unknown":
+        p["kind"] = "undecided"
+        p["next_step"] = "The solver ran out of time; simplify the definition or its requires."
+        return p
+    if ob.get("counterexample") is not None:
+        p["input"] = ob["counterexample"]
+        p["input_text"] = fmt_inputs(ob["counterexample"])
+    if mid == "contract_undefined":
+        why = ob["kind"].split(":", 1)[1].strip()
+        mid = ("index_out_of_bounds" if why == "index in bounds" else "division_by_zero"
+               if why == "no division by zero" else "callee_precondition" if why.startswith("precondition") else mid)
+    p["next_step"] = NEXT_DEFINITION.get(mid, "Add a requires to the pure function that rules this input out, "
+                                              "or change the definition.")
+    return p
+
+
 def diagnose_obligation(prog: Program, fn: Fn, ob: dict, suggest=True) -> dict:
     from . import diagnose as dg
+    if fn.status == "pure":
+        return diagnose_definition(prog, fn, ob)
     mid, summary = what_failed(ob)
     p = {"function": fn.name, "kind": mid, "line": ob["line"], "clause": ob["text"],
          "summary": f"{fn.name}: {summary}."}
@@ -407,6 +454,26 @@ def diagnose_test_failure(prog: Program, fn: Fn, failure: dict, verdict: str) ->
     return p
 
 
+def weak_problem(prog: Program, fn: Fn, t: dict) -> dict:
+    """A tested function whose random inputs rarely met its requires."""
+    passed, tried = t.get("passed", 0), t.get("attempts", 0)
+    gave_up = t.get("gave_up", 0)
+    p = {"function": fn.name, "kind": "weak_tests", "line": fn.line,
+         "summary": f"{fn.name}: only {passed} test runs passed ({tried} random inputs tried"
+                    + (f", {gave_up} too slow or too large to finish" if gave_up else "") + "), fewer than asked, "
+                    f"so the verdict is WEAK."}
+    if gave_up and gave_up >= passed:
+        p["next_step"] = ("Most inputs did not finish: raise the step limit with `--fuel N`, or bound the sizes "
+                          "in the requires (e.g. `requires 0 <= n && n <= 1000`).")
+    else:
+        p["next_step"] = ("Random inputs rarely meet the requires. Write it so the tester can sample from it: "
+                          "plain bounds on int parameters (`requires 0 <= n && n <= 100`, `lo <= x && x < hi`), "
+                          "and array sizes as `len(a) == len(b)` or `len(a) == n`; the tester draws inputs inside "
+                          "such bounds directly. Otherwise loosen the requires, or test a wider function that "
+                          "calls this one.")
+    return p
+
+
 def strength_problems(prog: Program, fn: Fn, entry: dict) -> list:
     from . import diagnose as dg
     out = []
@@ -457,6 +524,9 @@ def light_check(prog: Program, timeout_ms=4000, cases=100) -> dict:
         e = {"claim": fn.status}
         if fn.status == "pure":
             e["verdict"] = "DEFINITION"
+            if fn.rec_group:
+                from .gates import definition_evidence
+                e.update(definition_evidence(prog, name, timeout_ms))
             out[name] = e
             continue
         if fn.status == "proved":
@@ -512,6 +582,8 @@ def report(prog: Program, evidence: dict | None = None, only: str | None = None,
         if t.get("failure") and not any(p.get("reproduced") for p in problems):
             problems.append(diagnose_test_failure(prog, fn, t["failure"], e.get("verdict")))
         problems += strength_problems(prog, fn, e)
+        if e.get("verdict") == "WEAK":
+            problems.append(weak_problem(prog, fn, t))
         stops = [o for o in e.get("abort_points", []) if o["status"] == "failed"]
         if stops:
             d["can_stop_at"] = [{"line": o["line"], "what": f"{o['kind']}: {o['text']}",
@@ -547,7 +619,15 @@ def render(rep: dict) -> str:
 def _render_contract(f: dict) -> str:
     if f["claim"] == "pure":
         how = "it is true when" if f.get("returns_bool", True) else "it equals"
-        return f"{f['signature']} is a definition used by contracts: {how} {f['means']}."
+        kind = "a recursive definition" if f.get("recursive") else "a definition"
+        v = f" Verdict: {f['verdict']}." if f.get("verdict") not in (None, "DEFINITION") else ""
+        out = f"{f['signature']} is {kind} used by contracts: {how} {f['means']}.{v}"
+        if f.get("requires"):
+            out += "\n  It may be used only where: " + "; ".join(
+                f"{r['english']} [line {r['line']}: {r['text']}]" for r in f["requires"])
+        if f.get("terminates_because"):
+            out += f"\n  Its recursion stops because {f['terminates_because']}."
+        return out
     claim = CLAIM_WORDS.get(f["claim"]) or f"is assumed correct, because: {f.get('trust_reason')}"
     v = f" Verdict: {f['verdict']}." if f.get("verdict") else ""
     lines = [f"{f['signature']} {claim}.{v}"]

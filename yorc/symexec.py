@@ -22,7 +22,7 @@ import z3
 from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call,
                    Quant, ArrLit, ArrRepeat, Let, Assign, AssignIndex, If, While, Return, Assert,
                    Print, ExprStmt, Panic, INT, I64, BOOL, ARR, VOID, YorError, Field, StructLit, AssignPath,
-                   is_arr, is_struct)
+                   is_arr, is_struct, IfExpr)
 from .values import Values
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
@@ -109,6 +109,7 @@ class SX:
         self.vals = Values(prog.structs)
         self.params = params or {p: sym(t, _n(p), prog.structs) for p, t in fn.params}
         self._types = None
+        self._pdefs = {}      # recursive pure functions: name -> function symbol (its axiom is in facts)
 
     def srt(self, ty):
         if self.bv and ty in (INT, I64):
@@ -325,6 +326,11 @@ class SX:
             v, n = sub(e.value), sub(e.count)
             self.error(st, g, n < 0)
             return (z3.K(z3.IntSort(), v), n)
+        if isinstance(e, IfExpr):
+            c = sub(e.cond)
+            a = sub(e.then, z3.And(g, c))
+            b = sub(e.els, z3.And(g, z3.Not(c)))
+            return ite(c, a, b)
         if isinstance(e, Call):
             return self.call(e, st, g)
         raise YorError(f"symexec: unsupported {type(e).__name__}", e.line)
@@ -360,6 +366,8 @@ class SX:
         callee = self.prog.fns[e.name]
         args = [self.ev(a, st, g) for a in e.args]
         if callee.status == "pure":
+            if callee.rec_group:
+                return self.pure_app(callee, args)
             env = {p: a for (p, _), a in zip(callee.params, args)}
             return self.spec(callee.pure_body, env)
         flat_args = [x for a in args for x in flat(a)]
@@ -445,8 +453,13 @@ class SX:
             body = self.spec(e.body, inner)
             rng = z3.And(lo <= k, k < hi)
             return z3.ForAll([k], z3.Implies(rng, body)) if e.kind == "forall" else z3.Exists([k], z3.And(rng, body))
+        if isinstance(e, IfExpr):
+            c = sub(e.cond)
+            return ite(c, sub(e.then), sub(e.els))
         if isinstance(e, Call):
             callee = self.prog.fns[e.name]
+            if callee.rec_group:
+                return self.pure_app(callee, [sub(a) for a in e.args])
             cenv = {p: sub(a) for (p, _), a in zip(callee.params, e.args)}
             return self.spec(callee.pure_body, cenv)
         if isinstance(e, ArrLit):
@@ -455,6 +468,31 @@ class SX:
                 arr = z3.Store(arr, i, self.vals.pack(e.ty.elem, sub(x)))
             return (arr, z3.IntVal(len(e.elems)))
         raise YorError(f"symexec: unsupported in contract {type(e).__name__}", e.line)
+
+
+def _pure_app(self, f, args):
+    """f(args) for a recursive pure f: an uninterpreted function, with its
+    definitional axiom (for arguments that meet its requires) in facts."""
+    F = self._pdefs.get(f.name)
+    if F is None:
+        dom = [srt for _, t in f.params for srt in self.vals.flat_sorts(t)]
+        F = self._pdefs[f.name] = z3.Function(f"sxpure_{f.name}", *dom, self.vals.sort(f.ret))
+        xs, env, guard = [], {}, []
+        for p, t in f.params:
+            terms = [z3.Const(_n(f"{f.name}_{p}"), srt) for srt in self.vals.flat_sorts(t)]
+            xs += terms
+            env[p] = self.vals.build(t, terms)
+            guard += self.vals.domain(t, env[p])
+        guard += [self.spec(c.expr, env) for c in f.requires]
+        body = self.vals.pack(f.ret, self.spec(f.pure_body, env))
+        app = F(*xs) if xs else F()
+        eq = z3.Implies(z3.And(*guard), app == body) if guard else app == body
+        self.facts.append(z3.ForAll(xs, eq, patterns=[app]) if xs else eq)
+    flat_args = [x for a in args for x in self.vals.flat(a)]
+    return self.vals.unpack(f.ret, F(*flat_args) if flat_args else F())
+
+
+SX.pure_app = _pure_app
 
 
 def same_value(ty, a, b, structs=None):
@@ -490,7 +528,7 @@ def bounded_check(prog: Program, fn: Fn, K: int = 4, timeout_ms: int = 10000):
     st = sx.run()
     s = z3.Solver()
     s.set("timeout", timeout_ms)
-    s.add(*sx.domain(), *sx.requires(), *sx.facts)
+    s.add(*sx.domain(), *sx.requires())
     s.add(z3.Not(st.oob))
     # with `panic` in the effect row an error is an allowed early stop; the
     # stopped run never returns, so returned runs must still meet the ensures
@@ -498,6 +536,7 @@ def bounded_check(prog: Program, fn: Fn, K: int = 4, timeout_ms: int = 10000):
     if fn.ensures:
         bad.append(z3.And(st.returned, z3.Not(z3.And(*sx.ensures(st.ret)))))
     s.add(z3.Or(*bad))
+    s.add(*sx.facts)            # last: evaluating the contracts may define recursive pure functions
     r = s.check()
     if r == z3.unsat:
         return "holds", None
@@ -516,12 +555,13 @@ def equivalent(prog: Program, fn: Fn, body_a, body_b, K: int = 4, timeout_ms: in
     sb = b.run()
     s = z3.Solver()
     s.set("timeout", timeout_ms)
-    s.add(*a.domain(), *a.requires(), *a.facts, *b.facts)
+    s.add(*a.domain(), *a.requires())
     s.add(z3.Not(sa.oob), z3.Not(sb.oob), z3.Not(sa.err), z3.Not(sa.pre))
     differ = [sb.err, sb.pre, sa.returned != sb.returned, sa.out != sb.out]
     if fn.ret != VOID:
         differ.append(z3.Not(same_value(fn.ret, sa.ret, sb.ret, prog.structs)))
     s.add(z3.Or(*differ))
+    s.add(*a.facts, *b.facts)
     r = s.check()
     if r == z3.unsat:
         return "equivalent", None

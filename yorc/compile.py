@@ -157,6 +157,8 @@ def compilable(prog: Program, fn: Fn):
             return "prints an array; print its elements instead"
         for root in code_exprs(s, fn):
             for e in walk_expr(root):
+                if type(e).__name__ == "IfExpr":
+                    return "uses an if expression (if c then a else b); `yor build` compiles if statements only"
                 if isinstance(e, Quant):
                     return "uses quantifiers in code" if not isinstance(s, Assert) else \
                         "checks an assert with a quantifier at run time (its effects include panic)"
@@ -165,7 +167,14 @@ def compilable(prog: Program, fn: Fn):
                 if isinstance(e, Call):
                     callee = prog.fns[e.name]
                     if callee.status == "pure":
+                        if callee.rec_group:
+                            return f"calls recursive pure '{e.name}' at run time; `yor build` compiles pure " \
+                                   f"functions only when they don't recurse"
+                        if callee.requires:
+                            return f"calls pure '{e.name}', which has a requires, at run time"
                         for x in walk_expr(callee.pure_body):
+                            if type(x).__name__ == "IfExpr":
+                                return f"uses pure '{e.name}', which uses an if expression"
                             if isinstance(x, (Quant, ArrLit, ArrRepeat)):
                                 return f"uses pure '{e.name}', which builds arrays or uses quantifiers"
                             if isinstance(x, Call) and prog.fns[x.name].status == "pure":

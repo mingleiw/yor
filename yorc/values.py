@@ -207,13 +207,17 @@ class Values:
         return go(ty)
 
     # ---- reading a model
-    def value(self, m, ty, v, cap=24):
+    def value(self, m, ty, v, cap=24, strict=False):
+        """The Python value of v in model m. Arrays are cut at `cap`
+        elements, or, with strict, refused with ValueError when longer."""
         if is_arr(ty):
             n = m.eval(v[1], model_completion=True).as_long()
+            if strict and not 0 <= n <= cap:
+                raise ValueError("array too long to read back")
             n = max(0, min(n, cap))
-            return [self.value(m, ty.elem, self.unpack(ty.elem, z3.Select(v[0], i)), cap) for i in range(n)]
+            return [self.value(m, ty.elem, self.unpack(ty.elem, z3.Select(v[0], i)), cap, strict) for i in range(n)]
         if is_struct(ty):
-            return {f: self.value(m, t, v[f], cap) for f, t in self.fields(ty)}
+            return {f: self.value(m, t, v[f], cap, strict) for f, t in self.fields(ty)}
         r = m.eval(v, model_completion=True)
         if z3.is_bool(r):
             return z3.is_true(r)

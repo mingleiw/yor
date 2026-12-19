@@ -4,8 +4,18 @@ from __future__ import annotations
 
 import random
 
-from .lang import Program, Fn, INT, I64, BOOL, ARR, is_arr, is_struct
-from .interp import Interp, Violation, OutOfFuel, I64_MIN, I64_MAX
+from .lang import Program, Fn, INT, I64, BOOL, ARR, is_arr, is_struct, Binary, Var, Len, walk_expr, Result, Steps
+from .interp import Interp, Violation, OutOfFuel, OutOfHeap, I64_MIN, I64_MAX
+
+# Steps one test run may take. Each input first runs with QUICK_FUEL; one
+# that runs out is run again with more, up to DEFAULT_FUEL, while the
+# retries of this test run have spent less than RETRY_BUDGET times that
+# much. Inputs that never finish (a random n of 10^9 driving a loop) then
+# cost little, and inputs that need millions of steps still count.
+DEFAULT_FUEL = 5_000_000
+QUICK_FUEL = 50_000
+RETRY_BUDGET = 1
+MAX_GEN_LEN = 64       # longest array the generator makes to meet a length bound in requires
 
 # runtime checks that stop the program: allowed where the effect row says panic
 ABORTS = {"panic", "i64 overflow", "division by zero", "index out of bounds", "assertion",
@@ -41,12 +51,12 @@ def _is_message(src, t):
     return before.endswith("panic(") or before.endswith("trusted")
 
 
-def gen_value(rng: random.Random, ty, structs=None, text=False):
+def gen_value(rng: random.Random, ty, structs=None, text=False, length=None):
     if text and ty == ARR and rng.random() < 0.5:
-        n = rng.randint(0, 9)
+        n = rng.randint(0, 9) if length is None else length
         return [ord(rng.choice(TEXT)) for _ in range(n)]
     if is_arr(ty) and ty != ARR:
-        n = rng.randint(0, 6)
+        n = rng.randint(0, 6) if length is None else length
         return [gen_value(rng, ty.elem, structs, text) for _ in range(n)]
     if is_struct(ty):
         return {f: gen_value(rng, t, structs, text) for f, t in structs[ty.sname].fields}
@@ -67,7 +77,7 @@ def gen_value(rng: random.Random, ty, structs=None, text=False):
             return rng.randint(-10 ** 6, 10 ** 6)
         return rng.choice([I64_MIN, I64_MAX, I64_MIN + 1, I64_MAX - 1, 0, rng.randint(I64_MIN, I64_MAX)])
     if ty == ARR:
-        n = rng.randint(0, 7)
+        n = rng.randint(0, 7) if length is None else length
         xs = [rng.randint(-10, 10) for _ in range(n)]
         if rng.random() < 0.4:
             xs.sort()
@@ -75,24 +85,173 @@ def gen_value(rng: random.Random, ty, structs=None, text=False):
     raise ValueError(ty)
 
 
-def run_tests(prog: Program, fn: Fn, cases: int = 200, max_attempts: int = 5000, seed: int = 1):
+# ---------------------------------------------------------------- inputs that meet requires
+
+def _conjuncts(e):
+    if isinstance(e, Binary) and e.op == "&&":
+        return _conjuncts(e.left) + _conjuncts(e.right)
+    return [e]
+
+
+FLIP = {"<": ">", "<=": ">=", ">": "<", ">=": "<=", "==": "=="}
+
+
+def requires_bounds(fn: Fn) -> dict:
+    """Simple bounds that `requires` puts on parameters, for sampling inputs
+    that meet it: {("int", p) or ("len", a): [(op, expr), ...]}, read from
+    top-level conjuncts such as `0 <= n`, `n < len(a)`, `len(a) == len(b)`."""
+    ints = {p for p, t in fn.params if t in (INT, I64)}
+    arrs = {p for p, t in fn.params if is_arr(t)}
+
+    def subject(e):
+        if isinstance(e, Var) and e.name in ints:
+            return ("int", e.name)
+        if isinstance(e, Len) and isinstance(e.arr, Var) and e.arr.name in arrs:
+            return ("len", e.arr.name)
+        return None
+
+    out = {}
+    for c in fn.requires:
+        for x in _conjuncts(c.expr):
+            if not (isinstance(x, Binary) and x.op in FLIP):
+                continue
+            for side, other, op in ((x.left, x.right, x.op), (x.right, x.left, FLIP[x.op])):
+                key = subject(side)
+                if key is None or any(isinstance(y, (Result, Steps)) for y in walk_expr(other)):
+                    continue
+                out.setdefault(key, []).append((op, other))
+    return out
+
+
+def _needs(expr):
+    return {y.name for y in walk_expr(expr) if isinstance(y, Var)}
+
+
+def _interval(bounds, env, prog, fn):
+    """(lo, hi, exact) from the bounds whose expressions can be evaluated now."""
+    lo = hi = exact = None
+    for op, e in bounds:
+        try:
+            v = Interp(prog, fuel=10_000).ev(e, env, fn)
+        except Exception:
+            continue
+        if isinstance(v, bool) or not isinstance(v, int):
+            continue
+        if op == "==":
+            exact = v
+        elif op in (">=", ">"):
+            v = v if op == ">=" else v + 1
+            lo = v if lo is None else max(lo, v)
+        else:
+            v = v if op == "<=" else v - 1
+            hi = v if hi is None else min(hi, v)
+    return lo, hi, exact
+
+
+def _pick(rng, lo, hi, exact):
+    if exact is not None:
+        return exact
+    if lo is not None and hi is not None:
+        if hi < lo:
+            return None
+        if hi - lo <= 40:
+            return rng.randint(lo, hi)
+        r = rng.random()
+        if r < 0.5:
+            return rng.randint(lo, lo + 20)
+        if r < 0.7:
+            return rng.randint(hi - 20, hi)
+        return rng.randint(lo, hi)
+    if lo is not None:
+        return lo + (rng.randint(0, 20) if rng.random() < 0.8 else rng.randint(0, 1000))
+    if hi is not None:
+        return hi - (rng.randint(0, 20) if rng.random() < 0.8 else rng.randint(0, 1000))
+    return None
+
+
+def gen_inputs(rng, prog: Program, fn: Fn, text: bool, bounds: dict):
+    """Random arguments; where `requires` bounds an int parameter or an
+    array's length, usually drawn inside those bounds."""
+    if not bounds or rng.random() < 0.1:
+        return [gen_value(rng, t, prog.structs, text) for _, t in fn.params]
+    types = dict(fn.params)
+    env, todo = {}, [p for p, _ in fn.params]
+    while todo:
+        ready = [p for p in todo
+                 if all(_needs(e) <= set(env) for _, e in bounds.get(("int", p), []) + bounds.get(("len", p), []))]
+        if not ready:
+            # bounds refer to each other (len(a) == n, lo <= hi): draw arrays first, then the rest follows
+            ready = [next((p for p in todo if is_arr(types[p])), todo[0])]
+        p = ready[0]
+        todo.remove(p)
+        t = types[p]
+        v = None
+        if t in (INT, I64) and ("int", p) in bounds:
+            v = _pick(rng, *_interval(bounds[("int", p)], env, prog, fn))
+            if v is not None and t == I64 and not I64_MIN <= v <= I64_MAX:
+                v = None
+        elif is_arr(t) and ("len", p) in bounds:
+            lo, hi, exact = _interval(bounds[("len", p)], env, prog, fn)
+            n = _pick(rng, max(lo or 0, 0), hi if hi is not None else (lo or 0) + 8, exact)
+            if n is not None and 0 <= n <= MAX_GEN_LEN:
+                v = gen_value(rng, t, prog.structs, text, length=n)
+        env[p] = v if v is not None else gen_value(rng, t, prog.structs, text)
+    return [env[p] for p, _ in fn.params]
+
+
+def _run(prog, fn, args, fuel, budget):
+    """Run once, giving an input that runs out of quick fuel more steps while
+    the retry budget (a one-element list, spent in place) lasts. Raises what
+    the run raises."""
+    first = min(QUICK_FUEL, fuel)
+    try:
+        Interp(prog, fuel=first).call(fn.name, args)
+        return
+    except OutOfHeap:
+        raise
+    except OutOfFuel:
+        # a number larger than the whole step limit (a random n of 10^9) can't
+        # be counted down within it: such an input is not worth a retry
+        hopeless = any(isinstance(a, int) and not isinstance(a, bool) and abs(a) > fuel for a in args)
+        if first >= fuel or budget[0] <= 0 or hopeless:
+            raise
+    for f in (min(fuel, first * 10), fuel):
+        if f <= first:
+            continue
+        budget[0] -= f
+        try:
+            Interp(prog, fuel=f).call(fn.name, args)
+            return
+        except OutOfHeap:
+            raise
+        except OutOfFuel:
+            if f >= fuel or budget[0] <= 0:
+                raise
+        first = f
+    raise OutOfFuel("ran out of steps")
+
+
+def run_tests(prog: Program, fn: Fn, cases: int = 200, max_attempts: int = 5000, seed: int = 1,
+              fuel: int = DEFAULT_FUEL):
     """Returns dict(passed, attempts, failure) where failure is None or a dict
     with the input and the violation."""
     rng = random.Random(f"{seed}:{fn.name}")
-    passed = attempts = gave_up = stopped = 0
+    passed = attempts = gave_up = stopped = too_big = 0
     text = uses_text(prog)
+    bounds = requires_bounds(fn)
+    budget = [RETRY_BUDGET * fuel]
     while passed < cases and attempts < max_attempts:
         attempts += 1
-        args = [gen_value(rng, t, prog.structs, text) for _, t in fn.params]
+        args = gen_inputs(rng, prog, fn, text, bounds)
         it = Interp(prog, fuel=50_000)
         env = {p: a for (p, _), a in zip(fn.params, args)}
         try:
             if not all(it.ev(c.expr, env, fn) for c in fn.requires):
                 continue
-        except Violation:
+        except (Violation, OutOfFuel):
             continue
         try:
-            Interp(prog, fuel=50_000).call(fn.name, args)
+            _run(prog, fn, args, fuel, budget)
             passed += 1
         except Violation as v:
             if allowed_stop(prog, v):
@@ -102,23 +261,32 @@ def run_tests(prog: Program, fn: Fn, cases: int = 200, max_attempts: int = 5000,
                 continue
             return {"passed": passed, "attempts": attempts, "gave_up": gave_up, "stopped": stopped,
                     "failure": {"input": env, "kind": v.kind, "fn": v.fn, "line": v.line, "message": v.msg}}
+        except OutOfHeap:
+            # needs more memory than a test run gets: counted apart, never as a pass
+            gave_up += 1
+            too_big += 1
         except (OutOfFuel, RecursionError):
             # too slow to finish here: says nothing either way, so it is
             # counted apart and never as a pass
             gave_up += 1
-    return {"passed": passed, "attempts": attempts, "gave_up": gave_up, "stopped": stopped, "failure": None}
+    out = {"passed": passed, "attempts": attempts, "gave_up": gave_up, "stopped": stopped, "failure": None}
+    if too_big:
+        out["too_big"] = too_big
+    return out
 
 
 def replay(prog: Program, fn: Fn, inputs: dict):
     """Run one input, as a check on a counterexample from the solver."""
     args = [inputs[p] for p, _ in fn.params]
     try:
-        Interp(prog, fuel=200_000).call(fn.name, args)
+        Interp(prog, fuel=1_000_000).call(fn.name, args)
         return {"reproduced": False}
     except Violation as v:
         if allowed_stop(prog, v):
             return {"reproduced": False, "stopped": True, "kind": v.kind, "fn": v.fn, "line": v.line,
                     "message": v.msg}
         return {"reproduced": True, "kind": v.kind, "fn": v.fn, "line": v.line, "message": v.msg}
+    except OutOfHeap as o:
+        return {"reproduced": False, "too_big": True, "message": str(o)}
     except (OutOfFuel, RecursionError) as o:
         return {"reproduced": True, "kind": "no termination", "fn": fn.name, "line": fn.line, "message": str(o)}

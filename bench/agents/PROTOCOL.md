@@ -152,3 +152,9 @@ rounds in a row bring no real gain (raised from two at D's ask, before any run);
   (counted as 2 failures); the other arms just returned an answer. Fix, applied to every arm: per-task input
   validators (validators.py) written from each spec's "Values" line; the generator now skips inputs outside them.
   All hardheld scores, every arm, are recomputed on the corrected tests. harddev had no such inputs.
+- Round 3 result (64 agents): every arm passed all 64 task-runs (vhdev 16, hardheld 32, vhheld 16), 0 silent
+  wrong answers. Totals over rounds 1-3: 120/120 task-runs per arm; held-out 48/48 per arm. Median minutes per
+  task (first agent file to report): Python 0.12, TypeScript 0.14, Rust 0.13, yor 0.75.
+- Stop decision: three rounds in a row with no gain for yor relative to the baselines (all arms at ceiling).
+  yor does not lead any baseline on held-out tasks, so per the agreement there is no push and no "best" claim.
+  Everything is committed locally on swarm/eval.

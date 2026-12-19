@@ -280,5 +280,67 @@ class MutantsByRunning(unittest.TestCase):
         self.assertTrue(any("ensures" in m["killed_by"] for m in muts))
 
 
+REVERSE_NO_INV = """
+proved fn reverse(a: [int]) -> [int]
+  ensures len(result) == len(a)
+  ensures forall k in 0..len(a): result[k] == a[len(a) - 1 - k]
+{
+  let n: int = len(a);
+  let r: [int] = [0; n];
+  let i: int = 0;
+  while i < n
+    invariant 0 <= i && i <= n
+    invariant len(r) == n
+    decreases n - i
+  {
+    r[i] = a[n - 1 - i];
+    i = i + 1;
+  }
+  return r;
+}
+"""
+
+FIB_ONE_INV = """
+pure fn fibr(n: int) -> int
+  requires n >= 0
+  decreases n
+  = if n <= 1 then n else fibr(n - 1) + fibr(n - 2);
+
+proved fn fib(n: int) -> int
+  requires n >= 0
+  ensures result == fibr(n)
+{
+  let a: int = 0;
+  let b: int = 1;
+  let i: int = 0;
+  while i < n
+    invariant 0 <= i && i <= n
+    invariant a == fibr(i)
+    decreases n - i
+  {
+    let t: int = a + b;
+    a = b;
+    b = t;
+    i = i + 1;
+  }
+  return a;
+}
+"""
+
+
+class MoreSuggestions(unittest.TestCase):
+    def fixes(self, src):
+        prog = parse(src)
+        rep = gates.check(prog, "x.yor", cases=40, mutants=False)
+        return [p["suggested_fix"]["invariants"] for f in report(prog, rep)["functions"]
+                for p in f["problems"] if p.get("suggested_fix")]
+
+    def test_array_result_generalized(self):
+        self.assertTrue(any(any("r[k] == a[(len(a) - 1) - k]" in i for i in f) for f in self.fixes(REVERSE_NO_INV)))
+
+    def test_helper_fold_one_past_index(self):
+        self.assertIn(["b == fibr(i + 1)"], self.fixes(FIB_ONE_INV))
+
+
 if __name__ == "__main__":
     unittest.main()

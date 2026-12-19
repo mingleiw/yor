@@ -4,3 +4,4 @@ __pycache__/
 *.build.json
 examples/*.s
 examples/*.bin
+.yor-cache/

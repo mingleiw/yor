@@ -21,7 +21,8 @@ python3 -m yorc explain examples/loops.yor  # every contract in plain English
 python3 -m yorc run examples/loops.yor      # run main() with every contract checked
 python3 -m yorc check examples/compiled.yor && python3 -m yorc done examples/compiled.yor
 python3 -m yorc build examples/compiled.yor # compile, check the machine code, run it (needs a done certificate)
-python3 -m unittest discover -s tests       # 43 end-to-end tests, about 70 seconds
+python3 -m yorc watch examples/loops.yor    # re-check on every save, reusing unchanged evidence
+python3 -m unittest discover -s tests       # 53 end-to-end tests, about 60 seconds
 ```
 
 Run these from the folder that holds `yorc/`. The `yor` script does the same as `python3 -m yorc` once it is executable (`chmod +x yor`).
@@ -78,7 +79,8 @@ A function can't claim more than the functions it calls: a `proved fn` that call
 - **Two solvers, two encodings.** Every obligation Z3 proves is re-asked of cvc5. A bounded symbolic executor, written apart from the main verifier, re-checks every proved function with loops unrolled 4 times. Any disagreement is the verdict `CONFLICT`.
 - **Counterexamples, replayed.** When Z3 finds a counterexample, yor runs it in the interpreter. "Confirmed by running it" means a real bug. "Not reproduced" means the invariant or a callee's contract is too weak to prove a correct program.
 - **Evidence ledger.** `yor check` writes `NAME.ledger.json`: per function, a hash of its text and of the contracts it relies on, the tool versions, every obligation, mutant and test result.
-- **Fresh verifier.** `yor done` refuses a missing or stale ledger, then runs `check` again in a new Python process with no environment and no shared state, and compares hashes and verdicts. It refuses unless every function is proved (or trusted, or tested with `--allow-tested`), every proved postcondition has been seen to fail on a broken body, and no contract is vacuous or trivial. Only then does it write `NAME.done.json`, which lists the assumptions, the warnings, and what is not proved.
+- **Incremental checking.** `yor check` keeps each function's evidence in `.yor-cache/`, under a hash of exactly what that evidence depends on, and reuses it when nothing it depends on changed. Proofs are modular, so they depend on the function's own text, the contracts of what it calls, the pure definitions it uses and its recursion cycle; tests run code, so they also depend on the bodies of everything they reach. Editing a function's body re-proves only that function and re-runs the tests of its callers; moving text or adding a function re-checks nothing else. Line numbers in reused evidence follow the text. A verdict that hit a solver timeout is never reused, and a change to yorc itself, the solvers or the options invalidates everything. Functions that need work are checked in parallel (`--jobs`, default up to 4); `--no-cache` turns reuse off. `yor watch` keeps all of this warm in one process.
+- **Fresh verifier.** `yor done` refuses a missing or stale ledger, then runs `check` again in a new Python process with no environment and no shared state, and compares hashes and verdicts. It refuses unless every function is proved (or trusted, or tested with `--allow-tested`), every proved postcondition has been seen to fail on a broken body, and no contract is vacuous or trivial. The fresh verifier never reads or writes the cache, so nothing reused by `check` can reach a certificate. Only then does it write `NAME.done.json`, which lists the assumptions, the warnings, and what is not proved.
 
 ## Examples
 
@@ -123,10 +125,12 @@ A function can't claim more than the functions it calls: a `proved fn` that call
 yor                launcher script
 yorc/lang.py       lexer, parser, AST, type, effect and claim rules
 yorc/verify.py     symbolic execution to Z3 obligations; vacuity checks
-yorc/interp.py     interpreter with run-time contract checks
+yorc/interp.py     interpreter with run-time contract checks (closures compiled per node; a tree-walker as reference)
 yorc/testing.py    property tests and counterexample replay
 yorc/mutate.py     contract-strength mutants
 yorc/gates.py      ledger, fresh verifier, done gate
+yorc/cache.py      incremental checking: what each piece of evidence depends on, and where it is kept
+yorc/watch.py      `yor watch`: re-check on save in a warm process
 yorc/explain.py    contracts in plain English
 yorc/symexec.py    bounded symbolic execution: independent re-check, mutant equivalence, source side of validation
 yorc/compile.py    x86-64 code generator
@@ -134,4 +138,5 @@ yorc/x86check.py   translation validation and machine-level secret check
 yorc/build.py      build gate: validation, self-test, CPU runs, stack bounds
 yorc/cli.py        command line
 tests/             end-to-end tests
+bench/             edit-to-verdict timing
 ```

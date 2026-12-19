@@ -22,6 +22,17 @@ def ledger_path(path):
     return os.path.splitext(path)[0] + ".ledger.json"
 
 
+def default_jobs():
+    return max(1, min(4, os.cpu_count() or 1))
+
+
+def make_cache(args):
+    from .cache import Cache
+    root = args.cache_dir or Cache.default_dir(args.file)
+    return Cache(root, {"timeout_ms": args.timeout_ms, "cases": args.cases, "mutants": not args.no_mutants},
+                 gates.tool_versions())
+
+
 def fmt_inputs(d):
     return ", ".join(f"{k} = {v}" for k, v in d.items()) or "(no inputs)"
 
@@ -105,6 +116,18 @@ def main(argv=None):
     c.add_argument("--timeout-ms", type=int, default=5000)
     c.add_argument("--cases", type=int, default=200)
     c.add_argument("--no-mutants", action="store_true")
+    c.add_argument("--no-cache", action="store_true", help="re-check every function; don't read or write the cache")
+    c.add_argument("--cache-dir", help="where reusable evidence is kept (default: .yor-cache next to the file)")
+    c.add_argument("--jobs", type=int, default=default_jobs(), help="check functions in this many processes")
+    wt = sub.add_parser("watch", help="re-check on every save, reusing unchanged evidence")
+    wt.add_argument("file")
+    wt.add_argument("--timeout-ms", type=int, default=5000)
+    wt.add_argument("--cases", type=int, default=200)
+    wt.add_argument("--no-mutants", action="store_true")
+    wt.add_argument("--cache-dir")
+    wt.add_argument("--jobs", type=int, default=default_jobs())
+    wt.add_argument("--interval", type=float, default=0.05, help=argparse.SUPPRESS)
+    wt.add_argument("--max-runs", type=int, default=0, help=argparse.SUPPRESS)
     r = sub.add_parser("run", help="run main() with every contract checked")
     r.add_argument("file")
     t = sub.add_parser("test", help="property-test one function")
@@ -119,7 +142,12 @@ def main(argv=None):
     d = sub.add_parser("done", help="re-derive all evidence in a fresh process and gate on it")
     d.add_argument("file")
     d.add_argument("--allow-tested", action="store_true")
+    d.add_argument("--jobs", type=int, default=default_jobs(), help="processes for the (always cold) fresh verifier")
     args = ap.parse_args(argv)
+
+    if args.cmd == "watch":
+        from .watch import watch
+        return watch(args)
 
     try:
         prog = load(args.file)
@@ -128,13 +156,17 @@ def main(argv=None):
         return 2
 
     if args.cmd == "check":
+        cache = None if args.no_cache else make_cache(args)
         report = gates.check(prog, args.file, timeout_ms=args.timeout_ms, cases=args.cases,
-                             mutants=not args.no_mutants)
+                             mutants=not args.no_mutants, cache=cache, jobs=args.jobs)
         out = args.ledger_out or ledger_path(args.file)
         with open(out, "w") as fh:
             json.dump(report, fh, indent=2, sort_keys=True)
         if not args.quiet:
             print_check(report, sys.stdout)
+            inc = report["incremental"]
+            print(f"{inc['functions_checked']} functions checked, {inc['functions_reused']} reused unchanged "
+                  f"evidence, in {inc['seconds']:.2f} s")
             print(f"ledger written to {out}")
         bad = [n for n, e in report["functions"].items()
                if e["verdict"] in ("FAILED", "UNKNOWN", "VACUOUS", "CONFLICT", "ASSUMPTION REFUTED")]
@@ -189,7 +221,7 @@ def main(argv=None):
         if os.path.exists(lp):
             with open(lp) as fh:
                 ledger = json.load(fh)
-        ok, lines, cert = gates.done(prog, args.file, ledger, allow_tested=args.allow_tested)
+        ok, lines, cert = gates.done(prog, args.file, ledger, allow_tested=args.allow_tested, jobs=args.jobs)
         print("\n".join(lines))
         if ok:
             cp = os.path.splitext(args.file)[0] + ".done.json"

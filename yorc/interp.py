@@ -35,7 +35,11 @@ def emod(a, b):
     return a % abs(b)
 
 
-class Interp:
+class TreeInterp:
+    """The reference interpreter: walks the AST directly. `Interp` below
+    runs the same semantics from closures compiled once per node, and
+    tests/test_speed.py checks the two agree, fuel counts included."""
+
     def __init__(self, prog: Program, fuel: int = 200_000, out=None, check_contracts: bool = True):
         self.prog = prog
         self.fuel = fuel
@@ -225,3 +229,276 @@ class Interp:
         if e.ty == I64 and not I64_MIN <= v <= I64_MAX:
             raise Violation("i64 overflow", fn.name, e.line, f"value {v} does not fit in i64")
         return v
+
+
+# ---------------------------------------------------------------- compiled
+
+import weakref                                         # noqa: E402
+
+_COMPILED = weakref.WeakKeyDictionary()    # AST node or Fn -> closure(s); copies of a node compile anew
+
+
+def _fuel(it):
+    it.fuel -= 1
+    if it.fuel <= 0:
+        raise OutOfFuel("ran out of steps (possible non-termination)")
+
+
+def _cx(e):
+    f = _COMPILED.get(e)
+    if f is None:
+        f = _COMPILED[e] = _compile_expr(e)
+    return f
+
+
+def _cs(s):
+    f = _COMPILED.get(s)
+    if f is None:
+        f = _COMPILED[s] = _compile_stmt(s)
+    return f
+
+
+def _cblock(stmts):
+    """Closures for a statement list, rebuilt if the list was changed."""
+    fs = tuple(_cs(s) for s in stmts)
+
+    def run(it, env, fn):
+        for f in fs:
+            f(it, env, fn)
+    return run
+
+
+def _ovf(e, v, fn):
+    raise Violation("i64 overflow", fn.name, e.line, f"value {v} does not fit in i64")
+
+
+def _compile_expr(e):
+    if isinstance(e, (IntLit, BoolLit)):
+        v = e.value
+        return lambda it, env, fn: v
+    if isinstance(e, Var):
+        n = e.name
+        return lambda it, env, fn: env[n]
+    if isinstance(e, Result):
+        return lambda it, env, fn: env["\0result"]
+    if isinstance(e, Steps):
+        return lambda it, env, fn: it.steps[-1]
+    i64 = getattr(e, "ty", None) == I64
+    if isinstance(e, Unary):
+        a = _cx(e.arg)
+        if e.op == "!":
+            return lambda it, env, fn: not a(it, env, fn)
+        if i64:
+            def neg(it, env, fn):
+                v = -a(it, env, fn)
+                if not I64_MIN <= v <= I64_MAX:
+                    _ovf(e, v, fn)
+                return v
+            return neg
+        return lambda it, env, fn: -a(it, env, fn)
+    if isinstance(e, Binary):
+        op, l, r = e.op, _cx(e.left), _cx(e.right)
+        if op == "&&":
+            return lambda it, env, fn: bool(l(it, env, fn)) and bool(r(it, env, fn))
+        if op == "||":
+            return lambda it, env, fn: bool(l(it, env, fn)) or bool(r(it, env, fn))
+        if op == "==>":
+            return lambda it, env, fn: (not l(it, env, fn)) or bool(r(it, env, fn))
+        cmp = {"==": lambda a, b: a == b, "!=": lambda a, b: a != b, "<": lambda a, b: a < b,
+               "<=": lambda a, b: a <= b, ">": lambda a, b: a > b, ">=": lambda a, b: a >= b}
+        if op in cmp:
+            if op == "<":
+                return lambda it, env, fn: l(it, env, fn) < r(it, env, fn)
+            if op == "<=":
+                return lambda it, env, fn: l(it, env, fn) <= r(it, env, fn)
+            if op == "==":
+                return lambda it, env, fn: l(it, env, fn) == r(it, env, fn)
+            c = cmp[op]
+            return lambda it, env, fn: c(l(it, env, fn), r(it, env, fn))
+        arith = {"+": lambda a, b: a + b, "-": lambda a, b: a - b, "*": lambda a, b: a * b}
+        if op in ("/", "%"):
+            div = ediv if op == "/" else emod
+
+            def dv(it, env, fn):
+                a, b = l(it, env, fn), r(it, env, fn)
+                if b == 0:
+                    raise Violation("division by zero", fn.name, e.line, "divisor is 0")
+                v = div(a, b)
+                if i64 and not I64_MIN <= v <= I64_MAX:
+                    _ovf(e, v, fn)
+                return v
+            return dv
+        if op in arith:
+            if not i64:
+                if op == "+":
+                    return lambda it, env, fn: l(it, env, fn) + r(it, env, fn)
+                if op == "-":
+                    return lambda it, env, fn: l(it, env, fn) - r(it, env, fn)
+                return lambda it, env, fn: l(it, env, fn) * r(it, env, fn)
+            f = arith[op]
+
+            def ar(it, env, fn):
+                v = f(l(it, env, fn), r(it, env, fn))
+                if not I64_MIN <= v <= I64_MAX:
+                    _ovf(e, v, fn)
+                return v
+            return ar
+
+        def bad(it, env, fn):
+            l(it, env, fn), r(it, env, fn)
+            raise YorError(f"cannot evaluate {type(e).__name__}", e.line)
+        return bad
+    if isinstance(e, Index):
+        ga, gi = _cx(e.arr), _cx(e.idx)
+
+        def idx(it, env, fn):
+            arr, i = ga(it, env, fn), gi(it, env, fn)
+            if not 0 <= i < len(arr):
+                raise Violation("index out of bounds", fn.name, e.line, f"index {i} with length {len(arr)}")
+            return arr[i]
+        return idx
+    if isinstance(e, Len):
+        ga = _cx(e.arr)
+        return lambda it, env, fn: len(ga(it, env, fn))
+    if isinstance(e, Quant):
+        glo, ghi, body, var, forall = _cx(e.lo), _cx(e.hi), _cx(e.body), e.var, e.kind == "forall"
+
+        def q(it, env, fn):
+            lo, hi = glo(it, env, fn), ghi(it, env, fn)
+            inner = dict(env)
+            for k in range(lo, hi):
+                _fuel(it)
+                inner[var] = k
+                v = bool(body(it, inner, fn))
+                if forall and not v:
+                    return False
+                if not forall and v:
+                    return True
+            return forall
+        return q
+    if isinstance(e, ArrLit):
+        gs = [_cx(x) for x in e.elems]
+        return lambda it, env, fn: [g(it, env, fn) for g in gs]
+    if isinstance(e, ArrRepeat):
+        gc, gv = _cx(e.count), _cx(e.value)
+
+        def rep(it, env, fn):
+            n = gc(it, env, fn)
+            if n < 0:
+                raise Violation("negative array length", fn.name, e.line, f"length {n}")
+            return [gv(it, env, fn)] * n
+        return rep
+    if isinstance(e, Call):
+        name, gs = e.name, [_cx(a) for a in e.args]
+        return lambda it, env, fn: it.call(name, [g(it, env, fn) for g in gs])
+
+    def unknown(it, env, fn):
+        raise YorError(f"cannot evaluate {type(e).__name__}", e.line)
+    return unknown
+
+
+def _compile_stmt(s):
+    if isinstance(s, (Let, Assign)):
+        gv, name = _cx(s.value), s.name
+
+        def let(it, env, fn):
+            _fuel(it)
+            v = gv(it, env, fn)
+            env[name] = list(v) if isinstance(v, list) else v
+        return let
+    if isinstance(s, AssignIndex):
+        name, gi, gv = s.name, _cx(s.idx), _cx(s.value)
+
+        def seti(it, env, fn):
+            _fuel(it)
+            arr = env[name]
+            i = gi(it, env, fn)
+            v = gv(it, env, fn)
+            if not 0 <= i < len(arr):
+                raise Violation("index out of bounds", fn.name, s.line, f"{name}[{i}] with length {len(arr)}")
+            arr[i] = v
+        return seti
+    if isinstance(s, If):
+        gc, then, els = _cx(s.cond), _cblock(s.then), _cblock(s.els)
+
+        def iff(it, env, fn):
+            _fuel(it)
+            (then if gc(it, env, fn) else els)(it, env, fn)
+        return iff
+    if isinstance(s, While):
+        gc, body = _cx(s.cond), _cblock(s.body)
+        invs = [_cx(i) for i in s.invariants]
+        gd = None if s.decreases is None else _cx(s.decreases)
+        line = s.line
+
+        def loop(it, env, fn):
+            _fuel(it)
+            prev = None
+            while True:
+                _fuel(it)
+                if it.check:
+                    for inv in invs:
+                        if not inv(it, env, fn):
+                            raise Violation("loop invariant", fn.name, line, f"invariant fails with {it.fmt(env)}")
+                if not gc(it, env, fn):
+                    break
+                if it.check and gd is not None:
+                    m = gd(it, env, fn)
+                    if m < 0:
+                        raise Violation("termination", fn.name, line, f"decreases measure is negative ({m})")
+                    if prev is not None and not m < prev:
+                        raise Violation("termination", fn.name, line,
+                                        f"decreases measure did not go down ({prev} -> {m})")
+                    prev = m
+                it.steps[-1] += 1
+                body(it, env, fn)
+        return loop
+    if isinstance(s, Return):
+        gv = None if s.value is None else _cx(s.value)
+
+        def ret(it, env, fn):
+            _fuel(it)
+            raise _Return(None if gv is None else gv(it, env, fn))
+        return ret
+    if isinstance(s, Assert):
+        gc, line = _cx(s.cond), s.line
+
+        def asr(it, env, fn):
+            _fuel(it)
+            if it.check and not gc(it, env, fn):
+                raise Violation("assertion", fn.name, line, f"assert fails with {it.fmt(env)}")
+        return asr
+    if isinstance(s, Print):
+        gv = _cx(s.value)
+
+        def pr(it, env, fn):
+            _fuel(it)
+            it.out.append(it.render(gv(it, env, fn)))
+        return pr
+    if isinstance(s, ExprStmt):
+        gv = _cx(s.expr)
+
+        def ex(it, env, fn):
+            _fuel(it)
+            gv(it, env, fn)
+        return ex
+    return _fuel_only
+
+
+def _fuel_only(it, env, fn):
+    _fuel(it)
+
+
+class Interp(TreeInterp):
+    """The interpreter used everywhere: same semantics as TreeInterp, run
+    from closures compiled once per AST node (several times faster)."""
+
+    def ev(self, e, env, fn):
+        return _cx(e)(self, env, fn)
+
+    def stmt(self, s, env, fn):
+        _cs(s)(self, env, fn)
+
+    def block(self, stmts, env, fn):
+        for s in stmts:
+            _cs(s)(self, env, fn)

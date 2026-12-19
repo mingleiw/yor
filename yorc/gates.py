@@ -81,7 +81,14 @@ def assumptions_of(prog: Program, name: str) -> list:
     return sorted(out)
 
 
-def check(prog: Program, path: str, timeout_ms: int = 5000, cases: int = 200, mutants: bool = True) -> dict:
+def check(prog: Program, path: str, timeout_ms: int = 5000, cases: int = 200, mutants: bool = True,
+          cache=None, jobs: int = 1, executor=None) -> dict:
+    """Collect evidence for every function. With `cache` (a cache.Cache),
+    evidence whose inputs are unchanged is reused; with `jobs` > 1, the
+    functions that need work are checked in parallel worker processes.
+    Neither changes any verdict: each function's evidence depends only on
+    the inputs its cache key hashes."""
+    t0 = time.perf_counter()
     report = {
         "file": os.path.basename(path),
         "source_sha256": sha(prog.source),
@@ -89,42 +96,116 @@ def check(prog: Program, path: str, timeout_ms: int = 5000, cases: int = 200, mu
         "checked_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "functions": {},
     }
+    opts = dict(timeout_ms=timeout_ms, cases=cases, mutants=mutants)
+    halves = {}     # name -> (proof, tests) found in the cache
+    todo = []
     for name, fn in prog.fns.items():
-        entry = {"claim": fn.status, "line": fn.line, "hash": fn_hash(prog, name)}
         if fn.status == "pure":
-            entry["verdict"] = "DEFINITION"
-            report["functions"][name] = entry
             continue
-        entry["assumptions"] = assumptions_of(prog, name)
-        if fn.secret:
-            entry["constant_time_source"] = "checked"   # parse() rejects any secret-dependent branch, index or division
-        if fn.status == "trusted":
-            entry["trust_reason"] = fn.trust_reason
-        if fn.status == "proved":
-            obs = FnVerifier(prog, fn, timeout_ms, cross=True).run()
-            entry["obligations"] = [ob_dict(o) for o in obs]
-            for o, d in zip(obs, entry["obligations"]):
-                if o.status == "failed":
-                    d["replay"] = replay(prog, fn, o.counterexample)
-            strength = {
-                "requires_satisfiable": requires_satisfiable(prog, fn, timeout_ms),
-                "ensures_trivial": ensures_is_trivial(prog, fn, timeout_ms),
-            }
-            ok = all(o.status == "proved" for o in obs)
-            bstat, bcex = bounded_check(prog, fn, K=4, timeout_ms=timeout_ms)
-            strength["bounded_recheck"] = bstat
-            if bcex is not None:
-                strength["bounded_counterexample"] = bcex
-            if ok and mutants and fn.ensures:
-                strength["mutants"] = mutation_report(prog, fn, timeout_ms=min(timeout_ms, 3000))
-            entry["strength"] = strength
-        # every function that has a body also gets property tests: for tested
-        # functions they are the evidence, for proved ones an independent
-        # second check, for trusted ones a spot check of the assumption
-        entry["tests"] = run_tests(prog, fn, cases=cases)
-        entry["verdict"] = verdict(fn.status, entry, cases)
-        report["functions"][name] = entry
+        proof = cache.get("proof", prog, name) if (cache and fn.status == "proved") else None
+        tests = cache.get("tests", prog, name) if cache else None
+        halves[name] = (proof, tests)
+        if tests is None or (fn.status == "proved" and proof is None):
+            todo.append(name)
+    computed = {}
+    if executor is not None and len(todo) > 1:
+        _run_parallel(executor, prog, todo, opts, halves, computed)
+    elif jobs > 1 and len(todo) >= PARALLEL_MIN:
+        with worker_pool(min(jobs, len(todo))) as ex:
+            _run_parallel(ex, prog, todo, opts, halves, computed)
+    for name, fn in prog.fns.items():
+        if fn.status == "pure":
+            report["functions"][name] = {"claim": "pure", "line": fn.line, "hash": fn_hash(prog, name),
+                                         "verdict": "DEFINITION"}
+            continue
+        proof, tests = halves[name]
+        if name in computed:
+            proof, tests = computed[name]
+        else:
+            proof, tests = fn_evidence(prog, name, proof=proof, tests=tests, **opts)
+        if cache:
+            if fn.status == "proved" and halves[name][0] is None and \
+                    not any(o["status"] == "unknown" for o in proof["obligations"]):
+                cache.put("proof", prog, name, proof)
+            if halves[name][1] is None:
+                cache.put("tests", prog, name, tests)
+        report["functions"][name] = assemble(prog, name, proof, tests, cases)
+    report["incremental"] = {
+        "functions_checked": len(todo),
+        "functions_reused": sum(1 for n in halves if n not in todo),
+        "seconds": round(time.perf_counter() - t0, 3),
+    }
     return report
+
+
+def proof_evidence(prog: Program, fn, timeout_ms: int, mutants: bool) -> dict:
+    """The modular half of a proved function's evidence (see cache.py)."""
+    obs = FnVerifier(prog, fn, timeout_ms, cross=True).run()
+    strength = {
+        "requires_satisfiable": requires_satisfiable(prog, fn, timeout_ms),
+        "ensures_trivial": ensures_is_trivial(prog, fn, timeout_ms),
+    }
+    ok = all(o.status == "proved" for o in obs)
+    bstat, bcex = bounded_check(prog, fn, K=4, timeout_ms=timeout_ms)
+    strength["bounded_recheck"] = bstat
+    if bcex is not None:
+        strength["bounded_counterexample"] = bcex
+    if ok and mutants and fn.ensures:
+        strength["mutants"] = mutation_report(prog, fn, timeout_ms=min(timeout_ms, 3000))
+    return {"obligations": [ob_dict(o) for o in obs], "strength": strength}
+
+
+def fn_evidence(prog: Program, name: str, timeout_ms=5000, cases=200, mutants=True, proof=None, tests=None):
+    """(proof half or None, test half), computing whichever is not given."""
+    fn = prog.fns[name]
+    if fn.status == "proved" and proof is None:
+        proof = proof_evidence(prog, fn, timeout_ms, mutants)
+    # every function that has a body also gets property tests: for tested
+    # functions they are the evidence, for proved ones an independent
+    # second check, for trusted ones a spot check of the assumption
+    if tests is None:
+        tests = run_tests(prog, fn, cases=cases)
+    return proof, tests
+
+
+def assemble(prog: Program, name: str, proof, tests, cases) -> dict:
+    fn = prog.fns[name]
+    entry = {"claim": fn.status, "line": fn.line, "hash": fn_hash(prog, name),
+             "assumptions": assumptions_of(prog, name)}
+    if fn.secret:
+        entry["constant_time_source"] = "checked"   # parse() rejects any secret-dependent branch, index or division
+    if fn.status == "trusted":
+        entry["trust_reason"] = fn.trust_reason
+    if fn.status == "proved":
+        entry["obligations"] = [dict(o) for o in proof["obligations"]]
+        for d in entry["obligations"]:
+            if d["status"] == "failed":
+                d["replay"] = replay(prog, fn, d["counterexample"])   # runs bodies: never cached
+        entry["strength"] = proof["strength"]
+    entry["tests"] = tests
+    entry["verdict"] = verdict(fn.status, entry, cases)
+    return entry
+
+
+PARALLEL_MIN = 3     # below this, starting worker processes costs more than it saves
+
+
+def worker_pool(n):
+    import concurrent.futures as cf
+    import multiprocessing as mp
+    return cf.ProcessPoolExecutor(max_workers=n, mp_context=mp.get_context("spawn"))
+
+
+def _run_parallel(ex, prog, todo, opts, halves, computed):
+    import concurrent.futures as cf
+    futs = {ex.submit(_worker, prog.source, name, opts, halves[name][0], halves[name][1]): name for name in todo}
+    for fut in cf.as_completed(futs):
+        computed[futs[fut]] = fut.result()
+
+
+def _worker(source, name, opts, proof, tests):
+    from .lang import parse
+    return fn_evidence(parse(source), name, proof=proof, tests=tests, **opts)
 
 
 def ob_dict(o):
@@ -165,7 +246,7 @@ def verdict(claim, e, cases):
 
 # ---------------------------------------------------------------- done
 
-def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_root=None):
+def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_root=None, jobs=1):
     """Returns (ok, lines, certificate)."""
     lines, problems, warnings = [], [], []
     src_sha = sha(prog.source)
@@ -175,7 +256,7 @@ def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_
         return False, ["Not done: the ledger is stale. The source changed after the last `yor check`."], None
 
     # 1. fresh verifier: a new process re-derives every verdict from source
-    fresh = fresh_check(path, pkg_root)
+    fresh = fresh_check(path, pkg_root, jobs)
     if fresh is None:
         return False, ["Not done: the fresh verifier did not run to completion."], None
     for name, rec in ledger["functions"].items():
@@ -292,15 +373,18 @@ def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_
     return ok, lines, cert
 
 
-def fresh_check(path, pkg_root=None):
+def fresh_check(path, pkg_root=None, jobs=1):
     """Run `check` in a new Python process with no environment variables,
     no user site packages and no shared state, and read its ledger."""
     pkg_root = pkg_root or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     with tempfile.TemporaryDirectory() as tmp:
         out = os.path.join(tmp, "fresh.ledger.json")
+        # the fresh verifier never reads or writes the incremental cache
         code = ("import sys; sys.path.insert(0, sys.argv[1]); from yorc.cli import main; "
-                "sys.exit(main(['check', sys.argv[2], '--ledger-out', sys.argv[3], '--quiet']))")
-        r = subprocess.run([sys.executable, "-E", "-s", "-c", code, pkg_root, os.path.abspath(path), out],
+                "sys.exit(main(['check', sys.argv[2], '--ledger-out', sys.argv[3], '--quiet', '--no-cache', "
+                "'--jobs', sys.argv[4]]))")
+        r = subprocess.run([sys.executable, "-E", "-s", "-c", code, pkg_root, os.path.abspath(path), out,
+                            str(jobs)],
                            env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")}, cwd=tmp,
                            capture_output=True, text=True, timeout=1800)
         if not os.path.exists(out):

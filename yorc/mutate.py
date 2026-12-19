@@ -40,7 +40,7 @@ def _sites(body):
     sites = []
     stmts = list(walk_stmts(body))
     for si, s in enumerate(stmts):
-        if isinstance(s, (Assign, AssignIndex, AssignPath)):
+        if isinstance(s, (Assign, AssignIndex, AssignPath)) and not getattr(s, "generated", False):
             sites.append(("delete", si, None, f"line {s.line}: delete `{_stmt_text(s)}`"))
         if isinstance(s, If):
             sites.append(("negate-if", si, None, f"line {s.line}: negate `if {show(s.cond)}`"))

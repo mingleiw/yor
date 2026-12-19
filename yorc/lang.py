@@ -20,7 +20,7 @@ KEYWORDS = {
     "decreases", "invariant", "let", "if", "else", "while", "return",
     "assert", "print", "true", "false", "forall", "exists", "in", "len",
     "io", "int", "i64", "bool", "result", "bound", "steps", "depth", "secret",
-    "effects", "panic", "struct", "str", "then",
+    "effects", "panic", "struct", "str", "then", "for",
 }
 
 TOKEN_RE = re.compile(r"""
@@ -431,6 +431,7 @@ class Parser:
 
     def item(self) -> Fn:
         start = self.peek()
+        self.for_vars = set()       # names a for loop in this function has declared
         status, reason = "draft", ""
         if self.at("proved") or self.at("tested"):
             status = self.peek().text
@@ -576,7 +577,11 @@ class Parser:
         while not self.at("}"):
             if self.peek().kind == "eof":
                 raise YorError("unclosed '{'", self.peek().line)
-            stmts.append(self.stmt())
+            st = self.stmt()
+            if isinstance(st, list):
+                stmts.extend(st)
+            else:
+                stmts.append(st)
         end = self.eat("}")
         return stmts, end.pos + 1
 
@@ -599,6 +604,8 @@ class Parser:
             return Let(nm, ty, v, line=ln)
         if self.at("if"):
             return self.if_stmt()
+        if self.at("for"):
+            return self.for_stmt()
         if self.at("while"):
             self.i += 1
             cond = self.expr()
@@ -668,6 +675,54 @@ class Parser:
         e = self.expr()
         self.eat(";")
         return ExprStmt(e, line=ln)
+
+    def for_stmt(self):
+        """for i in lo..hi invariant P { body } is the loop
+
+            let i__lo: int = lo; let i__hi: int = hi; let i: int = i__lo;
+            while i < i__hi
+              invariant i__lo <= i && (i__lo <= i__hi ==> i <= i__hi)
+              invariant P
+              decreases i__hi - i
+            { body  i = i + 1; }
+
+        The bounds are read once; the body may not assign i. A second loop
+        over the same name assigns the three names instead of declaring them."""
+        ln = self.eat("for").line
+        v = self.name().text
+        self.eat("in")
+        lo = self.additive()
+        self.eat("..")
+        hi = self.additive()
+        invs, dec = [], None
+        while self.at("invariant") or self.at("decreases"):
+            kw = self.peek().text
+            self.i += 1
+            e = self.expr()
+            if kw == "invariant":
+                invs.append(e)
+            else:
+                dec = e
+        body = self.block()
+        nlo, nhi = f"{v}__lo", f"{v}__hi"
+        var = lambda n: Var(n, line=ln)
+        if v in self.for_vars:
+            head = [Assign(nlo, lo, line=ln), Assign(nhi, hi, line=ln), Assign(v, var(nlo), line=ln)]
+        else:
+            head = [Let(nlo, INT, lo, line=ln), Let(nhi, INT, hi, line=ln), Let(v, INT, var(nlo), line=ln)]
+            self.for_vars.add(v)
+        for h in head:
+            h.generated = True
+        auto = Binary("&&", Binary("<=", var(nlo), var(v), line=ln),
+                      Binary("==>", Binary("<=", var(nlo), var(nhi), line=ln),
+                             Binary("<=", var(v), var(nhi), line=ln), line=ln), line=ln)
+        if dec is None:
+            dec = Binary("-", var(nhi), var(v), line=ln)
+        step = Assign(v, Binary("+", var(v), IntLit(1, line=ln), line=ln), line=ln)
+        step.generated = True
+        loop = While(Binary("<", var(v), var(nhi), line=ln), [auto] + invs, dec, body + [step], line=ln)
+        loop.for_var = v
+        return head + [loop]
 
     def if_stmt(self) -> If:
         ln = self.eat("if").line
@@ -1072,6 +1127,12 @@ class Checker:
             self.expect(self.expr(s.cond, env, fn), BOOL, s.line, "a while condition")
             for inv in s.invariants:
                 self.expect(self.expr(inv, env, fn, spec=True), BOOL, s.line, "an invariant")
+            fv = getattr(s, "for_var", None)
+            if fv is not None:
+                for x in walk_stmts(s.body):
+                    if isinstance(x, (Assign, Let)) and x.name == fv and not getattr(x, "generated", False):
+                        raise YorError(f"the body of 'for {fv} in ...' may not assign {fv}; use a while loop "
+                                       f"to step it yourself", x.line)
             if s.decreases is not None:
                 self.expect_num(self.expr(s.decreases, env, fn, spec=True), s.line, "decreases")
             elif fn.status == "proved" and not fn.diverge:

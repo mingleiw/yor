@@ -39,7 +39,7 @@ TOKENS = re.compile(r"""(?P<sp>[ \t\r]+)|(?P<nl>\n)|(?P<cm>//[^\n]*)|(?P<num>[0-
   |(?P<op>==>|==|!=|<=|>=|&&|\|\||->|\.\.|[-(){}\[\],;:=<>+*/%!.])""", re.X)
 WORDS = set("fn pure proved tested trusted requires ensures decreases invariant let if else while return "
             "assert print true false forall exists in len io int i64 bool result bound steps depth secret effects "
-            "panic struct str then".split())
+            "panic struct str then for".split())
 ESCAPES = {"n": 10, "t": 9, "0": 0}
 
 
@@ -191,6 +191,7 @@ class Parse:
         return self.ident()
 
     def fn(self):
+        self.loopvars = set()
         claim = "draft"
         if self.is_("proved") or self.is_("tested") or self.is_("pure"):
             claim = self.peek()[1]
@@ -297,7 +298,11 @@ class Parse:
         while not self.is_("}"):
             if self.peek()[0] == "end":
                 raise Reject("unclosed {")
-            out.append(self.stmt())
+            s = self.stmt()
+            if isinstance(s, list):
+                out += s
+            else:
+                out.append(s)
         self.take("}")
         return out
 
@@ -315,6 +320,38 @@ class Parse:
             return ("let", line, name, ty, e)
         if self.is_("if"):
             return self.if_()
+        if self.is_("for"):
+            # for v in lo..hi { body }: the bounds are read once into v#lo and
+            # v#hi, v runs from v#lo up to v#hi, one step per pass
+            self.i += 1
+            v = self.ident()
+            self.take("in")
+            lo = self.sum_()
+            self.take("..")
+            hi = self.sum_()
+            invs, dec = [], None
+            while self.is_("invariant") or self.is_("decreases"):
+                kw = self.peek()[1]
+                self.i += 1
+                e = self.expr()
+                if kw == "invariant":
+                    invs.append(e)
+                else:
+                    dec = e
+            body = self.block()
+            a, b, x = ("var", line, v + "#lo"), ("var", line, v + "#hi"), ("var", line, v)
+            if v in self.loopvars:
+                head = [("set", line, v + "#lo", lo), ("set", line, v + "#hi", hi), ("set", line, v, a)]
+            else:
+                self.loopvars.add(v)
+                head = [("let", line, v + "#lo", "int", lo), ("let", line, v + "#hi", "int", hi),
+                        ("let", line, v, "int", a)]
+            bound = ("bin", line, "&&", ("bin", line, "<=", a, x),
+                     ("bin", line, "==>", ("bin", line, "<=", a, b), ("bin", line, "<=", x, b)))
+            step = ("set", line, v, ("bin", line, "+", x, ("num", line, 1)))
+            if dec is None:
+                dec = ("bin", line, "-", b, x)
+            return head + [("while", line, ("bin", line, "<", x, b), [bound] + invs, dec, body + [step])]
         if self.is_("while"):
             self.i += 1
             c, invs, dec = self.expr(), [], None

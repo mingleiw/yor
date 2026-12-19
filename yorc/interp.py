@@ -7,7 +7,7 @@ import sys
 from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call,
                    Quant, ArrLit, ArrRepeat, Let, Assign, AssignIndex, If, While, Return, Assert,
                    Print, ExprStmt, Panic, I64, YorError, Field, StructLit, AssignPath, show_path, Cond,
-                   Expr)
+                   Expr, SetLit, MapLit, CollOp, is_map)
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
 
@@ -25,9 +25,76 @@ if sys.getrecursionlimit() < 200_000:
 HEAP_LIMIT = 10_000_000
 
 
+class YMap:
+    """A yor map at run time (a record is a plain dict, so this is not one)."""
+    __slots__ = ("d",)
+
+    def __init__(self, items=()):
+        self.d = dict(items)
+
+    def __getitem__(self, k):
+        return self.d[k]
+
+    def __setitem__(self, k, v):
+        self.d[k] = v
+
+    def __contains__(self, k):
+        return k in self.d
+
+    def __len__(self):
+        return len(self.d)
+
+    def __iter__(self):
+        return iter(self.d)
+
+    def __eq__(self, other):
+        return isinstance(other, YMap) and self.d == other.d
+
+    def items(self):
+        return self.d.items()
+
+    def values(self):
+        return self.d.values()
+
+    def pop(self, k, default=None):
+        return self.d.pop(k, default)
+
+    def __repr__(self):
+        return render(self)
+
+
+class YSet(set):
+    """A yor set at run time."""
+
+    def __repr__(self):
+        return render(self)
+
+
+def from_json(d):
+    """json.load's object_hook: tagged sets and maps back to run-time values."""
+    if len(d) == 1 and "$set" in d:
+        return YSet(d["$set"])
+    if len(d) == 1 and "$map" in d:
+        return YMap((k, v) for k, v in d["$map"])
+    return d
+
+
+def jsonable(o):
+    """json.dump's default for run-time values: sets and maps as tagged lists."""
+    if isinstance(o, YSet):
+        return {"$set": sorted(o, key=_order)}
+    if isinstance(o, YMap):
+        return {"$map": [[k, o[k]] for k in sorted(o, key=_order)]}
+    raise TypeError(f"Object of type {o.__class__.__name__} is not JSON serializable")
+
+
 def vcopy(v):
     """A copy of a value: arrays and records are values in yor, so every
     binding, argument and store takes its own copy."""
+    if isinstance(v, YMap):
+        return YMap({k: vcopy(x) for k, x in v.items()})
+    if isinstance(v, YSet):
+        return YSet(v)
     if isinstance(v, list):
         if not v or not isinstance(v[0], (list, dict)):
             return list(v)
@@ -41,8 +108,12 @@ def vcopy(v):
 
 def cells(v):
     """Roughly how many slots a value takes."""
+    if isinstance(v, YSet):
+        return 1 + len(v)
     if isinstance(v, list):
         return 1 + (len(v) * cells(v[0]) if v else 0)
+    if isinstance(v, YMap):
+        return 1 + sum(1 + cells(x) for x in v.values())
     if isinstance(v, dict):
         return 1 + sum(cells(x) for x in v.values())
     return 1
@@ -66,9 +137,31 @@ def text_of(codes):
     return "".join(out)
 
 
+def _order(k):
+    return (k is True, k) if isinstance(k, bool) else (False, k)
+
+
+def coll_op(op, c, k):
+    if op == "add":
+        out = YSet(c)
+        out.add(k)
+        return out
+    if isinstance(c, YMap):
+        out = vcopy(c)
+        out.pop(k, None)
+        return out
+    out = YSet(c)
+    out.discard(k)
+    return out
+
+
 def render(v):
     if isinstance(v, bool):
         return "true" if v else "false"
+    if isinstance(v, YSet):
+        return "{" + ", ".join(render(x) for x in sorted(v, key=_order)) + "}"
+    if isinstance(v, YMap):
+        return "{" + ", ".join(f"{render(k)}: {render(v[k])}" for k in sorted(v, key=_order)) + "}"
     if isinstance(v, list):
         return "[" + ", ".join(render(x) for x in v) + "]"
     if isinstance(v, dict):
@@ -86,6 +179,13 @@ def store_path(fn, line, name, root, path_vals, v):
                 cur[step[1]] = v
             else:
                 cur = cur[step[1]]
+        elif isinstance(cur, YMap):
+            if last:
+                cur[step] = v
+            else:
+                if step not in cur:
+                    raise Violation("missing key", fn.name, line, f"key {render(step)} is not in {name}")
+                cur = cur[step]
         else:
             if not 0 <= step < len(cur):
                 raise Violation("index out of bounds", fn.name, line,
@@ -173,6 +273,8 @@ def mark_spec(prog):
 
 
 class TreeInterp:
+    no_invariants = False       # set to run with every contract but loop invariants checked
+
     """The reference interpreter: walks the AST directly. `Interp` below
     runs the same semantics from closures compiled once per node, and
     tests/test_speed.py checks the two agree, fuel counts included."""
@@ -211,7 +313,7 @@ class TreeInterp:
         if fn.status == "pure":
             # a pure function can't change its arguments, so they are not copied
             if fn.rec_group:
-                key = (name,) + tuple(id(a) if isinstance(a, (list, dict)) else a for a in args)
+                key = (name,) + tuple(id(a) if isinstance(a, (list, dict, set, YMap)) else a for a in args)
                 hit = self.memo.get(key)
                 if hit is not None:
                     self.tick()
@@ -301,6 +403,11 @@ class TreeInterp:
         if isinstance(s, (Let, Assign)):
             v = self.ev(s.value, env, fn)
             env[s.name] = vcopy(v)
+        elif isinstance(s, AssignIndex) and isinstance(env[s.name], YMap):
+            k = self.ev(s.idx, env, fn)
+            env[s.name][k] = vcopy(self.ev(s.value, env, fn))
+            if self.memo:
+                self.memo.clear()
         elif isinstance(s, AssignIndex):
             arr = env[s.name]
             i = self.ev(s.idx, env, fn)
@@ -325,7 +432,7 @@ class TreeInterp:
             while True:
                 self.tick()
                 self.on_loop_head(s, env, fn)
-                if self.check:
+                if self.check and not self.no_invariants:
                     for inv in s.invariants:
                         if not self.ev(inv, env, fn):
                             raise Violation("loop invariant", fn.name, s.line, f"invariant fails with {self.fmt(env)}")
@@ -382,6 +489,7 @@ class TreeInterp:
             if op == "==>":
                 return (not self.ev(e.left, env, fn)) or bool(self.ev(e.right, env, fn))
             a, b = self.ev(e.left, env, fn), self.ev(e.right, env, fn)
+            if op == "in": return a in b
             if op == "==": return a == b
             if op == "!=": return a != b
             if op == "<": return a < b
@@ -397,6 +505,10 @@ class TreeInterp:
             if op == "*": return self.wrap(a * b, e, fn)
         if isinstance(e, Index):
             arr, i = self.ev(e.arr, env, fn), self.ev(e.idx, env, fn)
+            if isinstance(arr, YMap):
+                if i not in arr:
+                    raise Violation("missing key", fn.name, e.line, f"key {render(i)} is not in the map")
+                return arr[i]
             if not 0 <= i < len(arr):
                 raise Violation("index out of bounds", fn.name, e.line, f"index {i} with length {len(arr)}")
             return arr[i]
@@ -404,6 +516,16 @@ class TreeInterp:
             return len(self.ev(e.arr, env, fn))
         if isinstance(e, Field):
             return self.ev(e.obj, env, fn)[e.name]
+        if isinstance(e, SetLit):
+            return (YMap() if is_map(e.ty) else YSet()) if not e.elems else YSet(self.ev(x, env, fn) for x in e.elems)
+        if isinstance(e, MapLit):
+            out = YMap()
+            for k, x in zip(e.keys, e.values):
+                out[self.ev(k, env, fn)] = vcopy(self.ev(x, env, fn))
+            return out
+        if isinstance(e, CollOp):
+            c, k = self.ev(e.coll, env, fn), self.ev(e.key, env, fn)
+            return coll_op(e.op, c, k)
         if isinstance(e, Cond):
             return self.ev(e.then if self.ev(e.cond, env, fn) else e.els, env, fn)
         if isinstance(e, StructLit):
@@ -518,6 +640,8 @@ def _compile_expr(e):
             return lambda it, env, fn: bool(l(it, env, fn)) or bool(r(it, env, fn))
         if op == "==>":
             return lambda it, env, fn: (not l(it, env, fn)) or bool(r(it, env, fn))
+        if op == "in":
+            return lambda it, env, fn: l(it, env, fn) in r(it, env, fn)
         cmp = {"==": lambda a, b: a == b, "!=": lambda a, b: a != b, "<": lambda a, b: a < b,
                "<=": lambda a, b: a <= b, ">": lambda a, b: a > b, ">=": lambda a, b: a >= b}
         if op in cmp:
@@ -567,6 +691,10 @@ def _compile_expr(e):
 
         def idx(it, env, fn):
             arr, i = ga(it, env, fn), gi(it, env, fn)
+            if isinstance(arr, YMap):
+                if i not in arr:
+                    raise Violation("missing key", fn.name, e.line, f"key {render(i)} is not in the map")
+                return arr[i]
             if not 0 <= i < len(arr):
                 raise Violation("index out of bounds", fn.name, e.line, f"index {i} with length {len(arr)}")
             return arr[i]
@@ -577,6 +705,8 @@ def _compile_expr(e):
     if isinstance(e, Field):
         go, fname = _cx(e.obj), e.name
         return lambda it, env, fn: go(it, env, fn)[fname]
+    if isinstance(e, (SetLit, MapLit, CollOp)):
+        return lambda it, env, fn: TreeInterp.ev(it, e, env, fn)
     if isinstance(e, Cond):
         gc, ga, gb = _cx(e.cond), _cx(e.then), _cx(e.els)
         return lambda it, env, fn: ga(it, env, fn) if gc(it, env, fn) else gb(it, env, fn)
@@ -654,6 +784,11 @@ def _compile_stmt(s):
             arr = env[name]
             i = gi(it, env, fn)
             v = gv(it, env, fn)
+            if isinstance(arr, YMap):
+                arr[i] = vcopy(v)
+                if it.memo:
+                    it.memo.clear()
+                return
             if not 0 <= i < len(arr):
                 raise Violation("index out of bounds", fn.name, s.line, f"{name}[{i}] with length {len(arr)}")
             arr[i] = vcopy(v)
@@ -689,7 +824,7 @@ def _compile_stmt(s):
             prev = None
             while True:
                 _fuel(it)
-                if it.check:
+                if it.check and not it.no_invariants:
                     for inv in invs:
                         if not inv(it, env, fn):
                             raise Violation("loop invariant", fn.name, line, f"invariant fails with {it.fmt(env)}")

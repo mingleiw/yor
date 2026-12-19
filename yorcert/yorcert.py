@@ -77,8 +77,9 @@ def tokens(src):
 
 # ------------------------------------------------------------------ types
 # A type is "int", "i64", "bool", "void", "lit" (an integer literal), "arr"
-# ([int], also spelled str), ("arr", T) for an array of any other T, or
-# ("st", NAME) for a struct.
+# ([int], also spelled str), ("arr", T) for an array of any other T,
+# ("st", NAME) for a struct, ("map", K, V) for {K: V} or ("set", K) for {K}
+# (K is int, i64 or bool).
 
 def arr_of(t):
     return "arr" if t in ("int", "lit") else ("arr", t)
@@ -96,7 +97,18 @@ def is_st(t):
     return isinstance(t, tuple) and t[0] == "st"
 
 
+def is_coll(t):
+    return isinstance(t, tuple) and t[0] in ("map", "set")
+
+
+def packs(t):
+    """Whether a value of type t stored inside another value is a datatype."""
+    return is_arr(t) or is_st(t) or is_coll(t)
+
+
 def show_ty(t):
+    if is_coll(t):
+        return "{" + t[1] + (f": {show_ty(t[2])}" if t[0] == "map" else "") + "}"
     return f"[{show_ty(elem_of(t))}]" if is_arr(t) else t[1] if is_st(t) else t
 
 
@@ -114,6 +126,9 @@ class Parse:
         # struct names are known before parsing, so they work as types and in literals anywhere
         self.snames = {self.t[k + 1][1] for k in range(len(self.t) - 1)
                        if self.t[k][:2] == ("kw", "struct") and self.t[k + 1][0] == "id"}
+        # add and remove are builtins unless the program defines a function of that name
+        self.builtins = {"add", "remove"} - {self.t[k + 1][1] for k in range(len(self.t) - 1)
+                                             if self.t[k][:2] == ("kw", "fn")}
 
     def peek(self, k=0):
         return self.t[min(self.i + k, len(self.t) - 1)]
@@ -162,6 +177,8 @@ class Parse:
             raise Reject(f"struct {name} is not declared")
 
         def inside(t):
+            if is_coll(t):
+                return inside(t[2]) if t[0] == "map" else set()
             return inside(elem_of(t)) if is_arr(t) else {t[1]} if is_st(t) else set()
         for name in fns.structs:
             seen, todo = set(), [name]
@@ -304,6 +321,17 @@ class Parse:
             return "arr"
         if tk[0] == "id" and tk[1] in self.snames:
             return ("st", tk[1])
+        if self.is_("{", -1):
+            k = self.ty()
+            if k not in ("int", "i64", "bool"):
+                raise Reject(f"line {tk[2]}: a map or set key is int, i64 or bool, not {show_ty(k)}")
+            if self.is_(":"):
+                self.i += 1
+                v = self.ty()
+                self.take("}")
+                return ("map", k, v)
+            self.take("}")
+            return ("set", k)
         if not self.is_("[", -1):
             raise Reject(f"line {tk[2]}: expected a type, found {tk[1]!r}")
         t = arr_of(self.ty())
@@ -475,11 +503,11 @@ class Parse:
             line = self.take("!")[2]
             return ("un", line, "!", self.neg())
         e = self.sum_()
-        for o in ("==", "!=", "<=", ">=", "<", ">"):
+        for o in ("==", "!=", "<=", ">=", "<", ">", "in"):
             if self.is_(o):
                 line = self.take(o)[2]
                 e = ("bin", line, o, e, self.neg() if self.is_("!") else self.sum_())   # a == !b
-                if any(self.is_(x) for x in ("==", "!=", "<=", ">=", "<", ">")):
+                if any(self.is_(x) for x in ("==", "!=", "<=", ">=", "<", ">", "in")):
                     raise Reject(f"line {line}: chained comparison")
                 break
         return e
@@ -556,6 +584,37 @@ class Parse:
             e = self.expr()
             self.take(")")
             return e
+        if self.is_("{"):
+            # a map or set literal: {}, {k: v, ...} or {x, ...}
+            self.i += 1
+            if self.is_("}"):
+                self.i += 1
+                return ("coll", line, "empty", [], [])
+            keys, vals = [], []
+            kind = None
+            while True:
+                keys.append(self.expr())
+                if kind is None:
+                    kind = "map" if self.is_(":") else "set"
+                if kind == "map":
+                    self.take(":")
+                    vals.append(self.expr())
+                if not self.is_(","):
+                    break
+                self.i += 1
+            self.take("}")
+            return ("coll", line, kind, keys, vals)
+        if k == "id" and t in self.builtins and self.is_("(", 1):
+            self.i += 2
+            args = []
+            while not self.is_(")"):
+                args.append(self.expr())
+                if not self.is_(")"):
+                    self.take(",")
+            self.take(")")
+            if len(args) != 2:
+                raise Reject(f"line {line}: {t} takes two arguments")
+            return (t, line, args[0], args[1])
         if self.is_("["):
             self.i += 1
             if self.is_("]"):
@@ -713,6 +772,20 @@ class Rec(dict):
         self.name = name
 
 
+class Coll(tuple):
+    """A map value (dom, size, vals) or a set value (dom, size), with its type:
+    dom is an SMT-LIB array from the key sort to Bool, size an Int, vals an
+    array from the key sort to the value's sort."""
+    def __new__(cls, parts, ty):
+        c = tuple.__new__(cls, parts)
+        c.ty = ty
+        return c
+
+
+def ksort(ty):
+    return "Bool" if ty[1] == "bool" else "Int"
+
+
 class State:
     def __init__(self, env, facts, guards=(), bound=(), types=None):
         self.env, self.facts, self.guards, self.bound = env, facts, list(guards), list(bound)
@@ -755,6 +828,11 @@ class VCGen:
             return Arr(a, ln, elem_of(ty))
         if is_st(ty):
             return Rec(ty[1], [(f, self.leaf(f"{base}#{f}", ft, n)) for f, ft in self.sdef(ty[1])])
+        if is_coll(ty):
+            parts = [f"{base}#dom!{n}", f"{base}#size!{n}"] + ([f"{base}#vals!{n}"] if ty[0] == "map" else [])
+            for x, srt in zip(parts, self.leaf_sorts(ty)):
+                self.sorts[x] = srt
+            return Coll(parts, ty)
         name = f"{base}!{n}"
         self.sorts[name] = "Bool" if ty == "bool" else "Int"
         return name
@@ -773,6 +851,14 @@ class VCGen:
             return [f"(<= 0 {v[1]})"] + ([q] if q else [])
         if is_st(ty):
             return [x for f, ft in self.sdef(ty[1]) for x in self.facts_of(v[f], ft, depth)]
+        if is_coll(ty):
+            out = [f"(<= 0 {v[1]})"]
+            if ty[0] == "map":
+                k = f"k?m{depth}"
+                body = AND(self.facts_of(self.unpack(f"(select {v[2]} {k})", ty[2]), ty[2], depth + 1))
+                if body != "true":
+                    out.append(f"(forall (({k} {ksort(ty)})) (=> (select {v[0]} {k}) {body}))")
+            return out
         return []
 
     def elem_facts(self, a, depth):
@@ -801,21 +887,26 @@ class VCGen:
             return f"[{self.shape(elem_of(ty))}]"
         if is_st(ty):
             return ty[1] + "{" + ",".join(f"{f}:{self.shape(ft)}" for f, ft in self.sdef(ty[1])) + "}"
+        if is_coll(ty):
+            return "{" + ksort(ty) + (f":{self.shape(ty[2])}" if ty[0] == "map" else "") + "}"
         return "Bool" if ty == "bool" else "Int"
 
     def sort(self, ty):
         """The SMT-LIB sort of a value of type ty stored inside another value."""
         if ty == "bool":
             return "Bool"
-        return self.dt(ty) if is_arr(ty) or is_st(ty) else "Int"
+        return self.dt(ty) if packs(ty) else "Int"
 
     def dt(self, ty):
-        name = ("yA_" if is_arr(ty) else f"yS_{ty[1]}_") + sha256(self.shape(ty))[:8]
+        pre = "yA_" if is_arr(ty) else {"map": "yM_", "set": "yT_"}[ty[0]] if is_coll(ty) else f"yS_{ty[1]}_"
+        name = pre + sha256(self.shape(ty))[:8]
         if name not in self.dts:
-            parts = [elem_of(ty)] if is_arr(ty) else [ft for _, ft in self.sdef(ty[1])]
-            deps = sorted({self.dt(x) for x in parts if is_arr(x) or is_st(x)})
+            parts = ([elem_of(ty)] if is_arr(ty) else ty[2:] if is_coll(ty) else [ft for _, ft in self.sdef(ty[1])])
+            deps = sorted({self.dt(x) for x in parts if packs(x)})
             if is_arr(ty):
                 fields = [("data", f"(Array Int {self.sort(elem_of(ty))})"), ("len", "Int")]
+            elif is_coll(ty):
+                fields = list(zip(("dom", "size", "vals"), self.leaf_sorts(ty)))
             else:
                 fields = [(f, self.sort(ft)) for f, ft in self.sdef(ty[1])]
             acc = " ".join(f"({name}_{f} {s})" for f, s in fields)
@@ -828,7 +919,40 @@ class VCGen:
             return f"(mk_{self.dt(ty)} ((as const (Array Int {self.sort(elem_of(ty))})) {self.default(elem_of(ty))}) 0)"
         if is_st(ty):
             return f"(mk_{self.dt(ty)} {' '.join(self.default(ft) for _, ft in self.sdef(ty[1]))})"
+        if is_coll(ty):
+            return f"(mk_{self.dt(ty)} {' '.join(self.empty(ty))})"
         return "false" if ty == "bool" else "0"
+
+    def empty(self, ty):
+        """The empty map or set of type ty: no keys, size 0, every value a default."""
+        parts = [f"((as const (Array {ksort(ty)} Bool)) false)", "0"]
+        if ty[0] == "map":
+            parts.append(f"((as const (Array {ksort(ty)} {self.sort(ty[2])})) {self.default(ty[2])})")
+        return Coll(parts, ty)
+
+    def insert(self, c, k, v=None):
+        """c with key k present (and mapped to the packed value v, for a map)."""
+        d, z = c[0], c[1]
+        parts = [f"(store {d} {k} true)", f"(+ {z} (ite (select {d} {k}) 0 1))"]
+        if c.ty[0] == "map":
+            parts.append(f"(store {c[2]} {k} {v})")
+        return Coll(parts, c.ty)
+
+    def delete(self, c, k):
+        """c without key k; the values are kept, as nothing reads them."""
+        d, z = c[0], c[1]
+        return Coll([f"(store {d} {k} false)", f"(- {z} (ite (select {d} {k}) 1 0))"] + list(c[2:]), c.ty)
+
+    def key(self, e, cty, st, mode, line, extra=None):
+        """The key e, for a map or set of type cty."""
+        k = self.sc(self.ev(e, st, mode, None, extra), line)
+        self.scalar_ok(e, cty[1], st, extra, line, "key")
+        return k
+
+    def scalar_ok(self, e, ty, st, extra, line, what):
+        """A bool where ty is bool, a number where ty is a number."""
+        if ty in ("int", "i64", "bool") and (self.ty(e, st.types, extra) == "bool") != (ty == "bool"):
+            raise Reject(f"line {line}: the {what} here must be a {ty}")
 
     def pack(self, v, ty, line):
         v = self.fit(v, ty, line)
@@ -836,6 +960,8 @@ class VCGen:
             return f"(mk_{self.dt(ty)} {v[0]} {v[1]})"
         if is_st(ty):
             return f"(mk_{self.dt(ty)} {' '.join(self.pack(v[f], ft, line) for f, ft in self.sdef(ty[1]))})"
+        if is_coll(ty):
+            return f"(mk_{self.dt(ty)} {' '.join(v)})"
         return v
 
     def unpack(self, t, ty):
@@ -845,6 +971,9 @@ class VCGen:
         if is_st(ty):
             n = self.dt(ty)
             return Rec(ty[1], [(f, self.unpack(f"({n}_{f} {t})", ft)) for f, ft in self.sdef(ty[1])])
+        if is_coll(ty):
+            n = self.dt(ty)
+            return Coll([f"({n}_{f} {t})" for f in ("dom", "size", "vals")[:len(ty)]], ty)
         return t
 
     def fit(self, v, ty, line):
@@ -856,6 +985,10 @@ class VCGen:
         if is_st(ty):
             if not isinstance(v, Rec) or v.name != ty[1]:
                 raise Reject(f"line {line}: expected a {ty[1]} here")
+            return v
+        if is_coll(ty):
+            if not isinstance(v, Coll) or v.ty != ty:
+                raise Reject(f"line {line}: expected a {show_ty(ty)} here")
             return v
         if ty != "void" and not isinstance(v, str):
             raise Reject(f"line {line}: expected a {show_ty(ty)} here")
@@ -896,7 +1029,23 @@ class VCGen:
             return "int"
         if tag == "idx":
             a = self.ty(e[2], t, extra)
+            if is_coll(a):
+                if a[0] == "set":
+                    raise Reject(f"line {e[1]}: a set can't be indexed; ask k in s")
+                return a[2]
             return elem_of(a) if is_arr(a) else "int"
+        if tag == "coll":
+            if e[2] == "empty":
+                return ("set", "int")
+            k = self.join(e[3], t, extra, e[1], "keys")
+            if k not in ("int", "i64", "bool"):
+                raise Reject(f"line {e[1]}: a map or set key is int, i64 or bool, not {show_ty(k)}")
+            return ("set", k) if e[2] == "set" else ("map", k, self.join(e[4], t, extra, e[1], "values"))
+        if tag in ("add", "remove"):
+            c = self.ty(e[2], t, extra)
+            if not is_coll(c) or (tag == "add" and c[0] != "set"):
+                raise Reject(f"line {e[1]}: {tag} takes a {'set' if tag == 'add' else 'map or set'} first")
+            return c
         if tag == "fld":
             return self.field_ty(self.ty(e[2], t, extra), e[3], e[1])
         if tag == "slit":
@@ -911,11 +1060,13 @@ class VCGen:
                 return "i64"
             if is_arr(a) and is_arr(b):
                 return b if e[3][0] == "arr" and not e[3][2] else a
+            if is_coll(a) and is_coll(b):
+                return b if e[3][:3] == ("coll", e[3][1], "empty") else a
             raise Reject(f"line {e[1]}: the branches of an if-expression differ in type")
         if tag == "un":
             return self.ty(e[3], t, extra)
         if tag == "bin":
-            if e[2] in ("&&", "||", "==>", "==", "!=", "<", "<=", ">", ">="):
+            if e[2] in ("&&", "||", "==>", "==", "!=", "<", "<=", ">", ">=", "in"):
                 return "bool"
             a, b = self.ty(e[3], t, extra), self.ty(e[4], t, extra)
             return "i64" if "i64" in (a, b) else "int"
@@ -931,6 +1082,18 @@ class VCGen:
                 return arr_of("i64" if "i64" in ts else "int")
             return arr_of(ts[0])
         raise Reject(f"line {e[1]}: no type for {tag}")
+
+    def join(self, es, t, extra, line, what):
+        """The one type of the keys or the values of a map or set literal."""
+        def empty(x):
+            return (x[0] == "arr" and not x[2]) or x[:3] == ("coll", x[1], "empty")
+        ts = [self.ty(x, t, extra) for x in es if not empty(x)] or [self.ty(es[0], t, extra)]
+        ts = ["int" if x == "lit" else x for x in ts]
+        if all(x in ("int", "i64") for x in ts):
+            return "i64" if "i64" in ts else "int"
+        if all(x == ts[0] for x in ts):
+            return ts[0]
+        raise Reject(f"line {line}: the {what} of a map or set literal differ in type")
 
     # obligations
     def must(self, st, goal, kind, line):
@@ -1019,6 +1182,14 @@ class VCGen:
                 return
             if tag in ("let", "set"):
                 st.env[s[2]] = self.val(s[3 if tag == "set" else 4], st, CODE, self.types.get(s[2], "int"))
+            elif tag == "seti" and isinstance(st.env.get(s[2]), Coll):
+                # m[k] = v: insert or overwrite, no runtime check
+                c = st.env[s[2]]
+                if c.ty[0] != "map":
+                    raise Reject(f"line {line}: a set can't be written by key; use add(s, x)")
+                k = self.key(s[3], c.ty, st, CODE, line)
+                self.scalar_ok(s[4], c.ty[2], st, None, line, "value")
+                st.env[s[2]] = self.insert(c, k, self.pack(self.val(s[4], st, CODE, c.ty[2]), c.ty[2], line))
             elif tag == "seti":
                 a = st.env.get(s[2])
                 if not isinstance(a, Arr):
@@ -1054,12 +1225,23 @@ class VCGen:
         if x not in st.env:
             raise Reject(f"line {line}: {x} has no value here")
         cur, steps = st.env[x], []
-        for p in path:
+        for j, p in enumerate(path):
             if isinstance(p, str):
                 if not isinstance(cur, Rec) or p not in cur:
                     raise Reject(f"line {line}: no field {p} here")
                 steps.append(p)
                 cur = cur[p]
+            elif isinstance(cur, Coll):
+                # a map step: the last one inserts; one in the middle reads, so the key must be there
+                if cur.ty[0] != "map":
+                    raise Reject(f"line {line}: a set can't be indexed; use add(s, x)")
+                k = self.key(p, cur.ty, st, CODE, line)
+                if j < len(path) - 1:
+                    self.runtime(st, f"(select {cur[0]} {k})", "key in map", line)
+                else:
+                    self.scalar_ok(rhs, cur.ty[2], st, None, line, "value")
+                steps.append(("key", k))
+                cur = self.unpack(f"(select {cur[2]} {k})", cur.ty[2])
             else:
                 if not isinstance(cur, Arr):
                     raise Reject(f"line {line}: only arrays can be indexed")
@@ -1087,6 +1269,11 @@ class VCGen:
             r = Rec(v.name, v.items())
             r[f] = new(ft) if len(steps) == 1 else self.put(v[f], steps[1:], new, st, line)
             return r
+        if steps[0][0] == "key":
+            k, vt = steps[0][1], v.ty[2]
+            inner = new(vt) if len(steps) == 1 else self.put(self.unpack(f"(select {v[2]} {k})", vt),
+                                                             steps[1:], new, st, line)
+            return self.insert(v, k, self.pack(inner, vt, line))
         ix = steps[0][1]
         if len(steps) == 1:
             inner = new(v.elem)
@@ -1166,6 +1353,8 @@ class VCGen:
             return Arr(f"(ite {c} {a[0]} {b[0]})", f"(ite {c} {a[1]} {b[1]})", a.elem)
         if isinstance(a, Rec) and isinstance(b, Rec) and a.name == b.name:
             return Rec(a.name, [(f, self.ite(c, a[f], b[f], line)) for f in a])
+        if isinstance(a, Coll) and isinstance(b, Coll) and a.ty == b.ty:
+            return Coll([f"(ite {c} {x} {y})" for x, y in zip(a, b)], a.ty)
         if isinstance(a, str) and isinstance(b, str):
             return f"(ite {c} {a} {b})"
         raise Reject(f"line {line}: the branches of an if-expression differ in shape")
@@ -1175,6 +1364,10 @@ class VCGen:
         takes its element type from ty, so [] and [1, 2] fit any array type."""
         if is_arr(ty) and e[0] in ("arr", "rep"):
             return self.arrlit(e, ty, st, mode, extra)
+        if is_coll(ty) and e[0] == "coll":
+            return self.colllit(e, ty, st, mode, extra)
+        if is_coll(ty) and e[0] in ("add", "remove"):
+            return self.fit(self.addrem(e, st, mode, extra, ty), ty, e[1])
         return self.fit(self.ev(e, st, mode, None, extra), ty, e[1])
 
     def arrlit(self, e, ty, st, mode, extra):
@@ -1196,6 +1389,30 @@ class VCGen:
         for j, x in enumerate(e[2]):
             t = f"(store {t} {j} {self.pack(self.val(x, st, mode, el, extra), el, line)})"
         return Arr(t, str(len(e[2])), el)
+
+    def colllit(self, e, ty, st, mode, extra):
+        """{}, {k: v, ...} or {x, ...} as a value of type ty: the keys inserted in order."""
+        _, line, kind, keys, vals = e
+        if kind != "empty" and kind != ty[0]:
+            raise Reject(f"line {line}: a {kind} literal where a {show_ty(ty)} is expected")
+        c = self.empty(ty)
+        for j, k in enumerate(keys):
+            k = self.key(k, ty, st, mode, line, extra)
+            v = None
+            if ty[0] == "map":
+                self.scalar_ok(vals[j], ty[2], st, extra, line, "value")
+                v = self.pack(self.val(vals[j], st, mode, ty[2], extra), ty[2], line)
+            c = self.insert(c, k, v)
+        return c
+
+    def addrem(self, e, st, mode, extra, ty=None):
+        """add(s, x) and remove(c, k)."""
+        tag, line = e[0], e[1]
+        c = self.ev(e[2], st, mode, None, extra) if ty is None else self.val(e[2], st, mode, ty, extra)
+        if not isinstance(c, Coll) or (tag == "add" and c.ty[0] != "set"):
+            raise Reject(f"line {line}: {tag} takes a {'set' if tag == 'add' else 'map or set'} first")
+        k = self.key(e[3], c.ty, st, mode, line, extra)
+        return self.insert(c, k) if tag == "add" else self.delete(c, k)
 
     def ev(self, e, st, mode, what=None, extra=None):
         """Evaluate e to an SMT-LIB term (an Arr for an array, a Rec for a struct).
@@ -1237,7 +1454,14 @@ class VCGen:
                 finally:
                     st.guards.pop()
                 return f"({ {'&&': 'and', '||': 'or', '==>': '=>'}[op] } {a} {b})"
+            if op == "in":
+                k_e, c = e[3], sub(e[4])
+                if not isinstance(c, Coll):
+                    raise Reject(f"line {line}: in asks a map or a set")
+                return f"(select {c[0]} {self.key(k_e, c.ty, st, mode, line, extra)})"
             a, b = sub(e[3]), sub(e[4])
+            if isinstance(a, Coll) or isinstance(b, Coll):
+                raise Reject(f"line {line}: maps and sets are not compared with {op}; ask about keys with in")
             if isinstance(a, tuple) or isinstance(b, tuple):
                 raise Reject(f"line {line}: arrays are compared element by element")
             if op in ("==", "!=") and (isinstance(a, Rec) or isinstance(b, Rec)):
@@ -1256,7 +1480,14 @@ class VCGen:
             if op in ("+", "-", "*"):
                 return self.machine(f"({op} {a} {b})", e, st, mode, extra)
         if tag == "idx":
-            a, i = sub(e[2]), sub(e[3])
+            a = sub(e[2])
+            if isinstance(a, Coll):
+                if a.ty[0] != "map":
+                    raise Reject(f"line {line}: a set can't be indexed; ask k in s")
+                k = self.key(e[3], a.ty, st, mode, line, extra)
+                self.safe(st, mode, f"(select {a[0]} {k})", "key in map", line)
+                return self.unpack(f"(select {a[2]} {k})", a.ty[2])
+            i = sub(e[3])
             if not isinstance(a, Arr):
                 raise Reject(f"line {line}: only arrays can be indexed")
             i = self.sc(i, line)
@@ -1325,6 +1556,10 @@ class VCGen:
             return f"(exists ({binders}) (and {r} {b}))"
         if tag in ("arr", "rep"):
             return self.arrlit(e, self.ty(e, st.types, extra), st, mode, extra)
+        if tag == "coll":
+            return self.colllit(e, self.ty(e, st.types, extra), st, mode, extra)
+        if tag in ("add", "remove"):
+            return self.addrem(e, st, mode, extra)
         if tag == "call":
             return self.call(e, st, mode, extra)
         raise Reject(f"line {line}: cannot verify {tag}")
@@ -1335,6 +1570,8 @@ class VCGen:
             return [v[0], v[1]]
         if isinstance(v, Rec):
             return [x for f in v for x in self.leaves(v[f])]
+        if isinstance(v, Coll):
+            return list(v)
         return [v]
 
     def leaf_sorts(self, ty):
@@ -1342,6 +1579,9 @@ class VCGen:
             return [f"(Array Int {self.sort(elem_of(ty))})", "Int"]
         if is_st(ty):
             return [x for _, ft in self.sdef(ty[1]) for x in self.leaf_sorts(ft)]
+        if is_coll(ty):
+            return [f"(Array {ksort(ty)} Bool)", "Int"] + ([f"(Array {ksort(ty)} {self.sort(ty[2])})"]
+                                                          if ty[0] == "map" else [])
         return ["Bool" if ty == "bool" else "Int"]
 
     def from_leaves(self, ty, it):
@@ -1349,6 +1589,8 @@ class VCGen:
             return Arr(next(it), next(it), elem_of(ty))
         if is_st(ty):
             return Rec(ty[1], [(f, self.from_leaves(ft, it)) for f, ft in self.sdef(ty[1])])
+        if is_coll(ty):
+            return Coll([next(it) for _ in range(len(ty))], ty)
         return next(it)
 
     def papp(self, g, args, line):

@@ -51,9 +51,13 @@ def _sites(body):
                 and s.value.ty != ARR and not (isinstance(s.value, ArrLit) and not s.value.elems):
             sites.append(("return-empty", si, None, f"line {s.line}: `return {show(s.value)}` -> `return []`"))
         ei = 0
+        # the condition and the step a for loop writes for itself are not the user's code
+        own = getattr(s, "for_step", False) or getattr(s, "for_var", None) is not None
         for root in _code_exprs(s):
             for e in walk_expr(root):
-                if isinstance(e, Binary) and e.op in CMP:
+                if own:
+                    pass
+                elif isinstance(e, Binary) and e.op in CMP:
                     sites.append(("op", si, ei, f"line {e.line}: `{e.op}` -> `{CMP[e.op]}` in `{show(e)}`"))
                 elif isinstance(e, Binary) and e.op in ARITH:
                     sites.append(("op", si, ei, f"line {e.line}: `{e.op}` -> `{ARITH[e.op]}` in `{show(e)}`"))
@@ -170,5 +174,57 @@ def mutation_report(prog, fn: Fn, limit: int = 14, timeout_ms: int = 3000):
             entry["equivalence_bounded"] = any(isinstance(x, While) for x in walk_stmts(fn.body))
             if inputs is not None:
                 entry["differs_on"] = inputs
+            if verdict == "undecided":
+                # the solver timed out on the broken body: running it can still
+                # show a contract failing, which is as good a rejection
+                hit = _run_kills(prog, fn, body, inputs)
+                if hit is not None:
+                    entry.update(verdict="killed", killed_by=[hit], killed_by_test=True)
+                    for k in ("equivalence", "equivalence_bounded", "differs_on"):
+                        entry.pop(k, None)
         out.append(entry)
     return out
+
+
+RUN_KINDS = {"postcondition": "ensures", "loop invariant": "loop invariant is preserved",
+             "precondition": "precondition of a call", "termination": "loop measure goes down",
+             "assertion": "assert", "missing key": "key in map", "index out of bounds": "index in bounds",
+             "division by zero": "no division by zero", "i64 overflow": "no i64 overflow"}
+SAFETY = {"missing key", "index out of bounds", "division by zero", "i64 overflow", "assertion"}
+
+
+def _run_kills(prog, fn, body, hint=None, cases=150):
+    """The kind of contract a run of the broken body breaks, or None."""
+    from .interp import Interp, Violation, OutOfFuel
+    from .testing import gen_value, uses_text
+    from .lang import Program
+    mfn = copy.copy(fn)
+    mfn.body = body
+    mprog = Program(dict(prog.fns), prog.source, prog.structs)
+    mprog.fns[fn.name] = mfn
+    rng = random.Random(f"mutrun:{fn.name}")
+    text = uses_text(prog)
+    tries = [hint] if hint else []
+    tries += [None] * cases
+    for inputs in tries:
+        if inputs is None:
+            inputs = {p: gen_value(rng, t, prog.structs, text) for p, t in fn.params}
+        args = [copy.deepcopy(inputs[p]) for p, _ in fn.params]
+        try:
+            env = dict(zip([p for p, _ in fn.params], copy.deepcopy(args)))
+            if not all(Interp(prog, fuel=20_000).ev(c.expr, env, fn) for c in fn.requires):
+                continue
+        except Exception:
+            continue
+        # first with loop invariants unchecked, so a broken result shows as the ensures failing
+        for skip in (True, False):
+            it = Interp(mprog, fuel=50_000)
+            it.no_invariants = skip
+            try:
+                it.call(fn.name, copy.deepcopy(args))
+            except Violation as v:
+                if v.fn == fn.name and v.kind in RUN_KINDS and not (v.kind in SAFETY and fn.panic):
+                    return RUN_KINDS[v.kind]
+            except Exception:
+                pass
+    return None

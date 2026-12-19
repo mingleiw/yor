@@ -134,10 +134,19 @@ proved fn index_of(a: [int], x: int) -> int
   its effects; recursion in a proved function needs `decreases`. `..` binds
   looser than `+`; a quantifier's body runs to the end of the expression, so
   parenthesize it when anything follows.
-- **Not in yor:** maps, sets, floats, `break`, casts, `c ? a : b`, `<==>`,
+- **Maps and sets:** `{K: V}` and `{K}` with K = int, i64 or bool, V anything.
+  `{}` (empty, takes its type from where it is used), `{1: 10, 2: 20}`,
+  `{1, 2}`, `k in c`, `m[k]` (needs `k in m`, checked like an array index),
+  `m[k] = v;` (insert or overwrite), `add(s, x)`, `remove(c, k)`, `len(c)`.
+  They are values like arrays. Quantifiers range over integers, not keys, so
+  state facts about the keys you will look up:
+  `invariant forall k in 0..len(a): a[k] in m ==> m[a[k]] >= 1`, or for
+  two-sum, about `target - a[k]` for the k still to come. A map parameter's
+  `len` is only known to be >= 0; maps you build have exact sizes.
+- **Not in yor:** iterating over a map's keys, floats, `break`, casts, `c ? a : b`, `<==>`,
   `sum`/`count` quantifiers (write a recursive pure fn), induction proofs.
   `yor build` compiles only int, i64, bool and `[int]` without
-  if-expressions or recursive pure calls at run time; other programs stop at
+  maps, sets, if-expressions or recursive pure calls at run time; other programs stop at
   `done`. Say what a contract can't state instead of faking it.
 
 ### Executable specs

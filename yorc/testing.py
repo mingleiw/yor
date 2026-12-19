@@ -19,7 +19,7 @@ MAX_GEN_LEN = 64       # longest array the generator makes to meet a length boun
 
 # runtime checks that stop the program: allowed where the effect row says panic
 ABORTS = {"panic", "i64 overflow", "division by zero", "index out of bounds", "assertion",
-          "negative array length"}
+          "negative array length", "missing key"}
 
 
 def allowed_stop(prog: Program, v: Violation) -> bool:
@@ -60,6 +60,13 @@ def gen_value(rng: random.Random, ty, structs=None, text=False, length=None):
         return [gen_value(rng, ty.elem, structs, text) for _ in range(n)]
     if is_struct(ty):
         return {f: gen_value(rng, t, structs, text) for f, t in structs[ty.sname].fields}
+    if ty is not None and ty.name in ("map", "set"):
+        from .interp import YMap, YSet
+        n = rng.randint(0, 5)
+        keys = [rng.random() < 0.5 if ty.key == BOOL else rng.randint(-8, 8) for _ in range(n)]
+        if ty.name == "set":
+            return YSet(keys)
+        return YMap({k: gen_value(rng, ty.elem, structs, text) for k in keys})
     if ty == BOOL:
         return rng.random() < 0.5
     if ty == INT:

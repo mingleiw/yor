@@ -44,6 +44,7 @@ import re
 import tempfile
 
 from .lang import Program, calls_of, code_calls_of
+from .interp import jsonable as _jsonable, from_json as _from_json
 
 FORMAT = 2
 _TOOLCHAIN = None
@@ -224,7 +225,7 @@ class Cache:
         key = _key(kind, name, deps, self.options, self.tools, effect_rows(prog, deps), struct_texts(prog))
         try:
             with open(self._file(key)) as fh:
-                rec = json.load(fh)
+                rec = json.load(fh, object_hook=_from_json)
         except (OSError, ValueError):
             self.misses[kind] += 1
             return None
@@ -251,7 +252,7 @@ class Cache:
     def get_vc(self, vc_sha: str, timeout_ms: int):
         try:
             with open(self._file(self._vc_key(vc_sha, timeout_ms))) as fh:
-                rec = json.load(fh)
+                rec = json.load(fh, object_hook=_from_json)
             return rec["value"] if rec.get("vc") == vc_sha else None
         except (OSError, ValueError, KeyError):
             return None
@@ -265,7 +266,7 @@ class Cache:
             os.makedirs(os.path.dirname(target), exist_ok=True)
             fd, tmp = tempfile.mkstemp(dir=os.path.dirname(target), suffix=".tmp")
             with os.fdopen(fd, "w") as fh:
-                json.dump(rec, fh, sort_keys=True)
+                json.dump(rec, fh, sort_keys=True, default=_jsonable)
             os.replace(tmp, target)
         except OSError:
             pass    # a cache that can't be written only costs time

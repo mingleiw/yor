@@ -21,6 +21,7 @@ from .interp import Interp, Violation, OutOfFuel
 from .testing import gen_value, allowed_stop
 from .verify import static_depth
 from .lang import show
+from .interp import jsonable as _jsonable
 
 TRAP_EXIT = 70
 OOM_EXIT = 71
@@ -399,5 +400,5 @@ def build(prog: Program, path: str, force=False):
     }
     if ok:
         with open(base + ".build.json", "w") as fh:
-            json.dump(cert, fh, indent=2, sort_keys=True)
+            json.dump(cert, fh, indent=2, sort_keys=True, default=_jsonable)
     return ok, lines, cert

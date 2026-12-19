@@ -22,7 +22,7 @@ import z3
 from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call,
                    Quant, ArrLit, ArrRepeat, Let, Assign, AssignIndex, If, While, Return, Assert,
                    Print, ExprStmt, Panic, INT, I64, BOOL, ARR, VOID, YorError, Field, StructLit, AssignPath,
-                   is_arr, is_struct, Cond)
+                   is_arr, is_struct, Cond, is_map, is_coll, SetLit, MapLit, CollOp)
 from .values import Values
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
@@ -46,7 +46,7 @@ def default(ty, structs=None):
 
 def ite(c, a, b):
     if isinstance(a, tuple):
-        return (z3.If(c, a[0], b[0]), z3.If(c, a[1], b[1]))
+        return tuple(z3.If(c, x, y) for x, y in zip(a, b))
     if isinstance(a, dict):
         return {f: ite(c, a[f], b[f]) for f in a}
     return z3.If(c, a, b)
@@ -63,7 +63,7 @@ def flat(v):
 def sorts(ty, structs=None):
     if ty == ARR:
         return [z3.ArraySort(z3.IntSort(), z3.IntSort()), z3.IntSort()]
-    if is_arr(ty) or is_struct(ty):
+    if is_arr(ty) or is_struct(ty) or is_coll(ty):
         return Values(structs).flat_sorts(ty)
     return [z3.BoolSort() if ty == BOOL else z3.IntSort()]
 
@@ -173,6 +173,11 @@ class SX:
             v = self.ev(s.value, st, st.active)
             old = st.env.get(s.name)
             st.env[s.name] = v if old is None else ite(st.active, v, old)
+        elif isinstance(s, AssignIndex) and is_map(self.var_type(s.name)):
+            k = self.ev(s.idx, st, st.active)
+            v = self.ev(s.value, st, st.active)
+            old = st.env[s.name]
+            st.env[s.name] = ite(st.active, self.vals.insert(self.var_type(s.name), old, k, v), old)
         elif isinstance(s, AssignIndex):
             arr, n = st.env[s.name]
             i = self.ev(s.idx, st, st.active)
@@ -235,6 +240,19 @@ class SX:
             raise YorError(f"symexec: unsupported {type(s).__name__}", s.line)
         return st
 
+    def coll(self, e, sub):
+        if isinstance(e, CollOp):
+            c, key = sub(e.coll), sub(e.key)
+            return self.vals.insert(e.ty, c, key) if e.op == "add" else self.vals.remove(e.ty, c, key)
+        out = self.vals.default(e.ty)
+        if isinstance(e, SetLit):
+            for x in e.elems:
+                out = self.vals.insert(e.ty, out, sub(x))
+        else:
+            for k, x in zip(e.keys, e.values):
+                out = self.vals.insert(e.ty, out, sub(k), sub(x))
+        return out
+
     def put(self, ty, cur, path, v, st):
         if not path:
             return v
@@ -243,6 +261,13 @@ class SX:
             out = dict(cur)
             out[step] = self.put(dict(self.vals.fields(ty))[step], cur[step], path[1:], v, st)
             return out
+        if is_map(ty):
+            key = self.ev(step, st, st.active)
+            if len(path) == 1:
+                return self.vals.insert(ty, cur, key, v)
+            self.error(st, st.active, z3.Not(z3.Select(cur[0], key)))
+            inner = self.put(ty.elem, self.vals.lookup(ty, cur, key), path[1:], v, st)
+            return self.vals.insert(ty, cur, key, inner)
         arr, n = cur
         i = self.ev(step, st, st.active)
         self.error(st, st.active, z3.Not(z3.And(i >= 0, i < n)))
@@ -288,6 +313,8 @@ class SX:
                 a = sub(e.left)
                 return z3.Or(a, sub(e.right, z3.And(g, z3.Not(a))))
             a, b = sub(e.left), sub(e.right)
+            if op == "in":
+                return z3.Select(b[0], a)
             if op in ("==", "!=") and is_struct(e.left.ty):
                 same = self.vals.eq(e.left.ty, a, b)
                 return same if op == "==" else z3.Not(same)
@@ -305,6 +332,12 @@ class SX:
             if op == "+": return self.rng(a + b, e, st, g)
             if op == "-": return self.rng(a - b, e, st, g)
             if op == "*": return self.rng(a * b, e, st, g)
+        if isinstance(e, Index) and is_map(e.arr.ty):
+            c, key = sub(e.arr), sub(e.idx)
+            self.error(st, g, z3.Not(z3.Select(c[0], key)))
+            return self.vals.lookup(e.arr.ty, c, key)
+        if isinstance(e, (SetLit, MapLit, CollOp)):
+            return self.coll(e, sub)
         if isinstance(e, Index):
             arr, n = sub(e.arr)
             i = sub(e.idx)
@@ -400,7 +433,7 @@ class SX:
             fl = self.uf(callee, "retlen", z3.IntSort())
             r = (fa(*flat_args), fl(*flat_args)) if flat_args else (z3.Const(f"call_{callee.name}_ret", sorts(ARR)[0]),
                                                                     z3.Int(f"call_{callee.name}_retlen"))
-        elif is_arr(callee.ret) or is_struct(callee.ret):
+        elif is_arr(callee.ret) or is_struct(callee.ret) or is_coll(callee.ret):
             terms = []
             for k, srt in enumerate(self.vals.flat_sorts(callee.ret)):
                 terms.append(self.uf(callee, f"ret{k}", srt)(*flat_args) if flat_args
@@ -437,6 +470,8 @@ class SX:
             return z3.Not(v) if e.op == "!" else -v
         if isinstance(e, Binary):
             a, b = sub(e.left), sub(e.right)
+            if e.op == "in":
+                return z3.Select(b[0], a)
             if e.op in ("==", "!=") and is_struct(e.left.ty):
                 same = self.vals.eq(e.left.ty, a, b)
                 return same if e.op == "==" else z3.Not(same)
@@ -444,6 +479,10 @@ class SX:
                     "==": lambda: a == b, "!=": lambda: a != b, "<": lambda: a < b, "<=": lambda: a <= b,
                     ">": lambda: a > b, ">=": lambda: a >= b, "+": lambda: a + b, "-": lambda: a - b,
                     "*": lambda: a * b, "/": lambda: a / b, "%": lambda: a % b}[e.op]()
+        if isinstance(e, Index) and is_map(e.arr.ty):
+            return self.vals.lookup(e.arr.ty, sub(e.arr), sub(e.idx))
+        if isinstance(e, (SetLit, MapLit, CollOp)):
+            return self.coll(e, sub)
         if isinstance(e, Index):
             return self.vals.unpack(e.ty, z3.Select(sub(e.arr)[0], sub(e.idx)))
         if isinstance(e, Len):
@@ -505,7 +544,7 @@ SX.pure_app = _pure_app
 
 
 def same_value(ty, a, b, structs=None):
-    if ty != ARR and (is_arr(ty) or is_struct(ty)):
+    if ty != ARR and (is_arr(ty) or is_struct(ty) or is_coll(ty)):
         return Values(structs).same(ty, a, b)
     if ty == ARR:
         k = z3.Int(_n("k"))
@@ -518,7 +557,7 @@ def model_inputs(m, fn, params, structs=None):
     out = {}
     for p, t in fn.params:
         v = params[p]
-        if t != ARR and (is_arr(t) or is_struct(t)):
+        if t != ARR and (is_arr(t) or is_struct(t) or is_coll(t)):
             out[p] = Values(structs).value(m, t, v)
         elif t == ARR:
             n = max(0, min(m.eval(v[1], model_completion=True).as_long(), 24))

@@ -11,7 +11,7 @@ import copy
 import dataclasses
 
 from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call, Quant,
-                   ArrLit, ArrRepeat, show, Field, StructLit, Cond)
+                   ArrLit, ArrRepeat, show, Field, StructLit, Cond, SetLit, MapLit, CollOp)
 from . import effects as fx
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
@@ -24,7 +24,7 @@ CLAIM_WORDS = {"proved": "claims a machine-checked proof",
                "draft": "makes no claim yet (draft)"}
 
 EXPR_TYPES = (Var, Result, Steps, IntLit, BoolLit, Unary, Binary, Index, Len, Call, Quant, ArrLit, ArrRepeat,
-              Field, StructLit, Cond)
+              Field, StructLit, Cond, SetLit, MapLit, CollOp)
 
 
 # ---------------------------------------------------------------- contracts in English
@@ -46,8 +46,11 @@ def noun(e) -> str:
         if isinstance(e.obj, Result):
             return f"the result's {e.name}"
         return show(e)
-    if isinstance(e, (StructLit, ArrLit, ArrRepeat)):
+    if isinstance(e, (StructLit, ArrLit, ArrRepeat, SetLit, MapLit)):
         return show(e)
+    if isinstance(e, CollOp):
+        return (f"{noun(e.coll)} with {noun(e.key)} added" if e.op == "add"
+                else f"{noun(e.coll)} without {noun(e.key)}")
     if isinstance(e, Cond):
         return f"({noun(e.then)} if {sentence(e.cond)}, otherwise {noun(e.els)})"
     n = _num(e)
@@ -93,6 +96,8 @@ def sentence(e) -> str:
                 (isinstance(e.right, Quant) or e.right.op in CMP_WORDS or e.right.op in ("&&", "||", "!", "==>")):
             how = "exactly when" if e.op == "==" else "exactly when it is not the case that"
             return f"{noun(e.left)} is true {how} {sentence(e.right)}"
+        if e.op == "in":
+            return f"{noun(e.left)} is in {noun(e.right)}"
         if e.op in CMP_WORDS:
             return f"{noun(e.left)} {CMP_WORDS[e.op]} {noun(e.right)}"
         if e.op == "&&":

@@ -374,9 +374,12 @@ class SX:
         args = [self.ev(a, st, g) for a in e.args]
         if callee.status == "pure":
             if callee.rec_group:
-                return self.pure_app(callee, args)
-            env = {p: a for (p, _), a in zip(callee.params, args)}
-            return self.spec(callee.pure_body, env)
+                v = self.pure_app(callee, args)
+            else:
+                env = {p: a for (p, _), a in zip(callee.params, args)}
+                v = self.spec(callee.pure_body, env)
+            # the body is mathematics; an i64 result used by code must fit
+            return self.rng(v, e, st, g) if callee.ret == I64 and not self.bv else v
         flat_args = [x for a in args for x in flat(a)]
         cenv = {p: a for (p, _), a in zip(callee.params, args)}
         if self.contracts:

@@ -285,9 +285,11 @@ def verdict(claim, e, cases):
 
 # ---------------------------------------------------------------- done
 
-def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_root=None, require_proofs=False, jobs=1):
+def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_root=None, require_proofs=False, jobs=1,
+         z3_only=False):
     """Returns (ok, lines, certificate)."""
     lines, problems, warnings = [], [], []
+    z3_alone = []           # VCs accepted on Z3's proof alone (--z3-only)
     src_sha = sha(prog.source)
     if ledger is None:
         return False, ["Not done: there is no evidence ledger. Run `yor check` first."], None
@@ -343,9 +345,13 @@ def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_
                         if second:
                             warnings.append(f"{name}: cvc5 could not confirm {o}; Z3 proved it and the second "
                                             f"encoding agrees")
+                        elif z3_only:
+                            # --z3-only: accept Z3's proof alone, even without the bounded re-check
+                            z3_alone.append(f"{name}: {o}")
                         else:
                             problems.append(f"{name}: only Z3 proved {o} (cvc5 could not confirm it) and the "
-                                            f"independent bounded re-check did not hold")
+                                            f"independent bounded re-check did not hold; pass --z3-only to "
+                                            f"accept Z3's proof alone")
 
     # 2. every claim must be backed, and every function must carry a claim
     acceptable = {"PROVED", "ASSUMED", "DEFINITION"} | ({"TESTED"} if allow_tested else set())
@@ -387,13 +393,31 @@ def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_
             eq = m.get("equivalence")
             if eq == "equivalent":
                 continue    # proved harmless (for runs of up to 4 loop iterations)
-            if eq == "different":
+            if eq == "different" and m["verdict"] == "undecided":
+                warnings.append(f"{name}: a changed body ({m['mutant']}) behaves differently on "
+                                f"{fmt(m['differs_on'])}, and the solver ran out of time deciding whether your "
+                                f"contract rejects it. Usually it does; a re-run under less load may settle it.")
+            elif eq == "different":
                 warnings.append(f"{name}: the contract accepts a changed body that behaves differently "
                                 f"({m['mutant']}; it differs on {fmt(m['differs_on'])}). The contract leaves this open.")
             else:
                 warnings.append(f"{name}: a changed body still passes its contract ({m['mutant']}), and Z3 could "
                                 f"not decide whether the change matters.")
 
+    from .verify import ensures_underdetermined
+    for name, f in fresh["functions"].items():
+        if f["verdict"] != "PROVED" or any(m["verdict"] != "killed" and m.get("equivalence") == "different"
+                                           for m in f["strength"].get("mutants", [])):
+            continue
+        u = ensures_underdetermined(prog, fns[name])
+        if u:
+            ins, r1, r2 = u
+            warnings.append(f"{name}: its ensures allows more than one result on {fmt(ins)} "
+                            f"(both {r1} and {r2} satisfy it). Fine if the task allows either; otherwise "
+                            f"the ensures is too weak.")
+    for z in z3_alone:
+        warnings.append(f"{z}: accepted on Z3's proof alone (--z3-only); no second solver or checked "
+                        f"proof confirms it")
     assumptions = sorted({a for f in fresh["functions"].values() for a in f.get("assumptions", [])})
     ok = not problems
     lines.append("DONE" if ok else "NOT DONE")
@@ -452,6 +476,7 @@ def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_
             "verdicts": {n: f["verdict"] for n, f in fresh["functions"].items()},
             "assumptions": {a: fns[a].trust_reason for a in assumptions},
             "warnings": warnings,
+            "z3_only": z3_alone,
             "does_not_prove": NOT_PROVED,
             "trusted_base": TRUSTED_BASE,
             "separate_checker": {n: {k: r[k] for k in ("vcs", "proof", "solvers")} for n, r in indep.items()},

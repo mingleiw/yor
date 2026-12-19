@@ -478,7 +478,7 @@ class Parse:
         for o in ("==", "!=", "<=", ">=", "<", ">"):
             if self.is_(o):
                 line = self.take(o)[2]
-                e = ("bin", line, o, e, self.sum_())
+                e = ("bin", line, o, e, self.neg() if self.is_("!") else self.sum_())   # a == !b
                 if any(self.is_(x) for x in ("==", "!=", "<=", ">=", "<", ">")):
                     raise Reject(f"line {line}: chained comparison")
                 break
@@ -1424,19 +1424,24 @@ class VCGen:
                 m = self.sc(self.ev(g["dec"], State(dict(cenv), [], types=ctypes), ASSUME), line)
                 self.must(st, f"(and (>= {m} 0) (< {m} {self.dec0}))", "recursion measure goes down", line)
             if g.get("group"):
-                return self.papp(g, args, line)
-            depth = getattr(self, "_inline", 0)
-            if depth > 64:
-                raise Reject(f"pure function {name} expands forever")
-            self._inline = depth + 1
-            if mode == CODE:
-                self._what = f"'{name}' is well-defined"
-            try:
-                guards = st.guards if pre is None else st.guards + [pre]
-                return self.val(g["pure"], State(cenv, st.facts, guards, st.bound, ctypes),
-                                CHECK if mode == CODE else mode, g["ret"])
-            finally:
-                self._inline = depth
+                t = self.papp(g, args, line)
+            else:
+                depth = getattr(self, "_inline", 0)
+                if depth > 64:
+                    raise Reject(f"pure function {name} expands forever")
+                self._inline = depth + 1
+                if mode == CODE:
+                    self._what = f"'{name}' is well-defined"
+                try:
+                    guards = st.guards if pre is None else st.guards + [pre]
+                    t = self.val(g["pure"], State(cenv, st.facts, guards, st.bound, ctypes),
+                                 CHECK if mode == CODE else mode, g["ret"])
+                finally:
+                    self._inline = depth
+            if mode == CODE and g["ret"] == "i64":
+                # a pure body is mathematics; where code uses its i64 result, it must fit
+                self.runtime(st, in_i64(t), "no i64 overflow", line)
+            return t
         if mode != CODE:
             raise Reject(f"line {line}: a contract calls non-pure {name}")
         assume = lambda x: self.sc(self.ev(x, State(dict(cenv), [], types=ctypes), ASSUME), line)

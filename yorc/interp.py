@@ -6,7 +6,8 @@ import sys
 
 from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call,
                    Quant, ArrLit, ArrRepeat, Let, Assign, AssignIndex, If, While, Return, Assert,
-                   Print, ExprStmt, Panic, I64, YorError, Field, StructLit, AssignPath, show_path, Cond)
+                   Print, ExprStmt, Panic, I64, YorError, Field, StructLit, AssignPath, show_path, Cond,
+                   Expr)
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
 
@@ -125,6 +126,52 @@ def emod(a, b):
     return a % abs(b)
 
 
+def _mark_expr(e):
+    """Flag every node of a contract expression: there i64 arithmetic is
+    mathematical (never overflows), exactly as the prover reads it."""
+    if isinstance(e, Expr):
+        e._math = True
+        for v in vars(e).values():
+            if isinstance(v, Expr):
+                _mark_expr(v)
+            elif isinstance(v, list):
+                for x in v:
+                    _mark_expr(x)
+
+
+def _mark_stmts(stmts):
+    for s in stmts or ():
+        if isinstance(s, Assert):
+            _mark_expr(s.cond)
+        elif isinstance(s, While):
+            for inv in s.invariants:
+                _mark_expr(inv.expr if hasattr(inv, "expr") else inv)
+            _mark_expr(s.decreases)
+            _mark_stmts(s.body)
+        elif isinstance(s, If):
+            _mark_stmts(s.then)
+            _mark_stmts(s.els)
+
+
+_UNMARKED = object()
+
+
+def mark_spec(prog):
+    """Contracts, invariants, asserts, measures and pure bodies are
+    specifications: the prover reads their arithmetic as mathematical
+    integers, so run-time checks of them must too (otherwise a correct
+    proof meets a test that "overflows" in the ensures: a false CONFLICT)."""
+    for fn in prog.fns.values():
+        if getattr(fn, "_spec_marked", _UNMARKED) is fn.body:
+            continue      # (a pure fn's body is None, so the default must not be None)
+        for c in list(fn.requires) + list(fn.ensures):
+            _mark_expr(c.expr)
+        for x in (fn.decreases, fn.pure_body, fn.bound_steps, fn.bound_depth):
+            _mark_expr(x)
+        _mark_stmts(fn.body)
+        fn._spec_marked = fn.body
+
+
 class TreeInterp:
     """The reference interpreter: walks the AST directly. `Interp` below
     runs the same semantics from closures compiled once per node, and
@@ -146,6 +193,7 @@ class TreeInterp:
         self.depth = 0
         self.steps = [0]      # per active frame: loop iterations + calls so far
         self.deep = [0]       # per active frame: deepest call chain below, in frames
+        mark_spec(prog)
 
     def tick(self):
         self.fuel -= 1
@@ -386,11 +434,13 @@ class TreeInterp:
                 return [vcopy(v) for _ in range(n)]
             return [v] * n
         if isinstance(e, Call):
-            return self.call(e.name, [self.ev(a, env, fn) for a in e.args])
+            v = self.call(e.name, [self.ev(a, env, fn) for a in e.args])
+            # a pure body is mathematics; its i64 result must still fit where code uses it
+            return self.wrap(v, e, fn) if getattr(e, "ty", None) == I64 else v
         raise YorError(f"cannot evaluate {type(e).__name__}", e.line)
 
     def wrap(self, v, e, fn):
-        if e.ty == I64 and not I64_MIN <= v <= I64_MAX:
+        if e.ty == I64 and not getattr(e, "_math", False) and not I64_MIN <= v <= I64_MAX:
             raise Violation("i64 overflow", fn.name, e.line, f"value {v} does not fit in i64")
         return v
 
@@ -447,7 +497,7 @@ def _compile_expr(e):
         return lambda it, env, fn: env["\0result"]
     if isinstance(e, Steps):
         return lambda it, env, fn: it.steps[-1]
-    i64 = getattr(e, "ty", None) == I64
+    i64 = getattr(e, "ty", None) == I64 and not getattr(e, "_math", False)
     if isinstance(e, Unary):
         a = _cx(e.arg)
         if e.op == "!":
@@ -573,6 +623,14 @@ def _compile_expr(e):
         return rep
     if isinstance(e, Call):
         name, gs = e.name, [_cx(a) for a in e.args]
+        if i64:
+            # a pure body is mathematics; its i64 result must still fit where code uses it
+            def call64(it, env, fn):
+                v = it.call(name, [g(it, env, fn) for g in gs])
+                if not I64_MIN <= v <= I64_MAX:
+                    _ovf(e, v, fn)
+                return v
+            return call64
         return lambda it, env, fn: it.call(name, [g(it, env, fn) for g in gs])
 
     def unknown(it, env, fn):

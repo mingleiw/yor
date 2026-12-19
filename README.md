@@ -16,7 +16,7 @@ It is a prototype written in Python on top of the Z3 and cvc5 SMT solvers. It ha
 - **one effects clause** (`effects { io, panic, diverge, leak, steps <= e, depth <= e }`) that every part of the toolchain reads the same way: the verifier, the tests, the separate checker, the cache and the compiler;
 - **incremental checking**: evidence is cached per function under a hash of exactly what it depends on, checked in parallel, and kept warm by `yor watch`;
 - **executable specs**: the brute-force reference an agent would write anyway is written in yor, as a recursive `pure fn` with `if c then a else b`, and promised with `ensures result == ref(...)`; `yor check` tests the code against it on every run and proves it where it can (see "Executable specs" below);
-- **explanations an agent can act on**: smallest counterexamples, traces, invariant suggestions that are checked before they are offered, and JSON output, with a skill file for coding agents.
+- **explanations an agent can act on**: `yor next` runs the whole loop in one command and answers with one JSON object (`ERROR`, `FIX`, `NOT_DONE` or `DONE`, and the next edit in one sentence); smallest counterexamples, traces, invariant suggestions that are checked before they are offered, and a skill file for coding agents.
 
 See "What is proved, and what is still trusted" below.
 
@@ -44,6 +44,7 @@ test generator had produced outside the stated specs, which the other languages 
 ```sh
 python3 -m pip install z3-solver cvc5   # tested with z3 5.5.0, cvc5 1.5.0, Python 3.13, gcc 13 on x86-64 Linux
 cargo install carcara --locked          # optional: the proof checker for proof certificates (tested with 1.2.0)
+python3 -m yorc next examples/loops.yor     # the agent loop in one command: check, then explain or done (JSON)
 python3 -m yorc check examples/loops.yor    # collect evidence, write examples/loops.ledger.json
 python3 -m yorc done examples/loops.yor     # re-derive it in a fresh process and gate on it
 python3 -m yorc explain examples/loops.yor  # every contract, effect and failure in plain English (--json for agents)
@@ -53,10 +54,27 @@ python3 -m yorc build examples/compiled.yor # compile, check the machine code, r
 python3 -m yorc check examples/arrays.yor && python3 -m yorc done examples/arrays.yor && python3 -m yorc build examples/arrays.yor
 python3 -m yorc check examples/stops.yor && python3 -m yorc done examples/stops.yor && python3 -m yorc build examples/stops.yor
 python3 -m yorc watch examples/loops.yor    # re-check on every save, reusing unchanged evidence
-python3 -m unittest discover -s tests       # 166 end-to-end tests, about 7 minutes
+python3 -m unittest discover -s tests       # 186 end-to-end tests, about 7 minutes
 ```
 
 Run these from the folder that holds `yorc/`. The `yor` script does the same as `python3 -m yorc` once it is executable (`chmod +x yor`).
+
+## The agent loop: `yor next`
+
+A coding agent runs one command after every edit and does what it says:
+
+```sh
+python3 -m yorc next F.yor    # check (reusing cached evidence), then explain or run the done gate
+```
+
+| `status` | Meaning | Fields to read |
+|---|---|---|
+| `ERROR` | the file doesn't parse or type-check | `error`, `line`, `source_line`, `hint` (guessed syntax such as casts, `?:`, `<==>` or a `sum` quantifier is answered with the real yor form) |
+| `FIX` | a verdict failed, or a tested function is `WEAK` | `problems`: smallest failing input, what running it does, a next step, sometimes a checked fix |
+| `NOT_DONE` | every verdict passed, `done` still blocks | `blocking`, and the mutants when no broken body ever failed the ensures |
+| `DONE` | the certificate is written | `verdicts`, `definitions` (recursive pure fns proved to terminate), `for_human`, `contract_gaps` |
+
+Every answer has `next`, one sentence naming the edit to make; the exit code is 0 only for `DONE`. `--text` prints it for people, `--allow-tested` and `--z3-only` pass through to `done`, and `--fuel N` to the tests.
 
 ## The language in one example
 
@@ -86,6 +104,7 @@ proved fn binary_search(a: [int], x: int) -> int
 - Records: `struct Point { x: int, y: int }` at top level; `Point { x: 1, y: 2 }` builds one, `p.x` reads a field, and `p.x = e;`, `ps[i].x = e;`, `g[i][j] = e;` write through a path. `==` compares records of scalar fields. A function returns several results as a record.
 - Text: `"abc"` is the `[int]` of its character codes, `'a'` is the integer 97, and `str` is another name for `[int]`. Strings compile, since they are `[int]`; records and other element types are checked, run, tested and certified, and `yor build` refuses them with a message rather than compiling them.
 - Contracts are written in the same expression language as code, plus `forall`, `exists`, `==>` and `result`. Contracts are executable, so the same text is proved by Z3 and checked at run time.
+- Contracts are mathematics: in `requires`, `ensures`, invariants (a for loop's automatic ones included), asserts, measures and `pure fn` bodies, `i64` arithmetic never overflows, and `i64` values (record fields too) mix with `int`, also as arguments to a `pure fn`. The prover and the run-time checks read them the same way; overflow is an obligation only in code, including where code uses an `i64` result of a `pure fn`. Expressions made only of integer literals (`-9223372036854775807 - 1`) adapt to `i64`.
 - `pure fn` names a definition that contracts can use. It may recurse, with `decreases` (and a `requires` saying where it may be used); yor proves it terminates and is well-defined.
 - `if c then a else b` is an expression everywhere (code, contracts, invariants, pure bodies); only the taken branch is evaluated and checked.
 - `for i in lo..hi invariant P { ... }` reads its bounds once, may not assign `i`, and gets the bound invariant and the measure automatically; `P` says only what the loop has computed so far. It is a `while` loop in every encoding, the separate checker and the compiler.
@@ -175,7 +194,8 @@ What the row leaves out is checked at the level of the function's claim: proved 
 ## Gates
 
 - **Contract strength.** For each proved function, yor checks that `requires` can be met at all (else `VACUOUS`), that `ensures` isn't true for every possible result, and it breaks the body in small ways (flipped comparisons, changed constants, deleted assignments, `return 0`) and checks that the function's own annotations reject each broken version. Each survivor is compared with the original by Z3 and reported as harmless (same behavior) or as a contract gap, with an input where the two differ.
-- **Two solvers, two encodings.** Every obligation Z3 proves is re-asked of cvc5. A bounded symbolic executor, written apart from the main verifier, re-checks every proved function with loops unrolled 4 times. Any disagreement is the verdict `CONFLICT`.
+- **Two solvers, two encodings.** Every obligation Z3 proves is re-asked of cvc5. A bounded symbolic executor, written apart from the main verifier, re-checks every proved function with loops unrolled 4 times. Any disagreement is the verdict `CONFLICT`. Where cvc5 only times out on a condition Z3 proved, `done` accepts it when the bounded re-check agrees and lists it for a human; `done --z3-only` also accepts it when that re-check is inconclusive, and records each one in the certificate.
+- **Underdetermined results.** For a proved function with a scalar result, `done` and `explain` ask Z3 for an input on which two different results both satisfy the ensures. It doesn't block (the task may allow either answer, as "some index" does), but it is listed for a human, because a wrong program returning the other value would pass too.
 - **Counterexamples, replayed.** When Z3 finds a counterexample, yor runs it in the interpreter. "Confirmed by running it" means a real bug. "Not reproduced" means the invariant or a callee's contract is too weak to prove a correct program.
 - **Evidence ledger.** `yor check` writes `NAME.ledger.json`: per function, a hash of its text and of the contracts it relies on, the tool versions, every obligation, mutant and test result.
 - **Proof certificates and a separate checker.** `yor check` also writes a proof certificate into the ledger: a cvc5 proof for every verification condition of every proved function. `yor done` hands it to `yorcert/yorcert.py`, a checker written apart from the toolchain that imports nothing from it. The checker parses the source and derives every condition again itself, then accepts a condition only if the proof checker Carcara accepts its proof with no unchecked steps, or else if Z3 and cvc5 both answer unsat. `yor done --require-proofs` refuses unless every condition has a checked proof. See `yorcert/README.md` for what this removes from the trusted base, measured.
@@ -246,6 +266,7 @@ yorc/cache.py      incremental checking: what each piece of evidence depends on,
 yorc/watch.py      `yor watch`: re-check on save in a warm process
 yorc/effects.py    effect rows: defaults, call rules, summaries
 yorc/explain.py    contracts, effects and problems in plain English (text and JSON)
+yorc/agentloop.py  `yor next`: check, then explain or done, as one JSON answer with the next edit
 yorc/diagnose.py   smallest counterexamples, traces, checked invariant suggestions
 yorc/symexec.py    bounded symbolic execution: independent re-check, mutant equivalence
 yorc/segsx.py      source side of validation: yor on 64-bit words, one loop-free segment at a time

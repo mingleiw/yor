@@ -158,3 +158,24 @@ rounds in a row bring no real gain (raised from two at D's ask, before any run);
 - Stop decision: three rounds in a row with no gain for yor relative to the baselines (all arms at ceiling).
   yor does not lead any baseline on held-out tasks, so per the agreement there is no push and no "best" claim.
   Everything is committed locally on swarm/eval.
+- Round 4 (decided after the stop rule, at the coordinator's call under D's "loop until best"; a new condition,
+  reported separately from rounds 1-3): larger programs under a tight, equal budget.
+  Tasks: progdev p01-p06 (sha256 b4c702354f195df991e44f4ad62182983b65282bacd4a3c23c6dafe8a316faa6) and held-out
+  progheld q01-q06 (sha256 88e73a5d706bac6168032b8dbf9d2c9c331ab41a09faababcb254c11c3714519): assembler+VM,
+  spreadsheet, SQL subset, elevator, packet receiver, Lisp; mini language, make, KV store with transactions, CPU
+  scheduler, heap allocator, JSON query. 40-78 line specs, 60-265 line references, each cross-checked by a second
+  implementation; a reviewer found one hidden-test-relevant ambiguity (p03 error priority), clarified before sealing.
+  Budget: at most 14 tool calls per batch of 2 tasks, every call counted, same text for every language (the prompt
+  is otherwise unchanged). Layout: 6 batches x 4 arms x 2 agents = 48 agents at once. Tool calls actually used are
+  recorded from the harness and reported. yor under test: swarm/eval baa10b7 (features maps/sets + agent loop merged).
+- 217 tests pass at baa10b7.
+- Round 4 result (48 agents; 16 had to be relaunched after the session limit of 32 concurrent agents, same
+  prompt, nothing else changed): every arm passed all 24 task-runs (progdev 12, progheld 12; about 320-355 hidden
+  tests per task), 0 silent wrong answers. No agent exceeded the 14-call budget. Mean tool calls per batch:
+  progdev Py 6.3, TS 7.0, Rust 6.0, yor 9.5; progheld Py 6.0, TS 6.0, Rust 6.5, yor 9.8 (max 12, yor).
+  Median wall minutes per task (agent duration / 2): progdev Py 1.48, TS 1.69, Rust 1.76, yor 3.79; progheld
+  Py 1.32, TS 1.37, Rust 1.42, yor 2.91. Self-reported bugs caught by own tools: yor 5 (interpreter frame limit,
+  fuel limit x3, no-shadowing rule), TS 1 (JS call stack), Py 0, Rust 0. All 24 yor files used draft `fn` with
+  no proofs and one contract line in total: under the tight budget yor agents did not use verification.
+- Round 4 is a fourth flat round. yor does not lead any baseline on held-out tasks. No push; everything stays
+  committed locally on swarm/eval.

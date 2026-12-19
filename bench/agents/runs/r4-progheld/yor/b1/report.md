@@ -1,0 +1,11 @@
+TASK q01 STATUS: DONE
+TASK q02 STATUS: DONE
+BUGS_CAUGHT: 1
+q01, `yorc run` with the default fuel (5,000,000 steps): the first bytecode VM ran out of interpreter steps on a legal worst case (a `while 1` loop whose body is one ~140-operator expression, which runs until the 5000-step limit). I rewrote the dispatch so each opcode costs fewer interpreter statements, fused PUSH/LOAD into the binary op that follows, and folded runs of `-`/`!`/to-bool into one instruction, with a jump-target barrier so `&&`/`||` short-circuit jumps never skip a fused op. Afterwards the worst cases I built (long `+`, `&&`, `||` and unary-minus chains) finish inside the default 5M fuel.
+
+Notes:
+- Both functions are plain `fn` (draft claim) with no `requires`, so every input the spec allows is accepted, and no `ensures`, so no contract can fail at run time. Neither has a proof.
+- q01: a tokenizer, then a single-pass LL(1) parser/compiler (an explicit state machine plus a shunting-yard for expressions) that emits bytecode, then an iterative VM. There is no recursion, so deep nesting cannot overflow the stack. Syntax errors are reported at the first token where parsing fails, which for this grammar is the first token that makes the prefix not the start of any program; unexpected end of input reports len(src).
+- q02: a line-by-line parser that stops at the first invalid line, then an iterative DFS for make. Repeated dependencies are removed (keeping the first one), which does not change the result: a later make of the same dependency is always a no-op, and the rebuild test uses the set of normal dependencies. This also stops `$V` expansion from growing exponentially.
+- Checks: 43 hand-written cases for q01 and 25 for q02 (one q02 expected value was wrong in my test, not in the code). I also ran a differential fuzz against independent Python reference implementations of both specs: 2 x 400 random programs and 2 x 400 random build descriptions (with syntax errors, runtime errors 1-5, step-limit, cycles, missing targets, phony, order-only), run in yor's interpreter. There were 0 mismatches.
+- Remaining risk: the hidden harness's fuel. Pathological programs with ~100+ operators per step need about 3-5M interpreter steps, which is inside the 5M default but not far under it.

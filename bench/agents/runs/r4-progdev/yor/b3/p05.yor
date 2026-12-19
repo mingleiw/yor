@@ -1,0 +1,146 @@
+fn packet_rx(stream: [int]) -> [int]
+  effects { panic, diverge }
+{
+  let n: int = len(stream);
+  let cap: int = n / 4 + 2;
+  let ptype: [int] = [0; cap];
+  let pseq: [int] = [0; cap];
+  let pn: [int] = [0; cap];
+  let pdat: [int] = [0; cap];
+  let pchk: [int] = [0; cap];
+  let k: int = 0;
+  let pos: int = 0;
+  let bad: bool = false;
+  // ---- parsing ----
+  while pos < n && !bad {
+    if pos + 3 > n {
+      bad = true;
+    } else {
+      let t: int = stream[pos];
+      let sq: int = stream[pos + 1];
+      let dn: int = stream[pos + 2];
+      if t < 1 || t > 3 || sq < 0 || sq > 255 || dn < 0 || dn > 8 || (t != 1 && dn != 0) {
+        bad = true;
+      } else if pos + 4 + dn > n {
+        bad = true;
+      } else {
+        let ok: bool = true;
+        for j in 0..dn {
+          if stream[pos + 3 + j] < 0 || stream[pos + 3 + j] > 255 { ok = false; }
+        }
+        if !ok {
+          bad = true;
+        } else {
+          ptype[k] = t;
+          pseq[k] = sq;
+          pn[k] = dn;
+          pdat[k] = pos + 3;
+          pchk[k] = stream[pos + 3 + dn];
+          k = k + 1;
+          pos = pos + 4 + dn;
+        }
+      }
+    }
+  }
+  if bad { return [-1, k]; }
+  // ---- receiver ----
+  let nxt: int = 0;
+  let bidx: [int] = [0; 16];
+  let bc: int = 0;
+  let closed: bool = false;
+  let cbad: int = 0;
+  let cdup: int = 0;
+  let coow: int = 0;
+  let cfull: int = 0;
+  let clate: int = 0;
+  let cres: int = 0;
+  let outb: [int] = [0; n + 1];
+  let nb: int = 0;
+  let acks: [int] = [0; k + 1];
+  let na: int = 0;
+  for q in 0..k {
+    if closed {
+      clate = clate + 1;
+    } else {
+      let cs: int = ptype[q] + 2 * pseq[q] + 3 * pn[q];
+      for j2 in 0..pn[q] {
+        cs = cs + (j2 + 4) * stream[pdat[q] + j2];
+      }
+      if pchk[q] != cs % 251 {
+        cbad = cbad + 1;
+      } else {
+        if ptype[q] == 3 {
+          bc = 0;
+          nxt = pseq[q];
+          cres = cres + 1;
+        } else {
+          let off: int = (pseq[q] - nxt) % 256;
+          if off < 8 {
+            let isdup: bool = false;
+            for j3 in 0..bc {
+              if pseq[bidx[j3]] == pseq[q] { isdup = true; }
+            }
+            if isdup {
+              cdup = cdup + 1;
+            } else if off > 0 && bc >= 4 {
+              cfull = cfull + 1;
+            } else {
+              bidx[bc] = q;
+              bc = bc + 1;
+              let going: bool = true;
+              while going {
+                let fnd: int = -1;
+                for j4 in 0..bc {
+                  if pseq[bidx[j4]] == nxt { fnd = j4; }
+                }
+                if fnd < 0 {
+                  going = false;
+                } else {
+                  let pq: int = bidx[fnd];
+                  bidx[fnd] = bidx[bc - 1];
+                  bc = bc - 1;
+                  if ptype[pq] == 1 {
+                    for j5 in 0..pn[pq] {
+                      outb[nb] = stream[pdat[pq] + j5];
+                      nb = nb + 1;
+                    }
+                  }
+                  nxt = (nxt + 1) % 256;
+                  if ptype[pq] == 2 {
+                    closed = true;
+                    bc = 0;
+                    going = false;
+                  }
+                }
+              }
+            }
+          } else if off >= 248 {
+            cdup = cdup + 1;
+          } else {
+            coow = coow + 1;
+          }
+        }
+        acks[na] = nxt;
+        na = na + 1;
+      }
+    }
+  }
+  let r: [int] = [0; 10 + nb + na];
+  r[0] = if closed then 1 else 0;
+  r[1] = cbad;
+  r[2] = cdup;
+  r[3] = coow;
+  r[4] = cfull;
+  r[5] = clate;
+  r[6] = cres;
+  r[7] = bc;
+  r[8] = nb;
+  for j6 in 0..nb {
+    r[9 + j6] = outb[j6];
+  }
+  r[9 + nb] = na;
+  for j7 in 0..na {
+    r[10 + nb + j7] = acks[j7];
+  }
+  return r;
+}

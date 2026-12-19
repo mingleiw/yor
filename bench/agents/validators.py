@@ -49,3 +49,4 @@ V = {
  "y15": lambda req, cap: len(req) % 2 == 0 and L(req, 0, 40) and C(req, -B18, B18) and R(cap, 0, 5),
  "y16": lambda y, m, n, wd: R(y, 1, 9999) and R(m, 0, 13) and R(n, -6, 6) and R(wd, -1, 7),
 }
+from validators_prog import V2 as _V2; V.update(_V2)

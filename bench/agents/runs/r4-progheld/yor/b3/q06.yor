@@ -1,0 +1,575 @@
+fn is_name_char(c: int) -> bool {
+  return ('A' <= c && c <= 'Z') || ('a' <= c && c <= 'z') || ('0' <= c && c <= '9') || c == '_';
+}
+
+fn is_digit(c: int) -> bool {
+  return '0' <= c && c <= '9';
+}
+
+fn is_ws(c: int) -> bool {
+  return c == ' ' || c == 10;
+}
+
+fn json_query(doc: [int], path: [int]) -> [int] {
+  let n: int = len(doc);
+  let cap: int = n + 2;
+  let kind: [int] = [0; cap];
+  let val: [int] = [0; cap];
+  let subend: [int] = [0; cap];
+  let nkey: [int] = [-1; cap];
+  let nn: int = 0;
+  let stk: [int] = [0; cap];
+  let sp: int = 0;
+  let kowner: [int] = [0; cap];
+  let kst: [int] = [0; cap];
+  let kln: [int] = [0; cap];
+  let nk: int = 0;
+  let kbuf: [int] = [0; cap];
+  let kbn: int = 0;
+  let pend: int = -1;
+  let state: int = 0;
+  let afterbr: bool = false;
+  let err: int = -1;
+  let fin: bool = false;
+  let i: int = 0;
+  let c: int = 0;
+  let nid: int = 0;
+  let par: int = 0;
+  let j: int = 0;
+  let cnt: int = 0;
+  let sdone: bool = false;
+  let ch: int = 0;
+  let d: int = 0;
+  let neg: bool = false;
+  let num: int = 0;
+  let lit: [int] = [];
+  let lk: int = 0;
+  let lv: int = 0;
+  let q: int = 0;
+  let ldone: bool = false;
+  let ks: int = 0;
+  let klen: int = 0;
+  let owner: int = 0;
+  let dup: bool = false;
+  let t: int = 0;
+  let u: int = 0;
+  let same: bool = false;
+  let top: int = 0;
+  while !fin {
+    while (if i < n then is_ws(doc[i]) else false) {
+      i = i + 1;
+    }
+    if i >= n {
+      if state == 4 && sp == 0 {
+        fin = true;
+      } else {
+        err = n;
+        fin = true;
+      }
+    } else {
+      c = doc[i];
+      if state == 0 {
+        if afterbr && c == ']' {
+          sp = sp - 1;
+          subend[stk[sp]] = nn;
+          i = i + 1;
+          state = 4;
+        } else if c == '{' || c == '[' || c == '"' || c == '-' || is_digit(c) || c == 't' || c == 'f' || c == 'n' {
+          nid = nn;
+          nn = nn + 1;
+          subend[nid] = nid + 1;
+          if sp > 0 {
+            par = stk[sp - 1];
+            val[par] = val[par] + 1;
+            if kind[par] == 5 {
+              nkey[nid] = pend;
+            }
+          }
+          if c == '{' {
+            kind[nid] = 5;
+            stk[sp] = nid;
+            sp = sp + 1;
+            state = 1;
+            i = i + 1;
+          } else if c == '[' {
+            kind[nid] = 4;
+            stk[sp] = nid;
+            sp = sp + 1;
+            state = 0;
+            afterbr = true;
+            i = i + 1;
+          } else if c == '"' {
+            j = i + 1;
+            cnt = 0;
+            sdone = false;
+            while !sdone {
+              if j >= n {
+                err = n;
+                sdone = true;
+              } else {
+                ch = doc[j];
+                if ch == '"' {
+                  sdone = true;
+                } else if ch == '\\' {
+                  if j + 1 >= n {
+                    err = n;
+                    sdone = true;
+                  } else if doc[j + 1] == '"' || doc[j + 1] == '\\' || doc[j + 1] == 'n' {
+                    cnt = cnt + 1;
+                    j = j + 2;
+                  } else {
+                    err = j + 1;
+                    sdone = true;
+                  }
+                } else if ch >= 32 && ch <= 126 {
+                  cnt = cnt + 1;
+                  j = j + 1;
+                } else {
+                  err = j;
+                  sdone = true;
+                }
+              }
+            }
+            if err >= 0 {
+              fin = true;
+            } else {
+              kind[nid] = 1;
+              val[nid] = cnt;
+              i = j + 1;
+              state = 4;
+            }
+          } else if c == '-' || is_digit(c) {
+            j = i;
+            neg = false;
+            if c == '-' {
+              neg = true;
+              j = j + 1;
+            }
+            if j >= n {
+              err = n;
+              fin = true;
+            } else if !is_digit(doc[j]) {
+              err = j;
+              fin = true;
+            } else {
+              num = 0;
+              if doc[j] == '0' {
+                j = j + 1;
+              } else {
+                while (if j < n then is_digit(doc[j]) else false) {
+                  if num <= 1000000000000000 {
+                    num = num * 10 + (doc[j] - '0');
+                  }
+                  j = j + 1;
+                }
+              }
+              if num > 1000000000000000 {
+                err = i;
+                fin = true;
+              } else {
+                kind[nid] = 0;
+                val[nid] = if neg then 0 - num else num;
+                i = j;
+                state = 4;
+              }
+            }
+          } else {
+            if c == 't' {
+              lit = "true";
+              lk = 2;
+              lv = 1;
+            } else if c == 'f' {
+              lit = "false";
+              lk = 2;
+              lv = 0;
+            } else {
+              lit = "null";
+              lk = 3;
+              lv = 0;
+            }
+            q = 0;
+            ldone = false;
+            while !ldone {
+              if q >= len(lit) {
+                ldone = true;
+              } else if i + q >= n {
+                err = n;
+                ldone = true;
+              } else if doc[i + q] != lit[q] {
+                err = i + q;
+                ldone = true;
+              } else {
+                q = q + 1;
+              }
+            }
+            if err >= 0 {
+              fin = true;
+            } else {
+              kind[nid] = lk;
+              val[nid] = lv;
+              i = i + len(lit);
+              state = 4;
+            }
+          }
+        } else {
+          err = i;
+          fin = true;
+        }
+      } else if state == 1 || state == 2 {
+        if state == 1 && c == '}' {
+          sp = sp - 1;
+          subend[stk[sp]] = nn;
+          i = i + 1;
+          state = 4;
+        } else if c == '"' {
+          j = i + 1;
+          ks = kbn;
+          sdone = false;
+          while !sdone {
+            if j >= n {
+              err = n;
+              sdone = true;
+            } else {
+              ch = doc[j];
+              if ch == '"' {
+                sdone = true;
+              } else if ch == '\\' {
+                if j + 1 >= n {
+                  err = n;
+                  sdone = true;
+                } else {
+                  d = doc[j + 1];
+                  if d == '"' || d == '\\' {
+                    kbuf[kbn] = d;
+                    kbn = kbn + 1;
+                    j = j + 2;
+                  } else if d == 'n' {
+                    kbuf[kbn] = 10;
+                    kbn = kbn + 1;
+                    j = j + 2;
+                  } else {
+                    err = j + 1;
+                    sdone = true;
+                  }
+                }
+              } else if ch >= 32 && ch <= 126 {
+                kbuf[kbn] = ch;
+                kbn = kbn + 1;
+                j = j + 1;
+              } else {
+                err = j;
+                sdone = true;
+              }
+            }
+          }
+          if err >= 0 {
+            fin = true;
+          } else {
+            klen = kbn - ks;
+            owner = stk[sp - 1];
+            dup = false;
+            t = 0;
+            while t < nk {
+              if kowner[t] == owner && kln[t] == klen {
+                same = true;
+                u = 0;
+                while u < klen {
+                  if kbuf[kst[t] + u] != kbuf[ks + u] {
+                    same = false;
+                  }
+                  u = u + 1;
+                }
+                if same {
+                  dup = true;
+                }
+              }
+              t = t + 1;
+            }
+            if dup {
+              err = i;
+              fin = true;
+            } else {
+              kowner[nk] = owner;
+              kst[nk] = ks;
+              kln[nk] = klen;
+              pend = nk;
+              nk = nk + 1;
+              i = j + 1;
+              state = 3;
+            }
+          }
+        } else {
+          err = i;
+          fin = true;
+        }
+      } else if state == 3 {
+        if c == ':' {
+          state = 0;
+          afterbr = false;
+          i = i + 1;
+        } else {
+          err = i;
+          fin = true;
+        }
+      } else {
+        if sp == 0 {
+          err = i;
+          fin = true;
+        } else {
+          top = stk[sp - 1];
+          if c == ',' {
+            if kind[top] == 4 {
+              state = 0;
+              afterbr = false;
+            } else {
+              state = 2;
+            }
+            i = i + 1;
+          } else if (kind[top] == 4 && c == ']') || (kind[top] == 5 && c == '}') {
+            sp = sp - 1;
+            subend[top] = nn;
+            i = i + 1;
+            state = 4;
+          } else {
+            err = i;
+            fin = true;
+          }
+        }
+      }
+    }
+  }
+  if err >= 0 {
+    return [-1, err];
+  }
+
+  let pn: int = len(path);
+  let stype: [int] = [0; pn + 1];
+  let sns: [int] = [0; pn + 1];
+  let sln: [int] = [0; pn + 1];
+  let sidx: [int] = [0; pn + 1];
+  let ns: int = 0;
+  let perr: int = -1;
+  let pi: int = 1;
+  let pj: int = 0;
+  let pdone: bool = false;
+  let st0: int = 0;
+  let pneg: bool = false;
+  let dcount: int = 0;
+  let ival: int = 0;
+  let idone: bool = false;
+  if pn == 0 {
+    perr = 0;
+  } else if path[0] != '$' {
+    perr = 0;
+  } else {
+    while !pdone {
+      if pi >= pn {
+        pdone = true;
+      } else if path[pi] == '.' {
+        if pi + 1 >= pn {
+          perr = pn;
+          pdone = true;
+        } else if path[pi + 1] == '*' {
+          stype[ns] = 2;
+          ns = ns + 1;
+          pi = pi + 2;
+        } else if path[pi + 1] == '.' {
+          if pi + 2 >= pn {
+            perr = pn;
+            pdone = true;
+          } else if !is_name_char(path[pi + 2]) {
+            perr = pi + 2;
+            pdone = true;
+          } else {
+            st0 = pi + 2;
+            pj = st0;
+            while (if pj < pn then is_name_char(path[pj]) else false) {
+              pj = pj + 1;
+            }
+            stype[ns] = 3;
+            sns[ns] = st0;
+            sln[ns] = pj - st0;
+            ns = ns + 1;
+            pi = pj;
+          }
+        } else if is_name_char(path[pi + 1]) {
+          st0 = pi + 1;
+          pj = st0;
+          while (if pj < pn then is_name_char(path[pj]) else false) {
+            pj = pj + 1;
+          }
+          stype[ns] = 1;
+          sns[ns] = st0;
+          sln[ns] = pj - st0;
+          ns = ns + 1;
+          pi = pj;
+        } else {
+          perr = pi + 1;
+          pdone = true;
+        }
+      } else if path[pi] == '[' {
+        if pi + 1 >= pn {
+          perr = pn;
+          pdone = true;
+        } else if path[pi + 1] == '*' {
+          if pi + 2 >= pn {
+            perr = pn;
+            pdone = true;
+          } else if path[pi + 2] != ']' {
+            perr = pi + 2;
+            pdone = true;
+          } else {
+            stype[ns] = 2;
+            ns = ns + 1;
+            pi = pi + 3;
+          }
+        } else if path[pi + 1] == '-' || is_digit(path[pi + 1]) {
+          pj = pi + 1;
+          pneg = false;
+          if path[pj] == '-' {
+            pneg = true;
+            pj = pj + 1;
+          }
+          dcount = 0;
+          ival = 0;
+          idone = false;
+          while !idone {
+            if pj >= pn {
+              perr = pn;
+              idone = true;
+            } else if is_digit(path[pj]) {
+              if dcount >= 9 {
+                perr = pj;
+                idone = true;
+              } else {
+                ival = ival * 10 + (path[pj] - '0');
+                dcount = dcount + 1;
+                pj = pj + 1;
+              }
+            } else if path[pj] == ']' {
+              if dcount == 0 {
+                perr = pj;
+              }
+              idone = true;
+            } else {
+              perr = pj;
+              idone = true;
+            }
+          }
+          if perr >= 0 {
+            pdone = true;
+          } else {
+            stype[ns] = 4;
+            sidx[ns] = if pneg then 0 - ival else ival;
+            ns = ns + 1;
+            pi = pj + 1;
+          }
+        } else {
+          perr = pi + 1;
+          pdone = true;
+        }
+      } else {
+        perr = pi;
+        pdone = true;
+      }
+    }
+  }
+  if perr >= 0 {
+    return [-2, perr];
+  }
+
+  let cur: [int] = [0];
+  let cn: int = 1;
+  let nxt: [int] = [0];
+  let w: int = 0;
+  let x: int = 0;
+  let y: int = 0;
+  let ty: int = 0;
+  let kk: int = 0;
+  let mt: bool = false;
+  let v: int = 0;
+  let cc: int = 0;
+  let idx: int = 0;
+  let q2: int = 0;
+  for s in 0..ns {
+    ty = stype[s];
+    for pass in 0..2 {
+      w = 0;
+      for e in 0..cn {
+        x = cur[e];
+        if ty == 1 || ty == 3 {
+          if ty == 3 || kind[x] == 5 {
+            y = x + 1;
+            while y < subend[x] {
+              kk = nkey[y];
+              mt = false;
+              if kk >= 0 {
+                if kln[kk] == sln[s] {
+                  mt = true;
+                  v = 0;
+                  while v < sln[s] {
+                    if kbuf[kst[kk] + v] != path[sns[s] + v] {
+                      mt = false;
+                    }
+                    v = v + 1;
+                  }
+                }
+              }
+              if mt {
+                if pass == 1 {
+                  nxt[w] = y;
+                }
+                w = w + 1;
+              }
+              if ty == 1 {
+                y = subend[y];
+              } else {
+                y = y + 1;
+              }
+            }
+          }
+        } else if ty == 2 {
+          if kind[x] == 4 || kind[x] == 5 {
+            y = x + 1;
+            while y < subend[x] {
+              if pass == 1 {
+                nxt[w] = y;
+              }
+              w = w + 1;
+              y = subend[y];
+            }
+          }
+        } else {
+          if kind[x] == 4 {
+            cc = val[x];
+            idx = if sidx[s] >= 0 then sidx[s] else cc + sidx[s];
+            if idx >= 0 && idx < cc {
+              y = x + 1;
+              q2 = 0;
+              while q2 < idx {
+                y = subend[y];
+                q2 = q2 + 1;
+              }
+              if pass == 1 {
+                nxt[w] = y;
+              }
+              w = w + 1;
+            }
+          }
+        }
+      }
+      if pass == 0 {
+        nxt = [0; w];
+      }
+    }
+    cur = nxt;
+    cn = w;
+  }
+  let out: [int] = [0; 1 + 2 * cn];
+  out[0] = cn;
+  for z in 0..cn {
+    out[1 + 2 * z] = kind[cur[z]];
+    out[2 + 2 * z] = val[cur[z]];
+  }
+  return out;
+}

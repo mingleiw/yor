@@ -1,0 +1,472 @@
+// mini_lang: tokenizer -> iterative parser emitting stack bytecode -> loop interpreter.
+pure fn is_dig(c: int) -> bool = 48 <= c && c <= 57;
+pure fn is_low(c: int) -> bool = 97 <= c && c <= 122;
+pure fn is_wch(c: int) -> bool = (48 <= c && c <= 57) || (97 <= c && c <= 122);
+
+// token kinds: 0 EOF, 1 INVALID, 2 NUM, 3 NAME, 4 if, 5 else, 6 while, 7 print, 8 break,
+// 10 == 11 != 12 <= 13 >= 14 && 15 || 16 = 17 < 18 > 19 + 20 - 21 * 22 / 23 % 24 ! 25 ( 26 ) 27 { 28 } 29 ;
+pure fn prec(k: int) -> int =
+  if k == 15 then 1
+  else if k == 14 then 2
+  else if k == 10 || k == 11 then 3
+  else if k == 12 || k == 13 || k == 17 || k == 18 then 4
+  else if k == 19 || k == 20 then 5
+  else if k == 21 || k == 22 || k == 23 then 6
+  else if k == 100 || k == 101 then 7
+  else 0;
+
+// runtime values: an error with code c is encoded as 10^24 + c (never a real value)
+pure fn rng(r: int) -> int =
+  if r > 9223372036854775807 || r < 0 - 9223372036854775807 - 1 then 1000000000000000000000003 else r;
+
+pure fn fdv(a: int, b: int) -> int
+  requires b != 0
+  = if b < 0 && a % b != 0 then a / b - 1 else a / b;
+
+pure fn ev(o: int, a: int, b: int) -> int =
+  if a >= 1000000000000000000000000 then a
+  else if o == 14 then (if a == 0 then 0 else if b >= 1000000000000000000000000 then b else if b != 0 then 1 else 0)
+  else if o == 15 then (if a != 0 then 1 else if b >= 1000000000000000000000000 then b else if b != 0 then 1 else 0)
+  else if b >= 1000000000000000000000000 then b
+  else if o == 19 then rng(a + b)
+  else if o == 20 then rng(a - b)
+  else if o == 21 then rng(a * b)
+  else if o == 22 then (if b == 0 then 1000000000000000000000002 else rng(fdv(a, b)))
+  else if o == 23 then (if b == 0 then 1000000000000000000000002 else a - b * fdv(a, b))
+  else if o == 10 then (if a == b then 1 else 0)
+  else if o == 11 then (if a != b then 1 else 0)
+  else if o == 12 then (if a <= b then 1 else 0)
+  else if o == 13 then (if a >= b then 1 else 0)
+  else if o == 17 then (if a < b then 1 else 0)
+  else (if a > b then 1 else 0);
+
+fn same_lit(src: [int], a: int, l: int, w: [int]) -> bool {
+  if l != len(w) { return false; }
+  let k: int = 0;
+  while k < l {
+    if src[a + k] != w[k] { return false; }
+    k = k + 1;
+  }
+  return true;
+}
+
+fn same_word(src: [int], a: int, la: int, b: int, lb: int) -> bool {
+  if la != lb { return false; }
+  let k: int = 0;
+  while k < la {
+    if src[a + k] != src[b + k] { return false; }
+    k = k + 1;
+  }
+  return true;
+}
+
+// flat tokens: tk[3t] kind, tk[3t+1] value (number or variable id), tk[3t+2] position
+fn tokenize(src: [int]) -> [int] {
+  let n: int = len(src);
+  let tk: [int] = [0; 3 * n + 6];
+  let nst: [int] = [0; n + 1];
+  let nln: [int] = [0; n + 1];
+  let nv: int = 0;
+  let cnt: int = 0;
+  let i: int = 0;
+  let j: int = 0;
+  let c: int = 0;
+  let d: int = 0;
+  let v: int = 0;
+  let kw: int = 0;
+  let id: int = 0;
+  let sym: int = 0;
+  let w: int = 0;
+  while i < n {
+    c = src[i];
+    d = if i + 1 < n then src[i + 1] else 0;
+    if c == 32 || c == 10 {
+      i = i + 1;
+    } else if is_dig(c) {
+      j = i;
+      v = 0;
+      while (if j < n then is_dig(src[j]) else false) {
+        v = v * 10 + (src[j] - 48);
+        j = j + 1;
+      }
+      if v > 1000000000000 {
+        tk[3 * cnt] = 1;
+        tk[3 * cnt + 2] = i;
+        return tk;
+      }
+      tk[3 * cnt] = 2;
+      tk[3 * cnt + 1] = v;
+      tk[3 * cnt + 2] = i;
+      cnt = cnt + 1;
+      i = j;
+    } else if is_low(c) {
+      j = i + 1;
+      while (if j < n then is_wch(src[j]) else false) { j = j + 1; }
+      kw = 3;
+      if same_lit(src, i, j - i, "if") { kw = 4; }
+      else if same_lit(src, i, j - i, "else") { kw = 5; }
+      else if same_lit(src, i, j - i, "while") { kw = 6; }
+      else if same_lit(src, i, j - i, "print") { kw = 7; }
+      else if same_lit(src, i, j - i, "break") { kw = 8; }
+      id = 0;
+      if kw == 3 {
+        id = -1;
+        w = 0;
+        while w < nv {
+          if id < 0 { if same_word(src, nst[w], nln[w], i, j - i) { id = w; } }
+          w = w + 1;
+        }
+        if id < 0 {
+          id = nv;
+          nst[nv] = i;
+          nln[nv] = j - i;
+          nv = nv + 1;
+        }
+      }
+      tk[3 * cnt] = kw;
+      tk[3 * cnt + 1] = id;
+      tk[3 * cnt + 2] = i;
+      cnt = cnt + 1;
+      i = j;
+    } else {
+      sym = 0;
+      if c == 61 && d == 61 { sym = 10; }
+      else if c == 33 && d == 61 { sym = 11; }
+      else if c == 60 && d == 61 { sym = 12; }
+      else if c == 62 && d == 61 { sym = 13; }
+      else if c == 38 && d == 38 { sym = 14; }
+      else if c == 124 && d == 124 { sym = 15; }
+      if sym > 0 {
+        tk[3 * cnt] = sym;
+        tk[3 * cnt + 2] = i;
+        cnt = cnt + 1;
+        i = i + 2;
+      } else {
+        if c == 61 { sym = 16; }
+        else if c == 60 { sym = 17; }
+        else if c == 62 { sym = 18; }
+        else if c == 43 { sym = 19; }
+        else if c == 45 { sym = 20; }
+        else if c == 42 { sym = 21; }
+        else if c == 47 { sym = 22; }
+        else if c == 37 { sym = 23; }
+        else if c == 33 { sym = 24; }
+        else if c == 40 { sym = 25; }
+        else if c == 41 { sym = 26; }
+        else if c == 123 { sym = 27; }
+        else if c == 125 { sym = 28; }
+        else if c == 59 { sym = 29; }
+        if sym == 0 {
+          tk[3 * cnt] = 1;
+          tk[3 * cnt + 2] = i;
+          return tk;
+        }
+        tk[3 * cnt] = sym;
+        tk[3 * cnt + 2] = i;
+        cnt = cnt + 1;
+        i = i + 1;
+      }
+    }
+  }
+  tk[3 * cnt] = 0;
+  tk[3 * cnt + 2] = n;
+  return tk;
+}
+
+// unary chains on one value: 0 none; 1 odd number of negations; 2 even number >= 2;
+// 1000 + 100*mi + 10*(r0+1) + (r1+1): mi (0, odd 1, even 2) negations, then a `!`, then
+// further unary ops that map the `!` result 0 -> r0 and 1 -> r1
+pure fn mk(mi: int, r0: int, r1: int) -> int = 1000 + 100 * mi + 10 * (r0 + 1) + (r1 + 1);
+
+pure fn ext(c: int, x: int) -> int =
+  if c == 0 then (if x == 100 then 1 else 1012)
+  else if c < 1000 then (if x == 100 then 3 - c else mk(c, 0, 1))
+  else if x == 100 then mk((c / 100) % 10, 0 - ((c / 10) % 10 - 1), 0 - (c % 10 - 1))
+  else mk((c / 100) % 10, (if (c / 10) % 10 - 1 == 0 then 1 else 0), (if c % 10 - 1 == 0 then 1 else 0));
+
+pure fn chn(c: int, v: int) -> int =
+  if v >= 1000000000000000000000000 then v
+  else if c == 0 then v
+  else if c < 1000 then (if v == 0 - 9223372036854775807 - 1 then 1000000000000000000000003 else if c == 1 then 0 - v else v)
+  else if (c / 100) % 10 >= 1 && v == 0 - 9223372036854775807 - 1 then 1000000000000000000000003
+  else if v == 0 then c % 10 - 1
+  else (c / 10) % 10 - 1;
+
+// one expression instruction: o 200/201 push (chain c on operand r); 1000+b / 2000+b binop b
+// on left a and chain c of operand r; 100 chain c on a; 10..23 binop on a and b
+pure fn xv(o: int, c: int, a: int, b: int, r: int) -> int =
+  if o == 200 || o == 201 then chn(c, r)
+  else if o >= 1000 then ev(o % 1000, a, chn(c, r))
+  else if o == 100 then chn(c, a)
+  else ev(o, a, b);
+
+// Shunting-yard over the expression starting at token t0, emitting fused instructions.
+// result: [next token, error position or -1, count, then per instruction: op, arg, chain, slot]
+fn parse_expr(tk: [int], t0: int) -> [int] {
+  let cap: int = len(tk);
+  let res: [int] = [0; 4 * cap + 8];
+  let st: [int] = [0; cap + 1];
+  let sp: int = 0;
+  let no: int = 0;
+  let d: int = 0;
+  let t: int = t0;
+  let expect: bool = true;
+  let depth: int = 0;
+  let going: bool = true;
+  let k: int = 0;
+  let p: int = 0;
+  let mode: int = 0;
+  let popping: bool = true;
+  let x: int = 0;
+  let li: int = 0;
+  let lastop: int = 0;
+  while going {
+    k = tk[3 * t];
+    mode = 0;
+    if expect {
+      if k == 20 {
+        st[sp] = 100; sp = sp + 1; t = t + 1;
+      } else if k == 24 {
+        st[sp] = 101; sp = sp + 1; t = t + 1;
+      } else if k == 2 || k == 3 {
+        res[3 + 4 * no] = if k == 2 then 200 else 201;
+        res[4 + 4 * no] = tk[3 * t + 1];
+        res[5 + 4 * no] = 0;
+        res[6 + 4 * no] = d;
+        no = no + 1;
+        d = d + 1;
+        expect = false; t = t + 1;
+      } else if k == 25 {
+        st[sp] = 25; sp = sp + 1; depth = depth + 1; t = t + 1;
+      } else {
+        res[0] = t; res[1] = tk[3 * t + 2]; res[2] = no;
+        return res;
+      }
+    } else {
+      p = prec(k);
+      if p >= 1 && p <= 6 {
+        mode = 1;
+      } else if k == 26 && depth > 0 {
+        mode = 2;
+      } else if depth > 0 {
+        res[0] = t; res[1] = tk[3 * t + 2]; res[2] = no;
+        return res;
+      } else {
+        mode = 3;
+        going = false;
+      }
+    }
+    if mode > 0 {
+      popping = true;
+      while popping {
+        if sp == 0 {
+          popping = false;
+        } else {
+          x = st[sp - 1];
+          if x == 25 || (mode == 1 && prec(x) < p) {
+            popping = false;
+          } else {
+            li = 3 + 4 * (no - 1);
+            lastop = if no > 0 then res[li] else -1;
+            if x >= 100 {
+              if lastop == 200 || lastop == 201 || lastop == 100 {
+                res[li + 2] = ext(res[li + 2], x);
+              } else {
+                res[3 + 4 * no] = 100; res[4 + 4 * no] = 0; res[5 + 4 * no] = ext(0, x); res[6 + 4 * no] = d - 1;
+                no = no + 1;
+              }
+            } else {
+              if lastop == 200 || lastop == 201 {
+                res[li] = (if lastop == 200 then 2000 else 1000) + x;
+                d = d - 1;
+                res[li + 3] = d - 1;
+              } else {
+                res[3 + 4 * no] = x; res[4 + 4 * no] = 0; res[5 + 4 * no] = 0; res[6 + 4 * no] = d - 2;
+                no = no + 1;
+                d = d - 1;
+              }
+            }
+            sp = sp - 1;
+          }
+        }
+      }
+      if mode == 1 {
+        st[sp] = k; sp = sp + 1; expect = true; t = t + 1;
+      } else if mode == 2 {
+        sp = sp - 1; depth = depth - 1; t = t + 1;
+      }
+    }
+  }
+  res[0] = t; res[1] = -1; res[2] = no;
+  return res;
+}
+
+// statement ops: 300 step, 301 store var, 302 print, 303 jump-if-zero, 304 jump;
+// expression values are left in slot 0 of the value stack
+fn mini_lang(src: [int]) -> [int] {
+  let tk: [int] = tokenize(src);
+  let ntk: int = len(tk);
+  let cap: int = 2 * ntk + 16;
+  let op: [int] = [0; cap];
+  let ag: [int] = [0; cap];
+  let cc: [int] = [0; cap];
+  let sl: [int] = [0; cap];
+  let en: [int] = [0; cap];
+  let isv: [bool] = [false; cap];
+  let nc: int = 0;
+  let fty: [int] = [0; ntk + 1];
+  let fa: [int] = [0; ntk + 1];
+  let fb: [int] = [0; ntk + 1];
+  let fs: int = 0;
+  let wd: int = 0;
+  let bka: [int] = [0; ntk + 1];
+  let bkd: [int] = [0; ntk + 1];
+  let nbk: int = 0;
+  let t: int = 0;
+  let going: bool = true;
+  let k: int = 0;
+  let ex: [int] = [];
+  let q: int = 0;
+  let vid: int = 0;
+  let top: int = 0;
+  while going {
+    k = tk[3 * t];
+    if k == 28 && fs > 0 {
+      t = t + 1;
+      fs = fs - 1;
+      if fty[fs] == 0 {
+        if tk[3 * t] == 5 {
+          t = t + 1;
+          if tk[3 * t] != 27 { return [-1, tk[3 * t + 2]]; }
+          t = t + 1;
+          op[nc] = 304;
+          ag[nc] = 0;
+          ag[fa[fs]] = nc + 1;
+          fty[fs] = 1;
+          fa[fs] = nc;
+          fs = fs + 1;
+          nc = nc + 1;
+        } else {
+          ag[fa[fs]] = nc;
+        }
+      } else if fty[fs] == 1 {
+        ag[fa[fs]] = nc;
+      } else {
+        op[nc] = 304;
+        ag[nc] = fb[fs];
+        nc = nc + 1;
+        ag[fa[fs]] = nc;
+        q = 0;
+        while q < nbk {
+          if bkd[q] == wd { ag[bka[q]] = nc; bkd[q] = -1; }
+          q = q + 1;
+        }
+        wd = wd - 1;
+      }
+    } else if k == 0 && fs == 0 {
+      going = false;
+    } else if k == 3 || k == 7 {
+      vid = tk[3 * t + 1];
+      t = t + 1;
+      if k == 3 {
+        if tk[3 * t] != 16 { return [-1, tk[3 * t + 2]]; }
+        t = t + 1;
+      }
+      op[nc] = 300; ag[nc] = 0; nc = nc + 1;
+      ex = parse_expr(tk, t);
+      if ex[1] >= 0 { return [-1, ex[1]]; }
+      en[nc] = nc + ex[2];
+      q = 0;
+      while q < ex[2] {
+        op[nc] = ex[3 + 4 * q]; ag[nc] = ex[4 + 4 * q]; cc[nc] = ex[5 + 4 * q]; sl[nc] = ex[6 + 4 * q];
+        isv[nc] = op[nc] == 201 || (op[nc] >= 1000 && op[nc] < 2000);
+        nc = nc + 1; q = q + 1;
+      }
+      t = ex[0];
+      if tk[3 * t] != 29 { return [-1, tk[3 * t + 2]]; }
+      t = t + 1;
+      if k == 3 { op[nc] = 301; ag[nc] = vid; } else { op[nc] = 302; ag[nc] = 0; }
+      nc = nc + 1;
+    } else if k == 4 || k == 6 {
+      op[nc] = 300; ag[nc] = 0; nc = nc + 1;
+      top = nc;
+      if k == 6 { op[nc] = 300; ag[nc] = 0; nc = nc + 1; }
+      t = t + 1;
+      ex = parse_expr(tk, t);
+      if ex[1] >= 0 { return [-1, ex[1]]; }
+      en[nc] = nc + ex[2];
+      q = 0;
+      while q < ex[2] {
+        op[nc] = ex[3 + 4 * q]; ag[nc] = ex[4 + 4 * q]; cc[nc] = ex[5 + 4 * q]; sl[nc] = ex[6 + 4 * q];
+        isv[nc] = op[nc] == 201 || (op[nc] >= 1000 && op[nc] < 2000);
+        nc = nc + 1; q = q + 1;
+      }
+      t = ex[0];
+      if tk[3 * t] != 27 { return [-1, tk[3 * t + 2]]; }
+      t = t + 1;
+      op[nc] = 303; ag[nc] = 0;
+      fty[fs] = if k == 4 then 0 else 2;
+      fa[fs] = nc;
+      fb[fs] = top;
+      fs = fs + 1;
+      nc = nc + 1;
+      if k == 6 { wd = wd + 1; }
+    } else if k == 8 && wd > 0 {
+      t = t + 1;
+      if tk[3 * t] != 29 { return [-1, tk[3 * t + 2]]; }
+      t = t + 1;
+      op[nc] = 300; ag[nc] = 0; nc = nc + 1;
+      op[nc] = 304; ag[nc] = 0;
+      bka[nbk] = nc; bkd[nbk] = wd; nbk = nbk + 1;
+      nc = nc + 1;
+    } else {
+      return [-1, tk[3 * t + 2]];
+    }
+  }
+
+  // run
+  let vals: [int] = [0; ntk + 1];
+  let asg: [bool] = [false; ntk + 1];
+  let sv: [int] = [0; cap + 2];
+  let out: [int] = [0; 31];
+  let nout: int = 0;
+  let steps: int = 0;
+  let pc: int = 0;
+  let code: int = 0;
+  let o: int = 0;
+  let v: int = 0;
+  let e: int = 0;
+  while pc < nc && code == 0 {
+    o = op[pc];
+    if o < 300 {
+      e = en[pc];
+      for jj in pc..e {
+        sv[sl[jj]] = xv(op[jj], cc[jj], sv[sl[jj]], sv[sl[jj] + 1], if isv[jj] then (if asg[ag[jj]] then vals[ag[jj]] else 1000000000000000000000001) else ag[jj]);
+      }
+      pc = e;
+    } else if o == 300 {
+      if steps >= 5000 { code = 4; } else { steps = steps + 1; pc = pc + 1; }
+    } else if o == 301 {
+      v = sv[0];
+      if v >= 1000000000000000000000000 { code = v - 1000000000000000000000000; }
+      else { vals[ag[pc]] = v; asg[ag[pc]] = true; pc = pc + 1; }
+    } else if o == 302 {
+      v = sv[0];
+      if v >= 1000000000000000000000000 { code = v - 1000000000000000000000000; }
+      else if nout >= 30 { code = 5; }
+      else { out[nout] = v; nout = nout + 1; pc = pc + 1; }
+    } else if o == 303 {
+      v = sv[0];
+      if v >= 1000000000000000000000000 { code = v - 1000000000000000000000000; }
+      else if v == 0 { pc = ag[pc]; }
+      else { pc = pc + 1; }
+    } else {
+      pc = ag[pc];
+    }
+  }
+  let res: [int] = [0; nout + 1];
+  res[0] = code;
+  q = 0;
+  while q < nout { res[q + 1] = out[q]; q = q + 1; }
+  return res;
+}

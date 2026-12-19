@@ -1,0 +1,263 @@
+fn align_cell(c: int, al: int) -> int {
+  return ((c * 4 + al - 1) / al) * al / 4;
+}
+
+fn find_fit(st: [int], cells: int, m: int, al: int) -> int {
+  let c: int = 0;
+  let best: int = -1;
+  let bestl: int = 0;
+  let bl: int = 0;
+  let s: int = 0;
+  while c < cells {
+    bl = st[c];
+    if st[cells + c] == 1 {
+      s = align_cell(c, al);
+      if s + m <= c + bl {
+        if best == -1 || bl < bestl {
+          best = c;
+          bestl = bl;
+        }
+      }
+    }
+    c = c + bl;
+  }
+  return best;
+}
+
+fn place(st: [int], cells: int, c: int, s: int, m: int) -> [int] {
+  let r: [int] = st;
+  let bl: int = st[c];
+  let e: int = s + m;
+  if s > c {
+    r[c] = s - c;
+    r[cells + c] = 1;
+  }
+  r[s] = m;
+  r[cells + s] = 0;
+  if e < c + bl {
+    r[e] = c + bl - e;
+    r[cells + e] = 1;
+  }
+  return r;
+}
+
+fn free_at(st: [int], cells: int, c: int) -> [int] {
+  let r: [int] = st;
+  let bl: int = st[c];
+  let p: int = -1;
+  let x: int = 0;
+  let nl: int = bl;
+  let nx: int = c + bl;
+  let merged: bool = false;
+  while x < c {
+    p = x;
+    x = x + st[x];
+  }
+  r[cells + c] = 1;
+  if nx < cells {
+    if st[cells + nx] == 1 {
+      nl = nl + st[nx];
+      r[nx] = 0;
+      r[cells + nx] = 0;
+    }
+  }
+  if p >= 0 {
+    if st[cells + p] == 1 {
+      r[p] = st[p] + nl;
+      r[c] = 0;
+      r[cells + c] = 0;
+      merged = true;
+    }
+  }
+  if !merged {
+    r[c] = nl;
+  }
+  return r;
+}
+
+fn is_alloc_start(st: [int], cells: int, size: int, a: int) -> bool {
+  if a < 0 { return false; }
+  if a >= size { return false; }
+  if a % 4 != 0 { return false; }
+  if st[a / 4] <= 0 { return false; }
+  if st[cells + a / 4] != 0 { return false; }
+  return true;
+}
+
+fn heap_sim(size: int, ops: [int]) -> [int] {
+  let nops: int = len(ops);
+  let i: int = 0;
+  let k: int = 0;
+  let bad: bool = false;
+  let op: int = 0;
+  let need: int = 0;
+  while i < nops && !bad {
+    op = ops[i];
+    if op == 1 || op == 2 {
+      need = 2;
+    } else if op == 3 || op == 4 {
+      need = 3;
+    } else {
+      need = 0;
+    }
+    if need == 0 {
+      bad = true;
+    } else if i + need > nops {
+      bad = true;
+    } else {
+      k = k + 1;
+      i = i + need;
+    }
+  }
+  if bad {
+    return [-1, k];
+  }
+  let cells: int = size / 4;
+  let st: [int] = [0; 2 * cells];
+  st[0] = cells;
+  st[cells] = 1;
+  let res: [int] = [0; k];
+  let ci: int = 0;
+  let pi: int = 0;
+  let a: int = 0;
+  let n: int = 0;
+  let al: int = 0;
+  let m: int = 0;
+  let c0: int = 0;
+  let bl: int = 0;
+  let fb: int = 0;
+  let s: int = 0;
+  let r: int = 0;
+  let nx: int = 0;
+  let rem: int = 0;
+  let grown: bool = false;
+  while ci < k {
+    op = ops[pi];
+    if op == 1 {
+      n = ops[pi + 1];
+      if n < 1 {
+        r = -3;
+      } else {
+        m = (n + 3) / 4;
+        fb = find_fit(st, cells, m, 4);
+        if fb < 0 {
+          r = -1;
+        } else {
+          st = place(st, cells, fb, fb, m);
+          r = fb * 4;
+        }
+      }
+      pi = pi + 2;
+    } else if op == 2 {
+      a = ops[pi + 1];
+      if is_alloc_start(st, cells, size, a) {
+        st = free_at(st, cells, a / 4);
+        r = 0;
+      } else {
+        r = -2;
+      }
+      pi = pi + 2;
+    } else if op == 3 {
+      a = ops[pi + 1];
+      n = ops[pi + 2];
+      if !is_alloc_start(st, cells, size, a) {
+        r = -2;
+      } else if n < 1 {
+        r = -3;
+      } else {
+        m = (n + 3) / 4;
+        c0 = a / 4;
+        bl = st[c0];
+        if m == bl {
+          r = a;
+        } else if m < bl {
+          st[c0] = m;
+          st[c0 + m] = bl - m;
+          st[cells + c0 + m] = 0;
+          st = free_at(st, cells, c0 + m);
+          r = a;
+        } else {
+          nx = c0 + bl;
+          grown = false;
+          if nx < cells {
+            if st[cells + nx] == 1 {
+              if bl + st[nx] >= m {
+                rem = bl + st[nx] - m;
+                st[nx] = 0;
+                st[cells + nx] = 0;
+                st[c0] = m;
+                if rem > 0 {
+                  st[c0 + m] = rem;
+                  st[cells + c0 + m] = 1;
+                }
+                grown = true;
+              }
+            }
+          }
+          if grown {
+            r = a;
+          } else {
+            fb = find_fit(st, cells, m, 4);
+            if fb < 0 {
+              r = -1;
+            } else {
+              st = place(st, cells, fb, fb, m);
+              st = free_at(st, cells, c0);
+              r = fb * 4;
+            }
+          }
+        }
+      }
+      pi = pi + 3;
+    } else {
+      al = ops[pi + 1];
+      n = ops[pi + 2];
+      if !(al == 4 || al == 8 || al == 16 || al == 32 || al == 64) || n < 1 {
+        r = -3;
+      } else {
+        m = (n + 3) / 4;
+        fb = find_fit(st, cells, m, al);
+        if fb < 0 {
+          r = -1;
+        } else {
+          s = align_cell(fb, al);
+          st = place(st, cells, fb, s, m);
+          r = s * 4;
+        }
+      }
+      pi = pi + 3;
+    }
+    res[ci] = r;
+    ci = ci + 1;
+  }
+  let f: int = 0;
+  let used: int = 0;
+  let x: int = 0;
+  while x < cells {
+    if st[cells + x] == 1 {
+      f = f + 1;
+    } else {
+      used = used + st[x] * 4;
+    }
+    x = x + st[x];
+  }
+  let out: [int] = [0; k + 2 + 2 * f];
+  let j: int = 0;
+  while j < k {
+    out[j] = res[j];
+    j = j + 1;
+  }
+  out[k] = f;
+  let w: int = k + 1;
+  let y: int = 0;
+  while y < cells {
+    if st[cells + y] == 1 {
+      out[w] = y * 4;
+      out[w + 1] = st[y] * 4;
+      w = w + 2;
+    }
+    y = y + st[y];
+  }
+  out[w] = used;
+  return out;
+}

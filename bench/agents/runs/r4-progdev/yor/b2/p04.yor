@@ -1,0 +1,148 @@
+fn elevator(floors: int, cap: int, reqs: [int]) -> [int]
+  effects { panic, diverge }
+{
+  if len(reqs) % 4 != 0 { return [-1]; }
+  let n: int = len(reqs) / 4;
+  let out: [int] = [0; 2 + 2 * n];
+  let st: [int] = [0; n];
+  let tm: [int] = [0; n];
+  let fr: [int] = [0; n];
+  let to: [int] = [0; n];
+  let pa: [int] = [0; n];
+  let remaining: int = 0;
+  for i1 in 0..n {
+    tm[i1] = reqs[4 * i1];
+    fr[i1] = reqs[4 * i1 + 1];
+    to[i1] = reqs[4 * i1 + 2];
+    pa[i1] = reqs[4 * i1 + 3];
+    let ok: bool = tm[i1] >= 0 && tm[i1] <= 200 && fr[i1] >= 0 && fr[i1] < floors && to[i1] >= 0 && to[i1] < floors && fr[i1] != to[i1] && pa[i1] >= 0;
+    if ok {
+      st[i1] = 0;
+      remaining = remaining + 1;
+    } else {
+      st[i1] = 5;
+      out[2 + 2 * i1] = -2;
+      out[3 + 2 * i1] = -2;
+    }
+  }
+  let ord: [int] = [0; n];
+  for i2 in 0..n { ord[i2] = i2; }
+  for i3 in 0..n {
+    let j: int = i3;
+    while (if j > 0 then tm[ord[j - 1]] > tm[ord[j]] else false) {
+      let tmp: int = ord[j - 1];
+      ord[j - 1] = ord[j];
+      ord[j] = tmp;
+      j = j - 1;
+    }
+  }
+  let p: int = 0;
+  let dir: int = 0;
+  let moves: int = 0;
+  let stops: int = 0;
+  let t: int = 0;
+  while remaining > 0 && t < 200000 {
+    for a in 0..n {
+      if st[a] == 1 && t > tm[a] + pa[a] {
+        st[a] = 4;
+        out[2 + 2 * a] = -3;
+        out[3 + 2 * a] = -3;
+        remaining = remaining - 1;
+      }
+    }
+    for b in 0..n {
+      if st[b] == 0 && tm[b] == t { st[b] = 1; }
+    }
+    let incnt: int = 0;
+    let nothere: int = 0;
+    let carUp: bool = false;
+    let carDown: bool = false;
+    let dropHere: bool = false;
+    let waitAbove: bool = false;
+    let waitBelow: bool = false;
+    let hereWantUp: bool = false;
+    let hereWantDown: bool = false;
+    for d in 0..n {
+      if st[d] == 2 {
+        incnt = incnt + 1;
+        if to[d] != p { nothere = nothere + 1; }
+        if to[d] > p { carUp = true; }
+        if to[d] < p { carDown = true; }
+        if to[d] == p { dropHere = true; }
+      }
+      if st[d] == 1 {
+        if fr[d] > p { waitAbove = true; }
+        if fr[d] < p { waitBelow = true; }
+        if fr[d] == p {
+          if to[d] > fr[d] { hereWantUp = true; } else { hereWantDown = true; }
+        }
+      }
+    }
+    let room: bool = nothere < cap;
+    let tUp: bool = carUp || waitAbove;
+    let tDown: bool = carDown || waitBelow;
+    let hUp: bool = room && hereWantUp;
+    let hDown: bool = room && hereWantDown;
+    if dir == 1 {
+      if tUp || hUp { dir = 1; } else if tDown || hDown { dir = -1; } else { dir = 0; }
+    } else if dir == -1 {
+      if tDown || hDown { dir = -1; } else if tUp || hUp { dir = 1; } else { dir = 0; }
+    } else {
+      if hereWantUp || hereWantDown {
+        let fw: int = -1;
+        for e in 0..n {
+          let pe: int = ord[e];
+          if fw < 0 && st[pe] == 1 && fr[pe] == p { fw = pe; }
+        }
+        if to[fw] > fr[fw] { dir = 1; } else { dir = -1; }
+      } else if waitAbove || waitBelow {
+        let best: int = -1;
+        let bestd: int = 1000000;
+        for g in 0..n {
+          if st[g] == 1 {
+            let dd: int = if fr[g] > p then fr[g] - p else p - fr[g];
+            if dd < bestd || (dd == bestd && fr[g] < best) {
+              best = fr[g];
+              bestd = dd;
+            }
+          }
+        }
+        if best > p { dir = 1; } else { dir = -1; }
+      }
+    }
+    let wantsDir: bool = (dir == 1 && hereWantUp) || (dir == -1 && hereWantDown);
+    if dropHere || (room && wantsDir) {
+      stops = stops + 1;
+      let cnt2: int = incnt;
+      for h in 0..n {
+        if st[h] == 2 && to[h] == p {
+          st[h] = 3;
+          out[3 + 2 * h] = t;
+          remaining = remaining - 1;
+          cnt2 = cnt2 - 1;
+        }
+      }
+      for k2 in 0..n {
+        let ph: int = ord[k2];
+        if st[ph] == 1 && fr[ph] == p && cnt2 < cap {
+          let w: int = if to[ph] > fr[ph] then 1 else -1;
+          if w == dir {
+            st[ph] = 2;
+            out[2 + 2 * ph] = t;
+            cnt2 = cnt2 + 1;
+          }
+        }
+      }
+    } else if dir == 1 {
+      p = p + 1;
+      moves = moves + 1;
+    } else if dir == -1 {
+      p = p - 1;
+      moves = moves + 1;
+    }
+    t = t + 1;
+  }
+  out[0] = moves;
+  out[1] = stops;
+  return out;
+}

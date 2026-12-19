@@ -1,0 +1,554 @@
+// p02: spreadsheet -- evaluate a 6x6 sheet (A..F, 1..6).
+
+// e: 0 number, else error code; v: value; p: next token, -1 = syntax error
+struct Res { e: int, v: int, p: int }
+
+fn ltrim(s: [int], a: int, b: int) -> int
+  effects { panic, diverge }
+{
+  let i: int = a;
+  while (if i < b then s[i] == ' ' else false) { i = i + 1; }
+  return i;
+}
+
+fn rtrim(s: [int], a: int, b: int) -> int
+  effects { panic, diverge }
+{
+  let j: int = b;
+  while (if j > a then s[j - 1] == ' ' else false) { j = j - 1; }
+  return j;
+}
+
+// cell index row*6+col, or -1
+fn cellname(s: [int], a: int, b: int) -> int
+  effects { panic, diverge }
+{
+  if b - a != 2 { return -1; }
+  let c0: int = s[a];
+  let c1: int = s[a + 1];
+  if 'A' <= c0 && c0 <= 'F' && '1' <= c1 && c1 <= '6' {
+    return (c1 - '1') * 6 + (c0 - 'A');
+  }
+  return -1;
+}
+
+fn is_dig(c: int) -> bool
+  effects { panic, diverge }
+{
+  return '0' <= c && c <= '9';
+}
+
+fn is_up(c: int) -> bool
+  effects { panic, diverge }
+{
+  return 'A' <= c && c <= 'Z';
+}
+
+// tokens: out[0] = count (or -1 if invalid), then (type, value) pairs, sentinel type 0.
+// types: 1 num, 2 cell, 3 SUM, 4 MIN, 5 MAX, 6 IF, 7 + 8 - 9 * 10 / 11 ( 12 ) 13 , 14 :
+fn tokenize(s: [int], a: int, b: int) -> [int]
+  effects { panic, diverge }
+{
+  let cap: int = b - a + 1;
+  let out: [int] = [0; 2 * cap + 4];
+  let cnt: int = 0;
+  let i: int = a;
+  let bad: bool = false;
+  while i < b && !bad {
+    let c: int = s[i];
+    if c == ' ' {
+      i = i + 1;
+    } else if is_dig(c) {
+      let j: int = i;
+      let val: int = 0;
+      while (if j < b then is_dig(s[j]) else false) {
+        val = val * 10 + (s[j] - '0');
+        j = j + 1;
+      }
+      if j - i > 15 { bad = true; }
+      out[1 + 2 * cnt] = 1;
+      out[2 + 2 * cnt] = val;
+      cnt = cnt + 1;
+      i = j;
+    } else if is_up(c) {
+      let j2: int = i;
+      while (if j2 < b then (is_up(s[j2]) || is_dig(s[j2])) else false) { j2 = j2 + 1; }
+      let w: int = j2 - i;
+      let ty: int = 0;
+      let wv: int = 0;
+      if w == 2 {
+        let cn: int = cellname(s, i, j2);
+        if cn >= 0 { ty = 2; wv = cn; }
+        else if s[i] == 'I' && s[i + 1] == 'F' { ty = 6; }
+      } else if w == 3 {
+        if s[i] == 'S' && s[i + 1] == 'U' && s[i + 2] == 'M' { ty = 3; }
+        if s[i] == 'M' && s[i + 1] == 'I' && s[i + 2] == 'N' { ty = 4; }
+        if s[i] == 'M' && s[i + 1] == 'A' && s[i + 2] == 'X' { ty = 5; }
+      }
+      if ty == 0 {
+        bad = true;
+      } else {
+        out[1 + 2 * cnt] = ty;
+        out[2 + 2 * cnt] = wv;
+        cnt = cnt + 1;
+      }
+      i = j2;
+    } else {
+      let sy: int = 0;
+      if c == '+' { sy = 7; }
+      if c == '-' { sy = 8; }
+      if c == '*' { sy = 9; }
+      if c == '/' { sy = 10; }
+      if c == '(' { sy = 11; }
+      if c == ')' { sy = 12; }
+      if c == ',' { sy = 13; }
+      if c == ':' { sy = 14; }
+      if sy == 0 {
+        bad = true;
+      } else {
+        out[1 + 2 * cnt] = sy;
+        cnt = cnt + 1;
+      }
+      i = i + 1;
+    }
+  }
+  if bad {
+    out[0] = -1;
+  } else {
+    out[0] = cnt;
+    out[1 + 2 * cnt] = 0;
+  }
+  return out;
+}
+
+fn fdiv(x: int, y: int) -> int
+  effects { panic, diverge }
+{
+  if y > 0 { return x / y; }
+  return (0 - x) / (0 - y);
+}
+
+fn arith(a: Res, b: Res, op: int, np: int) -> Res
+  effects { panic, diverge }
+{
+  if a.e != 0 { return Res { e: a.e, v: 0, p: np }; }
+  if b.e != 0 { return Res { e: b.e, v: 0, p: np }; }
+  let r: int = 0;
+  if op == 7 {
+    r = a.v + b.v;
+  } else if op == 8 {
+    r = a.v - b.v;
+  } else if op == 9 {
+    r = a.v * b.v;
+  } else {
+    if b.v == 0 { return Res { e: 2, v: 0, p: np }; }
+    r = fdiv(a.v, b.v);
+  }
+  if r < 0 - 1000000000000000 || r > 1000000000000000 { return Res { e: 3, v: 0, p: np }; }
+  return Res { e: 0, v: r, p: np };
+}
+
+// Evaluate (and syntax-check) one expression without recursion: an operator
+// stack, a value stack and a frame stack for ( ... ), SUM/MIN/MAX( ... ), IF( ... ).
+// Result p == -1: syntax error; otherwise p == 0 and (e, v) is the value.
+fn ev_all(tk: [int], cv: [int]) -> Res
+  effects { panic, diverge }
+{
+  let m: int = tk[0];
+  let ve: [int] = [0; m + 2];
+  let vv: [int] = [0; m + 2];
+  let vsp: int = 0;
+  let os: [int] = [0; m + 2];
+  let osp: int = 0;
+  let fk: [int] = [0; m + 2];
+  let fc: [int] = [0; m + 2];
+  let ffe: [int] = [0; m + 2];
+  let fs: [int] = [0; m + 2];
+  let fmn: [int] = [0; m + 2];
+  let fmx: [int] = [0; m + 2];
+  let fhv: [bool] = [false; m + 2];
+  let fsp: int = 0;
+  let p: int = 0;
+  let expo: bool = true;
+  let istart: bool = false;
+  let rj: bool = false;
+  let bad: bool = false;
+  let fin: bool = false;
+  while !bad && !fin {
+    let t: int = tk[1 + 2 * p];
+    if expo {
+      if t == 1 {
+        ve[vsp] = 0;
+        vv[vsp] = tk[2 + 2 * p];
+        vsp = vsp + 1;
+        expo = false;
+        istart = false;
+        p = p + 1;
+      } else if t == 2 {
+        let isrange: bool = if istart then tk[1 + 2 * (p + 1)] == 14 else false;
+        if isrange {
+          if tk[1 + 2 * (p + 2)] != 2 {
+            bad = true;
+          } else {
+            let c1: int = tk[2 + 2 * p];
+            let c2: int = tk[2 + 2 * (p + 2)];
+            let r1: int = c1 / 6;
+            let r2: int = c2 / 6;
+            let k1: int = c1 % 6;
+            let k2: int = c2 % 6;
+            let rlo: int = if r1 < r2 then r1 else r2;
+            let rhi: int = if r1 < r2 then r2 else r1;
+            let clo: int = if k1 < k2 then k1 else k2;
+            let chi: int = if k1 < k2 then k2 else k1;
+            let f0: int = fsp - 1;
+            for rr in rlo..rhi + 1 {
+              for cc in clo..chi + 1 {
+                let ci: int = rr * 6 + cc;
+                let ee: int = cv[2 * ci];
+                let vx: int = cv[2 * ci + 1];
+                if ffe[f0] == 0 && ee != 0 { ffe[f0] = ee; }
+                if ee == 0 {
+                  fs[f0] = fs[f0] + vx;
+                  if !fhv[f0] || vx < fmn[f0] { fmn[f0] = vx; }
+                  if !fhv[f0] || vx > fmx[f0] { fmx[f0] = vx; }
+                  fhv[f0] = true;
+                }
+              }
+            }
+            rj = true;
+            expo = false;
+            istart = false;
+            p = p + 3;
+          }
+        } else {
+          let c: int = tk[2 + 2 * p];
+          ve[vsp] = cv[2 * c];
+          vv[vsp] = cv[2 * c + 1];
+          vsp = vsp + 1;
+          expo = false;
+          istart = false;
+          p = p + 1;
+        }
+      } else if t == 8 {
+        os[osp] = 5;
+        osp = osp + 1;
+        istart = false;
+        p = p + 1;
+      } else if t == 11 {
+        os[osp] = 0;
+        osp = osp + 1;
+        fk[fsp] = 0;
+        fc[fsp] = 0;
+        fsp = fsp + 1;
+        istart = false;
+        p = p + 1;
+      } else if t >= 3 && t <= 6 {
+        if tk[1 + 2 * (p + 1)] != 11 {
+          bad = true;
+        } else {
+          os[osp] = 0;
+          osp = osp + 1;
+          fk[fsp] = t;
+          fc[fsp] = 0;
+          ffe[fsp] = 0;
+          fs[fsp] = 0;
+          fmn[fsp] = 0;
+          fmx[fsp] = 0;
+          fhv[fsp] = false;
+          fsp = fsp + 1;
+          istart = t != 6;
+          p = p + 2;
+        }
+      } else {
+        bad = true;
+      }
+    } else {
+      // reduce operators of precedence >= pr (all of them for , ) end)
+      let pr: int = if t == 9 || t == 10 then 2 else 1;
+      let red: bool = true;
+      while red {
+        if osp == 0 {
+          red = false;
+        } else {
+          let top: int = os[osp - 1];
+          let tpr: int = if top == 5 then 3 else if top == 3 || top == 4 then 2 else if top == 0 then 0 else 1;
+          if top != 0 && tpr >= pr {
+            if top == 5 {
+              if ve[vsp - 1] == 0 { vv[vsp - 1] = 0 - vv[vsp - 1]; }
+            } else {
+              let ra: Res = Res { e: ve[vsp - 2], v: vv[vsp - 2], p: 0 };
+              let rb: Res = Res { e: ve[vsp - 1], v: vv[vsp - 1], p: 0 };
+              let rr2: Res = arith(ra, rb, top + 6, 0);
+              ve[vsp - 2] = rr2.e;
+              vv[vsp - 2] = rr2.v;
+              vsp = vsp - 1;
+            }
+            osp = osp - 1;
+          } else {
+            red = false;
+          }
+        }
+      }
+      if t >= 7 && t <= 10 {
+        if rj {
+          bad = true;
+        } else {
+          os[osp] = t - 6;
+          osp = osp + 1;
+          expo = true;
+          p = p + 1;
+        }
+      } else if t == 0 {
+        if fsp != 0 { bad = true; } else { fin = true; }
+      } else if t == 12 || t == 13 {
+        if fsp == 0 {
+          bad = true;
+        } else {
+          let fi: int = fsp - 1;
+          let k: int = fk[fi];
+          if k == 0 {
+            if t == 13 {
+              bad = true;
+            } else {
+              osp = osp - 1;
+              fsp = fsp - 1;
+              p = p + 1;
+            }
+          } else if k == 6 {
+            if t == 13 {
+              if fc[fi] >= 2 {
+                bad = true;
+              } else {
+                fc[fi] = fc[fi] + 1;
+                expo = true;
+                p = p + 1;
+              }
+            } else if fc[fi] != 2 {
+              bad = true;
+            } else {
+              let ce: int = ve[vsp - 3];
+              let cvv: int = vv[vsp - 3];
+              let ae: int = ve[vsp - 2];
+              let av: int = vv[vsp - 2];
+              let be: int = ve[vsp - 1];
+              let bv: int = vv[vsp - 1];
+              vsp = vsp - 3;
+              if ce != 0 {
+                ve[vsp] = ce;
+                vv[vsp] = 0;
+              } else if cvv != 0 {
+                ve[vsp] = ae;
+                vv[vsp] = av;
+              } else {
+                ve[vsp] = be;
+                vv[vsp] = bv;
+              }
+              vsp = vsp + 1;
+              osp = osp - 1;
+              fsp = fsp - 1;
+              p = p + 1;
+            }
+          } else {
+            if !rj {
+              let ie: int = ve[vsp - 1];
+              let iv: int = vv[vsp - 1];
+              vsp = vsp - 1;
+              if ffe[fi] == 0 && ie != 0 { ffe[fi] = ie; }
+              if ie == 0 {
+                fs[fi] = fs[fi] + iv;
+                if !fhv[fi] || iv < fmn[fi] { fmn[fi] = iv; }
+                if !fhv[fi] || iv > fmx[fi] { fmx[fi] = iv; }
+                fhv[fi] = true;
+              }
+            }
+            rj = false;
+            if t == 13 {
+              expo = true;
+              istart = true;
+              p = p + 1;
+            } else {
+              let re: int = ffe[fi];
+              let rv: int = 0;
+              if re == 0 {
+                if k == 3 {
+                  rv = fs[fi];
+                  if rv < 0 - 1000000000000000 || rv > 1000000000000000 { re = 3; rv = 0; }
+                } else if k == 4 {
+                  rv = fmn[fi];
+                } else {
+                  rv = fmx[fi];
+                }
+              }
+              ve[vsp] = re;
+              vv[vsp] = rv;
+              vsp = vsp + 1;
+              osp = osp - 1;
+              fsp = fsp - 1;
+              p = p + 1;
+            }
+          }
+        }
+      } else {
+        bad = true;
+      }
+    }
+  }
+  if bad { return Res { e: 0, v: 0, p: -1 }; }
+  return Res { e: ve[0], v: vv[0], p: 0 };
+}
+
+fn spreadsheet(src: [int]) -> [int]
+  effects { panic, diverge }
+{
+  let n: int = len(src);
+  let nl: int = 1;
+  for i0 in 0..n { if src[i0] == 10 { nl = nl + 1; } }
+  let ls: [int] = [0; nl];
+  let le: [int] = [0; nl];
+  let li: int = 0;
+  for i1 in 0..n {
+    if src[i1] == 10 {
+      le[li] = i1;
+      li = li + 1;
+      ls[li] = i1 + 1;
+    }
+  }
+  le[nl - 1] = n;
+  let def: [bool] = [false; 36];
+  let es: [int] = [0; 36];
+  let ee0: [int] = [0; 36];
+  let zero: [int] = [0; 72];
+  let errL: int = 0;
+  let errC: int = 0;
+  for k in 0..nl {
+    if errL == 0 {
+      let a: int = ls[k];
+      let b: int = le[k];
+      let a1: int = ltrim(src, a, b);
+      if a1 < b {
+        let eq: int = -1;
+        let q: int = b - 1;
+        while q >= a {
+          if src[q] == '=' { eq = q; }
+          q = q - 1;
+        }
+        let code: int = 0;
+        if eq < 0 {
+          code = 1;
+        } else {
+          let na: int = ltrim(src, a, eq);
+          let nb: int = rtrim(src, na, eq);
+          let cell: int = cellname(src, na, nb);
+          if cell < 0 {
+            code = 1;
+          } else if def[cell] {
+            code = 2;
+          } else {
+            let tk: [int] = tokenize(src, eq + 1, b);
+            if tk[0] < 0 {
+              code = 3;
+            } else {
+              let r: Res = ev_all(tk, zero);
+              if r.p < 0 {
+                code = 3;
+              } else {
+                def[cell] = true;
+                es[cell] = eq + 1;
+                ee0[cell] = b;
+              }
+            }
+          }
+        }
+        if code != 0 { errL = k + 1; errC = code; }
+      }
+    }
+  }
+  if errL != 0 { return [-1, errL, errC]; }
+
+  let adj: [bool] = [false; 1296];
+  for x in 0..36 {
+    if def[x] {
+      let tk2: [int] = tokenize(src, es[x], ee0[x]);
+      let m: int = tk2[0];
+      let ti: int = 0;
+      while ti < m {
+        if tk2[1 + 2 * ti] == 2 {
+          let isr2: bool = if ti + 2 < m then (tk2[1 + 2 * (ti + 1)] == 14 && tk2[1 + 2 * (ti + 2)] == 2) else false;
+          if isr2 {
+            let d1: int = tk2[2 + 2 * ti];
+            let d2: int = tk2[2 + 2 * (ti + 2)];
+            let s1: int = if d1 / 6 < d2 / 6 then d1 / 6 else d2 / 6;
+            let s2: int = if d1 / 6 < d2 / 6 then d2 / 6 else d1 / 6;
+            let t1: int = if d1 % 6 < d2 % 6 then d1 % 6 else d2 % 6;
+            let t2: int = if d1 % 6 < d2 % 6 then d2 % 6 else d1 % 6;
+            for ra in s1..s2 + 1 {
+              for ca in t1..t2 + 1 {
+                if def[ra * 6 + ca] { adj[x * 36 + ra * 6 + ca] = true; }
+              }
+            }
+            ti = ti + 3;
+          } else {
+            let y: int = tk2[2 + 2 * ti];
+            if def[y] { adj[x * 36 + y] = true; }
+            ti = ti + 1;
+          }
+        } else {
+          ti = ti + 1;
+        }
+      }
+    }
+  }
+  let reach: [bool] = adj;
+  for kk in 0..36 {
+    for ii in 0..36 {
+      if reach[ii * 36 + kk] {
+        for jj in 0..36 {
+          if reach[kk * 36 + jj] { reach[ii * 36 + jj] = true; }
+        }
+      }
+    }
+  }
+  let cv: [int] = [0; 72];
+  let done: [bool] = [false; 36];
+  for x1 in 0..36 {
+    if !def[x1] {
+      done[x1] = true;
+    } else if reach[x1 * 37] {
+      cv[2 * x1] = 1;
+      done[x1] = true;
+    }
+  }
+  let changed: bool = true;
+  while changed {
+    changed = false;
+    for x2 in 0..36 {
+      if !done[x2] {
+        let ready: bool = true;
+        for y2 in 0..36 {
+          if adj[x2 * 36 + y2] && !done[y2] { ready = false; }
+        }
+        if ready {
+          let tk3: [int] = tokenize(src, es[x2], ee0[x2]);
+          let r3: Res = ev_all(tk3, cv);
+          cv[2 * x2] = r3.e;
+          cv[2 * x2 + 1] = r3.v;
+          done[x2] = true;
+          changed = true;
+        }
+      }
+    }
+  }
+  let res: [int] = [0; 72];
+  for z in 0..36 {
+    if def[z] {
+      if cv[2 * z] == 0 {
+        res[2 * z] = 1;
+        res[2 * z + 1] = cv[2 * z + 1];
+      } else {
+        res[2 * z] = 2;
+        res[2 * z + 1] = cv[2 * z];
+      }
+    }
+  }
+  return res;
+}

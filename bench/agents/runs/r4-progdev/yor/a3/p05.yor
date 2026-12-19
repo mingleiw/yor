@@ -1,0 +1,162 @@
+fn packet_rx(stream: [int]) -> [int]
+  effects { panic, diverge }
+{
+  let n: int = len(stream);
+  let ptype: [int] = [0; n + 1];
+  let pseq: [int] = [0; n + 1];
+  let pn: [int] = [0; n + 1];
+  let pstart: [int] = [0; n + 1];
+  let pchk: [int] = [0; n + 1];
+  let k: int = 0;
+  let pos: int = 0;
+  let bad_fmt: bool = false;
+  let ok: bool = true;
+  let t: int = 0;
+  let s: int = 0;
+  let dn: int = 0;
+  let j: int = 0;
+  let d: int = 0;
+  while pos < n && !bad_fmt {
+    ok = true;
+    if pos + 3 > n {
+      ok = false;
+    } else {
+      t = stream[pos];
+      s = stream[pos + 1];
+      dn = stream[pos + 2];
+      if t < 1 || t > 3 { ok = false; }
+      if s < 0 || s > 255 { ok = false; }
+      if dn < 0 || dn > 8 { ok = false; }
+      if t != 1 && dn != 0 { ok = false; }
+      if ok {
+        if pos + dn + 4 > n {
+          ok = false;
+        } else {
+          j = 0;
+          while j < dn {
+            d = stream[pos + 3 + j];
+            if d < 0 || d > 255 { ok = false; }
+            j = j + 1;
+          }
+        }
+      }
+      if ok {
+        ptype[k] = t;
+        pseq[k] = s;
+        pn[k] = dn;
+        pstart[k] = pos + 3;
+        pchk[k] = stream[pos + 3 + dn];
+        k = k + 1;
+        pos = pos + dn + 4;
+      }
+    }
+    if !ok { bad_fmt = true; }
+  }
+  if bad_fmt { return [-1, k]; }
+
+  let nxt: int = 0;
+  let present: [bool] = [false; 256];
+  let bufpk: [int] = [0; 256];
+  let bcount: int = 0;
+  let closed: bool = false;
+  let bad: int = 0;
+  let dup: int = 0;
+  let oow: int = 0;
+  let full: int = 0;
+  let late: int = 0;
+  let resets: int = 0;
+  let outb: [int] = [0; n + 1];
+  let nout: int = 0;
+  let acks: [int] = [0; n + 1];
+  let nack: int = 0;
+  let q: int = 0;
+  let cs: int = 0;
+  let off: int = 0;
+  let going: bool = false;
+  let pk: int = 0;
+  let z: int = 0;
+  while q < k {
+    t = ptype[q];
+    s = pseq[q];
+    dn = pn[q];
+    if closed {
+      late = late + 1;
+    } else {
+      cs = t + 2 * s + 3 * dn;
+      j = 0;
+      while j < dn {
+        cs = cs + (j + 4) * stream[pstart[q] + j];
+        j = j + 1;
+      }
+      if cs % 251 != pchk[q] {
+        bad = bad + 1;
+      } else {
+        if t == 3 {
+          z = 0;
+          while z < 256 { present[z] = false; z = z + 1; }
+          bcount = 0;
+          nxt = s;
+          resets = resets + 1;
+        } else {
+          off = (s - nxt) % 256;
+          if off < 8 {
+            if present[s] {
+              dup = dup + 1;
+            } else if off > 0 && bcount >= 4 {
+              full = full + 1;
+            } else {
+              present[s] = true;
+              bufpk[s] = q;
+              bcount = bcount + 1;
+              going = true;
+              while going && present[nxt] {
+                pk = bufpk[nxt];
+                present[nxt] = false;
+                bcount = bcount - 1;
+                if ptype[pk] == 1 {
+                  j = 0;
+                  while j < pn[pk] {
+                    outb[nout] = stream[pstart[pk] + j];
+                    nout = nout + 1;
+                    j = j + 1;
+                  }
+                }
+                nxt = (nxt + 1) % 256;
+                if ptype[pk] == 2 {
+                  closed = true;
+                  z = 0;
+                  while z < 256 { present[z] = false; z = z + 1; }
+                  bcount = 0;
+                  going = false;
+                }
+              }
+            }
+          } else if off >= 248 {
+            dup = dup + 1;
+          } else {
+            oow = oow + 1;
+          }
+        }
+        acks[nack] = nxt;
+        nack = nack + 1;
+      }
+    }
+    q = q + 1;
+  }
+  let res: [int] = [0; 10 + nout + nack];
+  res[0] = if closed then 1 else 0;
+  res[1] = bad;
+  res[2] = dup;
+  res[3] = oow;
+  res[4] = full;
+  res[5] = late;
+  res[6] = resets;
+  res[7] = bcount;
+  res[8] = nout;
+  j = 0;
+  while j < nout { res[9 + j] = outb[j]; j = j + 1; }
+  res[9 + nout] = nack;
+  j = 0;
+  while j < nack { res[10 + nout + j] = acks[j]; j = j + 1; }
+  return res;
+}

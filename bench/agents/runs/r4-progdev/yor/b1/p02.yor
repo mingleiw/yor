@@ -1,0 +1,393 @@
+struct Res { err: int, val: int }
+
+fn skip_sp(src: [int], s: int, e: int) -> int {
+  let i: int = s;
+  while (if i < e then src[i] == 32 else false) { i = i + 1; }
+  return i;
+}
+
+fn back_sp(src: [int], s: int, e: int) -> int {
+  let j: int = e;
+  while (if j > s then src[j - 1] == 32 else false) { j = j - 1; }
+  return j;
+}
+
+fn find_ch(src: [int], s: int, e: int, c: int) -> int {
+  let i: int = s;
+  while (if i < e then src[i] != c else false) { i = i + 1; }
+  return i;
+}
+
+fn eqw(src: [int], s: int, e: int, w: [int]) -> bool {
+  if e - s != len(w) { return false; }
+  let ok: bool = true;
+  for i in 0..len(w) { if src[s + i] != w[i] { ok = false; } }
+  return ok;
+}
+
+fn cell_idx(src: [int], s: int, e: int) -> int {
+  if e - s != 2 { return -1; }
+  let c: int = src[s];
+  let d: int = src[s + 1];
+  if 'A' <= c && c <= 'F' && '1' <= d && d <= '6' { return (d - '1') * 6 + (c - 'A'); }
+  return -1;
+}
+
+fn is_digit(c: int) -> bool { return '0' <= c && c <= '9'; }
+
+fn is_wch(c: int) -> bool { return ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9'); }
+
+// r[0] = token count (or -1 if invalid); token t at r[1+2t] (type), r[2+2t] (value)
+// types: 0 number, 1 cell, 2 SUM, 3 MIN, 4 MAX, 5 IF, 10 + 11 - 12 * 13 / 14 ( 15 ) 16 , 17 :
+fn tokenize(src: [int], s: int, e: int) -> [int] {
+  let r: [int] = [0; 2 * (e - s) + 3];
+  let nt: int = 0;
+  let p: int = s;
+  let ok: bool = true;
+  while ok && p < e {
+    let c: int = src[p];
+    if c == ' ' { p = p + 1; }
+    else if is_digit(c) {
+      let q: int = p;
+      let v: int = 0;
+      while (if q < e then is_digit(src[q]) else false) { v = v * 10 + (src[q] - '0'); q = q + 1; }
+      if q - p > 15 { ok = false; }
+      r[1 + 2 * nt] = 0;
+      r[2 + 2 * nt] = v;
+      nt = nt + 1;
+      p = q;
+    } else if 'A' <= c && c <= 'Z' {
+      let w: int = p;
+      while (if w < e then is_wch(src[w]) else false) { w = w + 1; }
+      let ci: int = cell_idx(src, p, w);
+      let ty: int = -1;
+      let tv: int = 0;
+      if ci >= 0 { ty = 1; tv = ci; }
+      else if eqw(src, p, w, "SUM") { ty = 2; }
+      else if eqw(src, p, w, "MIN") { ty = 3; }
+      else if eqw(src, p, w, "MAX") { ty = 4; }
+      else if eqw(src, p, w, "IF") { ty = 5; }
+      if ty < 0 { ok = false; }
+      r[1 + 2 * nt] = ty;
+      r[2 + 2 * nt] = tv;
+      nt = nt + 1;
+      p = w;
+    } else {
+      let sy: int = if c == '+' then 10 else if c == '-' then 11 else if c == '*' then 12
+        else if c == '/' then 13 else if c == '(' then 14 else if c == ')' then 15
+        else if c == ',' then 16 else if c == ':' then 17 else -1;
+      if sy < 0 { ok = false; }
+      r[1 + 2 * nt] = sy;
+      r[2 + 2 * nt] = 0;
+      nt = nt + 1;
+      p = p + 1;
+    }
+  }
+  r[0] = if ok then nt else -1;
+  return r;
+}
+
+fn prec(x: int) -> int {
+  return if x == 4 then 3 else if x == 7 || x == 8 then 2 else if x == 5 || x == 6 then 1 else 0;
+}
+
+// RPN entries (type, a, b): 1 NUM a, 2 CELL a, 3 RANGE a b, 4 NEG, 5 ADD, 6 SUB, 7 MUL, 8 DIV,
+// 9 SUM argc, 10 MIN argc, 11 MAX argc, 12 IF. out[0] = count or -1 (syntax error).
+fn to_rpn(tk: [int]) -> [int] {
+  let nt: int = tk[0];
+  let out: [int] = [0; 3 * nt + 1];
+  let no: int = 0;
+  let st: [int] = [0; nt + 1];
+  let sc: [int] = [0; nt + 1];
+  let sn: int = 0;
+  let expect: bool = true;
+  let justRange: bool = false;
+  let p: int = 0;
+  let ok: bool = nt > 0;
+  let fin: bool = false;
+  let t: int = 0;
+  let v: int = 0;
+  let t1: int = 0;
+  let t2: int = 0;
+  let v2: int = 0;
+  let q: int = 0;
+  let f: int = 0;
+  while ok && !fin {
+    t = if p < nt then tk[1 + 2 * p] else 99;
+    v = if p < nt then tk[2 + 2 * p] else 0;
+    t1 = if p + 1 < nt then tk[3 + 2 * p] else 99;
+    if expect {
+      if t == 11 { st[sn] = 4; sn = sn + 1; p = p + 1; }
+      else if t == 0 {
+        out[1 + 3 * no] = 1; out[2 + 3 * no] = v; out[3 + 3 * no] = 0; no = no + 1;
+        expect = false; justRange = false; p = p + 1;
+      }
+      else if t == 1 {
+        if t1 == 17 {
+          t2 = if p + 2 < nt then tk[5 + 2 * p] else 99;
+          v2 = if p + 2 < nt then tk[6 + 2 * p] else 0;
+          f = if sn > 0 then st[sn - 1] else 0;
+          if f >= 21 && f <= 23 && t2 == 1 {
+            out[1 + 3 * no] = 3; out[2 + 3 * no] = v; out[3 + 3 * no] = v2; no = no + 1;
+            p = p + 3; expect = false; justRange = true;
+          } else { ok = false; }
+        } else {
+          out[1 + 3 * no] = 2; out[2 + 3 * no] = v; out[3 + 3 * no] = 0; no = no + 1;
+          p = p + 1; expect = false; justRange = false;
+        }
+      }
+      else if t == 14 { st[sn] = 20; sc[sn] = 0; sn = sn + 1; p = p + 1; }
+      else if t >= 2 && t <= 5 {
+        if t1 == 14 { st[sn] = 19 + t; sc[sn] = 1; sn = sn + 1; p = p + 2; } else { ok = false; }
+      }
+      else { ok = false; }
+    } else {
+      if t >= 10 && t <= 13 {
+        if justRange { ok = false; }
+        else {
+          q = if t <= 11 then 1 else 2;
+          while (if sn > 0 then prec(st[sn - 1]) >= q else false) {
+            sn = sn - 1;
+            out[1 + 3 * no] = st[sn]; out[2 + 3 * no] = 0; out[3 + 3 * no] = 0; no = no + 1;
+          }
+          st[sn] = t - 5;
+          sn = sn + 1;
+          expect = true;
+          p = p + 1;
+        }
+      }
+      else if t == 15 || t == 16 || t == 99 {
+        while (if sn > 0 then st[sn - 1] < 20 else false) {
+          sn = sn - 1;
+          out[1 + 3 * no] = st[sn]; out[2 + 3 * no] = 0; out[3 + 3 * no] = 0; no = no + 1;
+        }
+        if t == 99 {
+          if sn > 0 { ok = false; } else { fin = true; }
+        } else if t == 15 {
+          if sn == 0 { ok = false; }
+          else {
+            f = st[sn - 1];
+            sn = sn - 1;
+            if f == 24 && sc[sn] != 3 { ok = false; }
+            else if f != 20 {
+              out[1 + 3 * no] = f - 12; out[2 + 3 * no] = sc[sn]; out[3 + 3 * no] = 0; no = no + 1;
+            }
+            expect = false; justRange = false; p = p + 1;
+          }
+        } else {
+          f = if sn > 0 then st[sn - 1] else 20;
+          if f == 20 { ok = false; }
+          else {
+            sc[sn - 1] = sc[sn - 1] + 1;
+            if f == 24 && sc[sn - 1] > 3 { ok = false; }
+            expect = true; justRange = false; p = p + 1;
+          }
+        }
+      }
+      else { ok = false; }
+    }
+  }
+  out[0] = if ok then no else -1;
+  return out;
+}
+
+fn fdiv(a: int, b: int) -> int {
+  return if b > 0 then a / b else (if a % b == 0 then a / b else a / b - 1);
+}
+
+fn imin(a: int, b: int) -> int { return if a < b then a else b; }
+fn imax(a: int, b: int) -> int { return if a > b then a else b; }
+
+fn eval_rpn(rp: [int], s: int, e: int, cv: [int], ce: [int]) -> Res {
+  let m: int = e - s + 1;
+  let se: [int] = [0; m];
+  let sv: [int] = [0; m];
+  let smn: [int] = [0; m];
+  let smx: [int] = [0; m];
+  let sp: int = 0;
+  let big: int = 1000000000000000;
+  let ty: int = 0;
+  let a: int = 0;
+  let b: int = 0;
+  let er: int = 0;
+  let tot: int = 0;
+  let mn: int = 0;
+  let mx: int = 0;
+  let first: bool = true;
+  let xv: int = 0;
+  let idx: int = 0;
+  let base: int = 0;
+  let rv: int = 0;
+  let ea: int = 0;
+  let eb: int = 0;
+  let va: int = 0;
+  let vb: int = 0;
+  let pick: int = 0;
+  for i in s..e {
+    ty = rp[3 * i];
+    a = rp[3 * i + 1];
+    b = rp[3 * i + 2];
+    if ty == 1 { se[sp] = 0; sv[sp] = a; smn[sp] = a; smx[sp] = a; sp = sp + 1; }
+    else if ty == 2 { se[sp] = ce[a]; sv[sp] = cv[a]; smn[sp] = cv[a]; smx[sp] = cv[a]; sp = sp + 1; }
+    else if ty == 3 {
+      er = 0; tot = 0; mn = 0; mx = 0; first = true;
+      for rr in imin(a / 6, b / 6)..imax(a / 6, b / 6) + 1 {
+        for cc in imin(a % 6, b % 6)..imax(a % 6, b % 6) + 1 {
+          idx = rr * 6 + cc;
+          if er == 0 && ce[idx] != 0 { er = ce[idx]; }
+          xv = cv[idx];
+          tot = tot + xv;
+          if first || xv < mn { mn = xv; }
+          if first || xv > mx { mx = xv; }
+          first = false;
+        }
+      }
+      se[sp] = er; sv[sp] = tot; smn[sp] = mn; smx[sp] = mx; sp = sp + 1;
+    }
+    else if ty == 4 {
+      if se[sp - 1] == 0 { sv[sp - 1] = 0 - sv[sp - 1]; smn[sp - 1] = sv[sp - 1]; smx[sp - 1] = sv[sp - 1]; }
+    }
+    else if ty >= 5 && ty <= 8 {
+      ea = se[sp - 2]; va = sv[sp - 2]; eb = se[sp - 1]; vb = sv[sp - 1];
+      sp = sp - 2;
+      er = 0; rv = 0;
+      if ea != 0 { er = ea; }
+      else if eb != 0 { er = eb; }
+      else if ty == 8 && vb == 0 { er = 2; }
+      else {
+        rv = if ty == 5 then va + vb else if ty == 6 then va - vb else if ty == 7 then va * vb else fdiv(va, vb);
+        if rv < 0 - big || rv > big { er = 3; rv = 0; }
+      }
+      se[sp] = er; sv[sp] = rv; smn[sp] = rv; smx[sp] = rv; sp = sp + 1;
+    }
+    else if ty >= 9 && ty <= 11 {
+      base = sp - a;
+      er = 0; tot = 0; mn = smn[base]; mx = smx[base];
+      for z in base..sp {
+        if er == 0 && se[z] != 0 { er = se[z]; }
+        tot = tot + sv[z];
+        if smn[z] < mn { mn = smn[z]; }
+        if smx[z] > mx { mx = smx[z]; }
+      }
+      sp = base;
+      rv = if ty == 9 then tot else if ty == 10 then mn else mx;
+      if er == 0 && ty == 9 && (rv < 0 - big || rv > big) { er = 3; }
+      se[sp] = er; sv[sp] = rv; smn[sp] = rv; smx[sp] = rv; sp = sp + 1;
+    }
+    else {
+      base = sp - 3;
+      if se[base] == 0 {
+        pick = if sv[base] != 0 then base + 1 else base + 2;
+        se[base] = se[pick]; sv[base] = sv[pick]; smn[base] = smn[pick]; smx[base] = smx[pick];
+      }
+      sp = base + 1;
+    }
+  }
+  return Res { err: se[0], val: if se[0] == 0 then sv[0] else 0 };
+}
+
+fn spreadsheet(src: [int]) -> [int] {
+  let n: int = len(src);
+  let nl: int = 0;
+  for i0 in 0..n { if src[i0] == 10 { nl = nl + 1; } }
+  let nlines: int = nl + 1;
+  let ls: [int] = [0; nlines];
+  let le: [int] = [0; nlines];
+  let li: int = 0;
+  let st: int = 0;
+  for i1 in 0..n {
+    if src[i1] == 10 { ls[li] = st; le[li] = i1; li = li + 1; st = i1 + 1; }
+  }
+  ls[li] = st;
+  le[li] = n;
+  let defd: [bool] = [false; 36];
+  let rs: [int] = [0; 36];
+  let rend: [int] = [0; 36];
+  let rp: [int] = [0; 3 * n + 3];
+  let rn: int = 0;
+  for k in 0..nlines {
+    let a0: int = ls[k];
+    let b0: int = le[k];
+    if skip_sp(src, a0, b0) < b0 {
+      let eqp: int = find_ch(src, a0, b0, '=');
+      if eqp == b0 { return [-1, k + 1, 1]; }
+      let ca: int = skip_sp(src, a0, eqp);
+      let cb: int = back_sp(src, ca, eqp);
+      let cell: int = cell_idx(src, ca, cb);
+      if cell < 0 { return [-1, k + 1, 1]; }
+      if defd[cell] { return [-1, k + 1, 2]; }
+      let tk: [int] = tokenize(src, eqp + 1, b0);
+      if tk[0] < 0 { return [-1, k + 1, 3]; }
+      let ro: [int] = to_rpn(tk);
+      if ro[0] < 0 { return [-1, k + 1, 3]; }
+      defd[cell] = true;
+      rs[cell] = rn;
+      for u in 0..ro[0] {
+        rp[3 * rn] = ro[1 + 3 * u];
+        rp[3 * rn + 1] = ro[2 + 3 * u];
+        rp[3 * rn + 2] = ro[3 + 3 * u];
+        rn = rn + 1;
+      }
+      rend[cell] = rn;
+    }
+  }
+  let adj: [bool] = [false; 1296];
+  for c in 0..36 {
+    if defd[c] {
+      for u2 in rs[c]..rend[c] {
+        let ty: int = rp[3 * u2];
+        let ra: int = rp[3 * u2 + 1];
+        let rb: int = rp[3 * u2 + 2];
+        if ty == 2 { adj[c * 36 + ra] = true; }
+        else if ty == 3 {
+          for r1 in imin(ra / 6, rb / 6)..imax(ra / 6, rb / 6) + 1 {
+            for c1 in imin(ra % 6, rb % 6)..imax(ra % 6, rb % 6) + 1 {
+              adj[c * 36 + r1 * 6 + c1] = true;
+            }
+          }
+        }
+      }
+    }
+  }
+  let reach: [bool] = [false; 1296];
+  for i2 in 0..1296 { reach[i2] = adj[i2] && defd[i2 / 36] && defd[i2 % 36]; }
+  for kk in 0..36 {
+    for ii in 0..36 {
+      if reach[ii * 36 + kk] {
+        for jj in 0..36 { if reach[kk * 36 + jj] { reach[ii * 36 + jj] = true; } }
+      }
+    }
+  }
+  let cv: [int] = [0; 36];
+  let ce: [int] = [0; 36];
+  let done: [bool] = [false; 36];
+  for c2 in 0..36 {
+    if !defd[c2] { done[c2] = true; }
+    else if reach[c2 * 37] { done[c2] = true; ce[c2] = 1; }
+  }
+  let progress: bool = true;
+  while progress {
+    progress = false;
+    for c3 in 0..36 {
+      if !done[c3] {
+        let ready: bool = true;
+        for d3 in 0..36 { if adj[c3 * 36 + d3] && !done[d3] { ready = false; } }
+        if ready {
+          let rr: Res = eval_rpn(rp, rs[c3], rend[c3], cv, ce);
+          cv[c3] = rr.val;
+          ce[c3] = rr.err;
+          done[c3] = true;
+          progress = true;
+        }
+      }
+    }
+  }
+  let res: [int] = [0; 72];
+  for c4 in 0..36 {
+    if defd[c4] {
+      if ce[c4] != 0 { res[2 * c4] = 2; res[2 * c4 + 1] = ce[c4]; }
+      else { res[2 * c4] = 1; res[2 * c4 + 1] = cv[c4]; }
+    }
+  }
+  return res;
+}

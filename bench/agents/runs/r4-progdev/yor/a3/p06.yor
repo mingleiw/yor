@@ -1,0 +1,647 @@
+fn grow(a: [int]) -> [int]
+  effects { panic, diverge }
+{
+  let b: [int] = [0; 2 * len(a) + 64];
+  let i: int = 0;
+  while i < len(a) { b[i] = a[i]; i = i + 1; }
+  return b;
+}
+
+fn is_sym_char(c: int) -> bool {
+  return ('a' <= c && c <= 'z') || ('0' <= c && c <= '9') || c == '+' || c == '-' || c == '*' || c == '/' || c == '<' || c == '>' || c == '=' || c == '?' || c == '!' || c == '_';
+}
+
+fn lisp_eval(src: [int]) -> [int]
+  effects { panic, diverge }
+{
+  let n: int = len(src);
+  let buf: [int] = [32; n + 2];
+  let ii: int = 0;
+  while ii < n { buf[ii] = src[ii]; ii = ii + 1; }
+  let cap: int = n + 2;
+  let nk: [int] = [0; cap];
+  let nval: [int] = [0; cap];
+  let nfirst: [int] = [-1; cap];
+  let nlast: [int] = [-1; cap];
+  let nnext: [int] = [-1; cap];
+  let ncnt: [int] = [0; cap];
+  let nnodes: int = 1;
+  nk[0] = 2;
+  let ostk: [int] = [0; cap];
+  let od: int = 1;
+  let pool: [int] = [0; n + 40];
+  let initn: [int] = "+-*/mod<=printdefinelambdaifletbegin";
+  ii = 0;
+  while ii < len(initn) { pool[ii] = initn[ii]; ii = ii + 1; }
+  let plen: int = len(initn);
+  let nmstart: [int] = [0; n + 20];
+  let nmlen: [int] = [0; n + 20];
+  let lens: [int] = [1, 1, 1, 1, 3, 1, 1, 5, 6, 6, 2, 3, 5];
+  let nnames: int = 13;
+  let acc: int = 0;
+  ii = 0;
+  while ii < 13 { nmstart[ii] = acc; nmlen[ii] = lens[ii]; acc = acc + lens[ii]; ii = ii + 1; }
+  let synerr: int = -1;
+  let i: int = 0;
+  let c: int = 0;
+  let j: int = 0;
+  let ds: int = 0;
+  let isint: bool = false;
+  let val: int = 0;
+  let okc: bool = false;
+  let sid: int = 0;
+  let tl: int = 0;
+  let t: int = 0;
+  let eqn: bool = false;
+  let nd: int = 0;
+  let par: int = 0;
+  let s: int = 0;
+  let ch: int = 0;
+  while i < n && synerr < 0 {
+    c = buf[i];
+    if c == 32 || c == 10 {
+      i = i + 1;
+    } else if c == ';' {
+      while i < n && buf[i] != 10 { i = i + 1; }
+    } else if c == '(' {
+      nd = nnodes;
+      nnodes = nnodes + 1;
+      nk[nd] = 2;
+      par = ostk[od - 1];
+      if nfirst[par] == -1 { nfirst[par] = nd; } else { nnext[nlast[par]] = nd; }
+      nlast[par] = nd;
+      ncnt[par] = ncnt[par] + 1;
+      ostk[od] = nd;
+      od = od + 1;
+      i = i + 1;
+    } else if c == ')' {
+      if od <= 1 { synerr = i; } else { od = od - 1; i = i + 1; }
+    } else {
+      j = i;
+      ch = buf[j];
+      while j < n && ch != 32 && ch != 10 && ch != ';' && ch != '(' && ch != ')' {
+        j = j + 1;
+        ch = buf[j];
+      }
+      ds = if buf[i] == '-' then i + 1 else i;
+      isint = ds < j;
+      t = ds;
+      while t < j {
+        if buf[t] < '0' || buf[t] > '9' { isint = false; }
+        t = t + 1;
+      }
+      if isint {
+        val = 0;
+        t = ds;
+        while t < j { val = val * 10 + (buf[t] - '0'); t = t + 1; }
+        if buf[i] == '-' { val = 0 - val; }
+        if val < -1000000000000 || val > 1000000000000 {
+          synerr = i;
+        } else {
+          nd = nnodes;
+          nnodes = nnodes + 1;
+          nk[nd] = 0;
+          nval[nd] = val;
+          par = ostk[od - 1];
+          if nfirst[par] == -1 { nfirst[par] = nd; } else { nnext[nlast[par]] = nd; }
+          nlast[par] = nd;
+          ncnt[par] = ncnt[par] + 1;
+        }
+      } else {
+        okc = true;
+        t = i;
+        while t < j {
+          if !is_sym_char(buf[t]) { okc = false; }
+          t = t + 1;
+        }
+        if !okc {
+          synerr = i;
+        } else {
+          tl = j - i;
+          sid = -1;
+          s = 0;
+          while s < nnames && sid < 0 {
+            if nmlen[s] == tl {
+              eqn = true;
+              t = 0;
+              while t < tl && eqn {
+                if pool[nmstart[s] + t] != buf[i + t] { eqn = false; }
+                t = t + 1;
+              }
+              if eqn { sid = s; }
+            }
+            s = s + 1;
+          }
+          if sid < 0 {
+            sid = nnames;
+            nmstart[sid] = plen;
+            nmlen[sid] = tl;
+            t = 0;
+            while t < tl { pool[plen + t] = buf[i + t]; t = t + 1; }
+            plen = plen + tl;
+            nnames = nnames + 1;
+          }
+          nd = nnodes;
+          nnodes = nnodes + 1;
+          nk[nd] = 1;
+          nval[nd] = sid;
+          par = ostk[od - 1];
+          if nfirst[par] == -1 { nfirst[par] = nd; } else { nnext[nlast[par]] = nd; }
+          nlast[par] = nd;
+          ncnt[par] = ncnt[par] + 1;
+        }
+      }
+      i = j;
+    }
+  }
+  if synerr < 0 && od > 1 { synerr = n; }
+  if synerr >= 0 { return [-1, synerr]; }
+
+  let gdef: [bool] = [false; nnames];
+  let gt: [int] = [0; nnames];
+  let gv: [int] = [0; nnames];
+  s = 0;
+  while s < 8 { gdef[s] = true; gt[s] = 1; gv[s] = s; s = s + 1; }
+  let fpar: [int] = [0; 64];
+  let fst: [int] = [0; 64];
+  let fcn: [int] = [0; 64];
+  let nf: int = 0;
+  let bsym: [int] = [0; 512];
+  let bt: [int] = [0; 512];
+  let bv: [int] = [0; 512];
+  let nb: int = 0;
+  let cpf: [int] = [0; 64];
+  let cnp: [int] = [0; 64];
+  let cbody: [int] = [0; 64];
+  let cenv: [int] = [0; 64];
+  let nc: int = 0;
+  let vt: [int] = [0; 64];
+  let vv: [int] = [0; 64];
+  let sp: int = 0;
+  let kk: [int] = [0; 64];
+  let ka: [int] = [0; 64];
+  let kb: [int] = [0; 64];
+  let kc: [int] = [0; 64];
+  let ke: [int] = [0; 64];
+  let kp: int = 0;
+  let pv: [int] = [0; 31];
+  let np: int = 0;
+  let errc: int = 0;
+  let depth: int = 0;
+  let calls: int = 0;
+  let mode: int = 2;
+  let cn: int = 0;
+  let ce: int = -1;
+  let ctop: bool = false;
+  let rt: int = 0;
+  let rv: int = 0;
+  if nfirst[0] != -1 {
+    kk[0] = 1;
+    ka[0] = nnext[nfirst[0]];
+    kp = 1;
+    cn = nfirst[0];
+    ce = -1;
+    ctop = true;
+    mode = 0;
+  }
+  let maxv: int = 9223372036854775807;
+  let minv: int = 0 - 9223372036854775807 - 1;
+  let kind: int = 0;
+  let e: int = 0;
+  let found: bool = false;
+  let h: int = 0;
+  let x: int = 0;
+  let y: int = 0;
+  let ok: bool = false;
+  let p: int = 0;
+  let q: int = 0;
+  let cnt: int = 0;
+  let base: int = 0;
+  let nargs: int = 0;
+  let f: int = 0;
+  let r: int = 0;
+  let a1: int = 0;
+  let a2: int = 0;
+  let qa: int = 0;
+  let k: int = 0;
+  let top: int = 0;
+  let bl: int = 0;
+  while mode != 2 {
+    if kp + 4 > len(kk) || sp + 4 > len(vt) || nf + 2 > len(fpar) || nb + n + 4 > len(bsym) || nc + 2 > len(cpf) {
+    if kp + 4 > len(kk) { kk = grow(kk); ka = grow(ka); kb = grow(kb); kc = grow(kc); ke = grow(ke); }
+    if sp + 4 > len(vt) { vt = grow(vt); vv = grow(vv); }
+    if nf + 2 > len(fpar) { fpar = grow(fpar); fst = grow(fst); fcn = grow(fcn); }
+    if nb + n + 4 > len(bsym) { bsym = grow(bsym); bt = grow(bt); bv = grow(bv); }
+    if nc + 2 > len(cpf) { cpf = grow(cpf); cnp = grow(cnp); cbody = grow(cbody); cenv = grow(cenv); }
+    }
+    if mode == 0 {
+      kind = nk[cn];
+      if kind == 0 {
+        rt = 0;
+        rv = nval[cn];
+        mode = 1;
+      } else if kind == 1 {
+        s = nval[cn];
+        if s >= 8 && s <= 12 {
+          errc = 6;
+          mode = 2;
+        } else {
+          found = false;
+          e = ce;
+          while e != -1 && !found {
+            q = fst[e];
+            while q < fst[e] + fcn[e] && !found {
+              if bsym[q] == s { found = true; rt = bt[q]; rv = bv[q]; }
+              q = q + 1;
+            }
+            if !found { e = fpar[e]; }
+          }
+          if !found {
+            if gdef[s] { rt = gt[s]; rv = gv[s]; found = true; }
+          }
+          if found { mode = 1; } else { errc = 1; mode = 2; }
+        }
+      } else {
+        cnt = ncnt[cn];
+        if cnt == 0 {
+          errc = 6;
+          mode = 2;
+        } else {
+          h = nfirst[cn];
+          k = if nk[h] == 1 then nval[h] else -1;
+          if k == 8 {
+            ok = ctop && cnt == 3;
+            if ok {
+              x = nnext[h];
+              y = nnext[x];
+              if nk[x] == 1 {
+                if nval[x] >= 8 && nval[x] <= 12 { ok = false; }
+                if ok {
+                  kk[kp] = 6;
+                  ka[kp] = nval[x];
+                  ke[kp] = ce;
+                  kp = kp + 1;
+                  cn = y;
+                  ctop = false;
+                }
+              } else if nk[x] == 2 && ncnt[x] >= 1 {
+                p = nfirst[x];
+                while p != -1 {
+                  if nk[p] != 1 { ok = false; } else if nval[p] >= 8 && nval[p] <= 12 { ok = false; }
+                  p = nnext[p];
+                }
+                if ok {
+                  p = nnext[nfirst[x]];
+                  while p != -1 {
+                    q = nnext[p];
+                    while q != -1 {
+                      if nval[q] == nval[p] { ok = false; }
+                      q = nnext[q];
+                    }
+                    p = nnext[p];
+                  }
+                }
+                if ok {
+                  cpf[nc] = nnext[nfirst[x]];
+                  cnp[nc] = ncnt[x] - 1;
+                  cbody[nc] = y;
+                  cenv[nc] = ce;
+                  s = nval[nfirst[x]];
+                  gdef[s] = true;
+                  gt[s] = 2;
+                  gv[s] = nc;
+                  nc = nc + 1;
+                  rt = 2;
+                  rv = nc - 1;
+                  mode = 1;
+                }
+              } else {
+                ok = false;
+              }
+            }
+            if !ok { errc = 6; mode = 2; }
+          } else if k == 9 {
+            ok = cnt == 3;
+            if ok {
+              x = nnext[h];
+              y = nnext[x];
+              if nk[x] != 2 {
+                ok = false;
+              } else {
+                p = nfirst[x];
+                while p != -1 {
+                  if nk[p] != 1 { ok = false; } else if nval[p] >= 8 && nval[p] <= 12 { ok = false; }
+                  p = nnext[p];
+                }
+                if ok {
+                  p = nfirst[x];
+                  while p != -1 {
+                    q = nnext[p];
+                    while q != -1 {
+                      if nval[q] == nval[p] { ok = false; }
+                      q = nnext[q];
+                    }
+                    p = nnext[p];
+                  }
+                }
+              }
+              if ok {
+                cpf[nc] = nfirst[x];
+                cnp[nc] = ncnt[x];
+                cbody[nc] = y;
+                cenv[nc] = ce;
+                nc = nc + 1;
+                rt = 2;
+                rv = nc - 1;
+                mode = 1;
+              }
+            }
+            if !ok { errc = 6; mode = 2; }
+          } else if k == 10 {
+            if cnt != 4 {
+              errc = 6;
+              mode = 2;
+            } else {
+              x = nnext[h];
+              kk[kp] = 3;
+              ka[kp] = nnext[x];
+              kb[kp] = nnext[nnext[x]];
+              ke[kp] = ce;
+              kp = kp + 1;
+              cn = x;
+              ctop = false;
+            }
+          } else if k == 11 {
+            ok = cnt == 3;
+            bl = -1;
+            if ok {
+              bl = nnext[h];
+              if nk[bl] != 2 {
+                ok = false;
+              } else {
+                p = nfirst[bl];
+                while p != -1 {
+                  if nk[p] != 2 { ok = false; }
+                  else if ncnt[p] != 2 { ok = false; }
+                  else if nk[nfirst[p]] != 1 { ok = false; }
+                  else if nval[nfirst[p]] >= 8 && nval[nfirst[p]] <= 12 { ok = false; }
+                  p = nnext[p];
+                }
+                if ok {
+                  p = nfirst[bl];
+                  while p != -1 {
+                    q = nnext[p];
+                    while q != -1 {
+                      if nval[nfirst[q]] == nval[nfirst[p]] { ok = false; }
+                      q = nnext[q];
+                    }
+                    p = nnext[p];
+                  }
+                }
+              }
+            }
+            if !ok {
+              errc = 6;
+              mode = 2;
+            } else if ncnt[bl] == 0 {
+              fpar[nf] = ce;
+              fst[nf] = nb;
+              fcn[nf] = 0;
+              ce = nf;
+              nf = nf + 1;
+              cn = nnext[bl];
+              ctop = false;
+            } else {
+              kk[kp] = 4;
+              ka[kp] = nfirst[bl];
+              kb[kp] = sp;
+              kc[kp] = cn;
+              ke[kp] = ce;
+              kp = kp + 1;
+              cn = nnext[nfirst[nfirst[bl]]];
+              ctop = false;
+            }
+          } else if k == 12 {
+            if cnt < 2 {
+              errc = 6;
+              mode = 2;
+            } else {
+              x = nnext[h];
+              if nnext[x] != -1 {
+                kk[kp] = 5;
+                ka[kp] = x;
+                ke[kp] = ce;
+                kp = kp + 1;
+              }
+              cn = x;
+              ctop = false;
+            }
+          } else {
+            kk[kp] = 2;
+            ka[kp] = h;
+            kb[kp] = sp;
+            ke[kp] = ce;
+            kp = kp + 1;
+            cn = h;
+            ctop = false;
+          }
+        }
+      }
+    } else {
+      top = kp - 1;
+      k = kk[top];
+      if k == 1 {
+        if ka[top] == -1 {
+          mode = 2;
+        } else {
+          cn = ka[top];
+          ka[top] = nnext[cn];
+          ce = -1;
+          ctop = true;
+          mode = 0;
+        }
+      } else if k == 2 {
+        vt[sp] = rt;
+        vv[sp] = rv;
+        sp = sp + 1;
+        x = nnext[ka[top]];
+        if x != -1 {
+          ka[top] = x;
+          cn = x;
+          ce = ke[top];
+          ctop = false;
+          mode = 0;
+        } else {
+          kp = kp - 1;
+          base = kb[top];
+          nargs = sp - base - 1;
+          if vt[base] == 0 {
+            errc = 2;
+            mode = 2;
+          } else if vt[base] == 1 {
+            f = vv[base];
+            ok = if f == 1 then (nargs == 1 || nargs == 2) else (if f == 7 then nargs == 1 else nargs == 2);
+            if !ok {
+              errc = 3;
+              mode = 2;
+            } else {
+              q = base + 1;
+              while q < sp {
+                if vt[q] != 0 { ok = false; }
+                q = q + 1;
+              }
+              if !ok {
+                errc = 2;
+                mode = 2;
+              } else {
+                a1 = vv[base + 1];
+                a2 = if nargs == 2 then vv[base + 2] else 0;
+                r = 0;
+                if f == 0 {
+                  r = a1 + a2;
+                } else if f == 1 {
+                  r = if nargs == 1 then 0 - a1 else a1 - a2;
+                } else if f == 2 {
+                  r = a1 * a2;
+                } else if f == 3 || f == 4 {
+                  if a2 == 0 {
+                    errc = 4;
+                    mode = 2;
+                  } else {
+                    qa = (if a1 < 0 then 0 - a1 else a1) / (if a2 < 0 then 0 - a2 else a2);
+                    if (a1 < 0 && a2 > 0) || (a1 > 0 && a2 < 0) { qa = 0 - qa; }
+                    r = if f == 3 then qa else a1 - a2 * qa;
+                  }
+                } else if f == 5 {
+                  r = if a1 < a2 then 1 else 0;
+                } else if f == 6 {
+                  r = if a1 == a2 then 1 else 0;
+                } else {
+                  if np >= 30 {
+                    errc = 9;
+                    mode = 2;
+                  } else {
+                    pv[np] = a1;
+                    np = np + 1;
+                    r = a1;
+                  }
+                }
+                if mode != 2 && f <= 3 {
+                  if r < minv || r > maxv { errc = 5; mode = 2; }
+                }
+                if mode != 2 {
+                  sp = base;
+                  rt = 0;
+                  rv = r;
+                }
+              }
+            }
+          } else {
+            f = vv[base];
+            if nargs != cnp[f] {
+              errc = 3;
+              mode = 2;
+            } else if depth >= 100 {
+              errc = 7;
+              mode = 2;
+            } else if calls >= 2000 {
+              errc = 8;
+              mode = 2;
+            } else {
+              fpar[nf] = cenv[f];
+              fst[nf] = nb;
+              fcn[nf] = nargs;
+              p = cpf[f];
+              q = 0;
+              while q < nargs {
+                bsym[nb] = nval[p];
+                bt[nb] = vt[base + 1 + q];
+                bv[nb] = vv[base + 1 + q];
+                nb = nb + 1;
+                p = nnext[p];
+                q = q + 1;
+              }
+              sp = base;
+              depth = depth + 1;
+              calls = calls + 1;
+              kk[kp] = 7;
+              kp = kp + 1;
+              cn = cbody[f];
+              ce = nf;
+              nf = nf + 1;
+              ctop = false;
+              mode = 0;
+            }
+          }
+        }
+      } else if k == 3 {
+        kp = kp - 1;
+        if rt != 0 {
+          errc = 2;
+          mode = 2;
+        } else {
+          cn = if rv != 0 then ka[top] else kb[top];
+          ce = ke[top];
+          ctop = false;
+          mode = 0;
+        }
+      } else if k == 4 {
+        vt[sp] = rt;
+        vv[sp] = rv;
+        sp = sp + 1;
+        x = nnext[ka[top]];
+        if x != -1 {
+          ka[top] = x;
+          cn = nnext[nfirst[x]];
+          ce = ke[top];
+          ctop = false;
+          mode = 0;
+        } else {
+          kp = kp - 1;
+          base = kb[top];
+          bl = nnext[nfirst[kc[top]]];
+          fpar[nf] = ke[top];
+          fst[nf] = nb;
+          fcn[nf] = sp - base;
+          p = nfirst[bl];
+          q = base;
+          while q < sp {
+            bsym[nb] = nval[nfirst[p]];
+            bt[nb] = vt[q];
+            bv[nb] = vv[q];
+            nb = nb + 1;
+            p = nnext[p];
+            q = q + 1;
+          }
+          sp = base;
+          cn = nnext[bl];
+          ce = nf;
+          nf = nf + 1;
+          ctop = false;
+          mode = 0;
+        }
+      } else if k == 5 {
+        x = nnext[ka[top]];
+        if nnext[x] == -1 { kp = kp - 1; } else { ka[top] = x; }
+        cn = x;
+        ce = ke[top];
+        ctop = false;
+        mode = 0;
+      } else if k == 6 {
+        kp = kp - 1;
+        s = ka[top];
+        gdef[s] = true;
+        gt[s] = rt;
+        gv[s] = rv;
+      } else {
+        kp = kp - 1;
+        depth = depth - 1;
+      }
+    }
+  }
+  let res: [int] = [0; np + 1];
+  res[0] = errc;
+  q = 0;
+  while q < np { res[q + 1] = pv[q]; q = q + 1; }
+  return res;
+}

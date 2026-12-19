@@ -1,0 +1,372 @@
+struct Num { ok: bool, v: int }
+
+fn word_is(s: [int], st: int, en: int, w: [int]) -> bool
+  effects { panic, diverge }
+{
+  if en - st != len(w) { return false; }
+  let ok: bool = true;
+  let i: int = 0;
+  while i < len(w) {
+    if s[st + i] != w[i] { ok = false; }
+    i = i + 1;
+  }
+  return ok;
+}
+
+fn parse_num(s: [int], st: int, en: int) -> Num
+  effects { panic, diverge }
+{
+  let i: int = st;
+  let neg: bool = false;
+  if i < en {
+    if s[i] == '-' { neg = true; i = i + 1; }
+  }
+  if i >= en { return Num { ok: false, v: 0 }; }
+  let v: int = 0;
+  let ok: bool = true;
+  let c: int = 0;
+  while i < en {
+    c = s[i];
+    if c < '0' || c > '9' { ok = false; } else { v = v * 10 + (c - '0'); }
+    i = i + 1;
+  }
+  if neg { v = 0 - v; }
+  return Num { ok: ok, v: v };
+}
+
+fn key_ok(s: [int], st: int, en: int) -> bool
+  effects { panic, diverge }
+{
+  if en - st < 1 || en - st > 8 { return false; }
+  let ok: bool = true;
+  let i: int = st;
+  while i < en {
+    if s[i] < 'a' || s[i] > 'z' { ok = false; }
+    i = i + 1;
+  }
+  return ok;
+}
+
+fn key_code(s: [int], st: int, en: int) -> int
+  effects { panic, diverge }
+{
+  let code: int = 0;
+  let i: int = st;
+  while i < en {
+    code = code * 27 + (s[i] - 'a' + 1);
+    i = i + 1;
+  }
+  return code;
+}
+
+fn pow27(e: int) -> int
+  effects { panic, diverge }
+{
+  let r: int = 1;
+  let i: int = 0;
+  while i < e { r = r * 27; i = i + 1; }
+  return r;
+}
+
+fn find_slot(codes: [int], nk: int, code: int) -> int
+  effects { panic, diverge }
+{
+  let r: int = -1;
+  let i: int = 0;
+  while i < nk {
+    if codes[i] == code { r = i; }
+    i = i + 1;
+  }
+  return r;
+}
+
+fn num_in(nm: Num, lo: int, hi: int) -> bool
+  effects { panic, diverge }
+{
+  return nm.ok && lo <= nm.v && nm.v <= hi;
+}
+
+fn kv_store(script: [int]) -> [int]
+  effects { panic, diverge }
+{
+  let n: int = len(script);
+  let nl: int = 1;
+  let i0: int = 0;
+  while i0 < n {
+    if script[i0] == 10 { nl = nl + 1; }
+    i0 = i0 + 1;
+  }
+  let lim: int = 1000000000000;
+  let out: [int] = [0; 2 * nl + 2];
+  let olen: int = 0;
+  let cap: int = 2 * nl + 4;
+  let kcode: [int] = [0; cap];
+  let klen: [int] = [0; cap];
+  let kpres: [bool] = [false; cap];
+  let kval: [int] = [0; cap];
+  let khas: [bool] = [false; cap];
+  let kdl: [int] = [0; cap];
+  let nkeys: int = 0;
+  let lslot: [int] = [0; cap];
+  let lpres: [bool] = [false; cap];
+  let lval: [int] = [0; cap];
+  let lhas: [bool] = [false; cap];
+  let ldl: [int] = [0; cap];
+  let llen: int = 0;
+  let marks: [int] = [0; 6];
+  let depth: int = 0;
+  let clock: int = 0;
+  let ws: [int] = [0; 4];
+  let we: [int] = [0; 4];
+  let pos: int = 0;
+  let le: int = 0;
+  let nw: int = 0;
+  let j: int = 0;
+  let wst: int = 0;
+  let na: int = 0;
+  let rs: int = 4;
+  let rv: int = 0;
+  let sa: int = -1;
+  let sb: int = -1;
+  let ka: bool = false;
+  let kb: bool = false;
+  let la: bool = false;
+  let codea: int = 0;
+  let codeb: int = 0;
+  let nm1: Num = Num { ok: false, v: 0 };
+  let nm2: Num = Num { ok: false, v: 0 };
+  let inc: int = 0;
+  let newv: int = 0;
+  let cntv: int = 0;
+  let sumv: int = 0;
+  let q: int = 0;
+  let lp: int = 0;
+  let pcode: int = 0;
+  let m: int = 0;
+  let s2: int = 0;
+  let live: bool = false;
+  while pos <= n {
+    le = pos;
+    while (if le < n then script[le] != 10 else false) { le = le + 1; }
+    nw = 0;
+    j = pos;
+    while j < le {
+      if script[j] == ' ' {
+        j = j + 1;
+      } else {
+        wst = j;
+        while (if j < le then script[j] != ' ' else false) { j = j + 1; }
+        if nw < 4 { ws[nw] = wst; we[nw] = j; }
+        nw = nw + 1;
+      }
+    }
+    if nw > 0 {
+      na = nw - 1;
+      rs = 4;
+      rv = 0;
+      sa = -1;
+      sb = -1;
+      ka = false;
+      kb = false;
+      if nw >= 2 && nw <= 4 {
+        ka = key_ok(script, ws[1], we[1]);
+        nm1 = parse_num(script, ws[1], we[1]);
+      } else {
+        nm1 = Num { ok: false, v: 0 };
+      }
+      if nw >= 3 && nw <= 4 {
+        kb = key_ok(script, ws[2], we[2]);
+        nm2 = parse_num(script, ws[2], we[2]);
+      } else {
+        nm2 = Num { ok: false, v: 0 };
+      }
+      if ka {
+        codea = key_code(script, ws[1], we[1]);
+        sa = find_slot(kcode, nkeys, codea);
+        if sa < 0 {
+          sa = nkeys;
+          kcode[nkeys] = codea;
+          klen[nkeys] = we[1] - ws[1];
+          nkeys = nkeys + 1;
+        }
+      }
+      if kb {
+        codeb = key_code(script, ws[2], we[2]);
+        sb = find_slot(kcode, nkeys, codeb);
+        if sb < 0 {
+          sb = nkeys;
+          kcode[nkeys] = codeb;
+          klen[nkeys] = we[2] - ws[2];
+          nkeys = nkeys + 1;
+        }
+      }
+      // log entries of the touched keys so ROLLBACK can restore them
+      if depth > 0 && sa >= 0 {
+        lslot[llen] = sa; lpres[llen] = kpres[sa]; lval[llen] = kval[sa];
+        lhas[llen] = khas[sa]; ldl[llen] = kdl[sa]; llen = llen + 1;
+      }
+      if depth > 0 && sb >= 0 {
+        lslot[llen] = sb; lpres[llen] = kpres[sb]; lval[llen] = kval[sb];
+        lhas[llen] = khas[sb]; ldl[llen] = kdl[sb]; llen = llen + 1;
+      }
+      la = if sa >= 0 then (kpres[sa] && (!khas[sa] || kdl[sa] > clock)) else false;
+      if word_is(script, ws[0], we[0], "SET") {
+        if na == 2 && ka && num_in(nm2, 0 - lim, lim) {
+          kpres[sa] = true; kval[sa] = nm2.v; khas[sa] = false; kdl[sa] = 0;
+          rs = 0; rv = 0;
+        }
+      } else if word_is(script, ws[0], we[0], "GET") {
+        if na == 1 && ka {
+          if la { rs = 0; rv = kval[sa]; } else { rs = 1; rv = 0; }
+        }
+      } else if word_is(script, ws[0], we[0], "DEL") {
+        if na == 1 && ka {
+          if la { rs = 0; rv = kval[sa]; kpres[sa] = false; } else { rs = 1; rv = 0; }
+        }
+      } else if word_is(script, ws[0], we[0], "INCR") {
+        if ka && (na == 1 || (na == 2 && num_in(nm2, 0 - lim, lim))) {
+          inc = if na == 1 then 1 else nm2.v;
+          newv = (if la then kval[sa] else 0) + inc;
+          if newv < 0 - lim || newv > lim {
+            rs = 2; rv = 0;
+          } else {
+            if la {
+              kval[sa] = newv;
+            } else {
+              kpres[sa] = true; kval[sa] = newv; khas[sa] = false; kdl[sa] = 0;
+            }
+            rs = 0; rv = newv;
+          }
+        }
+      } else if word_is(script, ws[0], we[0], "RENAME") {
+        if na == 2 && ka && kb {
+          if !la {
+            rs = 1; rv = 0;
+          } else {
+            rv = kval[sa];
+            if sa != sb {
+              kpres[sb] = true; kval[sb] = kval[sa]; khas[sb] = khas[sa]; kdl[sb] = kdl[sa];
+              kpres[sa] = false;
+            }
+            rs = 0;
+          }
+        }
+      } else if word_is(script, ws[0], we[0], "EXPIRE") {
+        if na == 2 && ka && num_in(nm2, 1, lim) {
+          if !la {
+            rs = 1; rv = 0;
+          } else {
+            khas[sa] = true; kdl[sa] = clock + nm2.v;
+            rs = 0; rv = clock + nm2.v;
+          }
+        }
+      } else if word_is(script, ws[0], we[0], "TTL") {
+        if na == 1 && ka {
+          if !la {
+            rs = 1; rv = 0;
+          } else if !khas[sa] {
+            rs = 0; rv = -1;
+          } else {
+            rs = 0; rv = kdl[sa] - clock;
+          }
+        }
+      } else if word_is(script, ws[0], we[0], "TICK") {
+        if na == 1 && num_in(nm1, 0, lim) {
+          clock = clock + nm1.v;
+          rs = 0; rv = clock;
+        }
+      } else if word_is(script, ws[0], we[0], "COUNT") {
+        if na == 1 && num_in(nm1, 0 - lim, lim) {
+          cntv = 0;
+          q = 0;
+          while q < nkeys {
+            live = kpres[q] && (!khas[q] || kdl[q] > clock);
+            if live && kval[q] == nm1.v { cntv = cntv + 1; }
+            q = q + 1;
+          }
+          rs = 0; rv = cntv;
+        }
+      } else if word_is(script, ws[0], we[0], "SUMPRE") {
+        if na == 1 && ka {
+          lp = we[1] - ws[1];
+          pcode = codea;
+          sumv = 0;
+          q = 0;
+          while q < nkeys {
+            live = kpres[q] && (!khas[q] || kdl[q] > clock);
+            if live && klen[q] >= lp {
+              if kcode[q] / pow27(klen[q] - lp) == pcode { sumv = sumv + kval[q]; }
+            }
+            q = q + 1;
+          }
+          rs = 0; rv = sumv;
+        }
+      } else if word_is(script, ws[0], we[0], "KEYS") {
+        if na == 0 {
+          cntv = 0;
+          q = 0;
+          while q < nkeys {
+            live = kpres[q] && (!khas[q] || kdl[q] > clock);
+            if live { cntv = cntv + 1; }
+            q = q + 1;
+          }
+          rs = 0; rv = cntv;
+        }
+      } else if word_is(script, ws[0], we[0], "BEGIN") {
+        if na == 0 {
+          if depth >= 5 {
+            rs = 5; rv = 0;
+          } else {
+            marks[depth] = llen;
+            depth = depth + 1;
+            rs = 0; rv = depth;
+          }
+        }
+      } else if word_is(script, ws[0], we[0], "COMMIT") {
+        if na == 0 {
+          if depth == 0 {
+            rs = 3; rv = 0;
+          } else {
+            depth = depth - 1;
+            if depth == 0 { llen = 0; }
+            rs = 0; rv = depth;
+          }
+        }
+      } else if word_is(script, ws[0], we[0], "ROLLBACK") {
+        if na == 0 {
+          if depth == 0 {
+            rs = 3; rv = 0;
+          } else {
+            depth = depth - 1;
+            m = marks[depth];
+            while llen > m {
+              llen = llen - 1;
+              s2 = lslot[llen];
+              kpres[s2] = lpres[llen]; kval[s2] = lval[llen];
+              khas[s2] = lhas[llen]; kdl[s2] = ldl[llen];
+            }
+            rs = 0; rv = depth;
+          }
+        }
+      }
+      out[olen] = rs;
+      out[olen + 1] = rv;
+      olen = olen + 2;
+    }
+    pos = le + 1;
+  }
+  cntv = 0;
+  q = 0;
+  while q < nkeys {
+    live = kpres[q] && (!khas[q] || kdl[q] > clock);
+    if live { cntv = cntv + 1; }
+    q = q + 1;
+  }
+  out[olen] = cntv;
+  out[olen + 1] = depth;
+  olen = olen + 2;
+  let res: [int] = [0; olen];
+  let r: int = 0;
+  while r < olen { res[r] = out[r]; r = r + 1; }
+  return res;
+}

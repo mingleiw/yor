@@ -1,0 +1,233 @@
+// make_build: parse lines (lists kept as ordered distinct letters), then iterative make.
+fn make_build(src: [int], times: [int], goals: [int]) -> [int] {
+  let n: int = len(src);
+  let tm: [int] = times;
+  let vlist: [[int]] = [[0; 26]; 26];
+  let vlen: [int] = [0; 26];
+  let vdef: [bool] = [false; 26];
+  let nl: [[int]] = [[0; 26]; 26];
+  let nlen: [int] = [0; 26];
+  let ol: [[int]] = [[0; 26]; 26];
+  let olen: [int] = [0; 26];
+  let hasr: [bool] = [false; 26];
+  let phony: [bool] = [false; 26];
+  let c1: [int] = [0; 26];
+  let l1: int = 0;
+  let m1: [bool] = [false; 26];
+  let c2: [int] = [0; 26];
+  let l2: int = 0;
+  let m2: [bool] = [false; 26];
+  let s: int = 0;
+  let lineno: int = 0;
+  let e: int = 0;
+  let e2: int = 0;
+  let pe: int = 0;
+  let pc: int = 0;
+  let i: int = 0;
+  let a: int = 0;
+  let b: int = 0;
+  let kind: int = 0;
+  let tgt: int = 0;
+  let vv: int = 0;
+  let bars: int = 0;
+  let ok: bool = true;
+  let j: int = 0;
+  let wl: int = 0;
+  let ch: int = 0;
+  let ch2: int = 0;
+  let q: int = 0;
+  let lt: int = 0;
+  let found: bool = false;
+  let vq: int = 0;
+  let vn: int = 0;
+  while s <= n {
+    lineno = lineno + 1;
+    e = s;
+    while (if e < n then src[e] != 10 else false) { e = e + 1; }
+    e2 = s;
+    while (if e2 < e then src[e2] != 35 else false) { e2 = e2 + 1; }
+    i = s;
+    while (if i < e2 then src[i] == 32 else false) { i = i + 1; }
+    if i < e2 {
+      pe = -1;
+      pc = -1;
+      i = s;
+      while i < e2 {
+        if src[i] == 61 && pe < 0 { pe = i; }
+        if src[i] == 58 && pc < 0 { pc = i; }
+        i = i + 1;
+      }
+      ok = true;
+      kind = -1;
+      if pe >= 0 && !(pc >= 0 && pc < pe) {
+        a = s;
+        while (if a < pe then src[a] == 32 else false) { a = a + 1; }
+        b = pe;
+        while (if b > a then src[b - 1] == 32 else false) { b = b - 1; }
+        if b - a == 1 {
+          if 65 <= src[a] && src[a] <= 90 { kind = 0; vv = src[a] - 65; } else { ok = false; }
+        } else { ok = false; }
+        i = pe + 1;
+      } else if pc >= 0 {
+        a = s;
+        while (if a < pc then src[a] == 32 else false) { a = a + 1; }
+        b = pc;
+        while (if b > a then src[b - 1] == 32 else false) { b = b - 1; }
+        if b - a == 1 {
+          if 97 <= src[a] && src[a] <= 122 { kind = 1; tgt = src[a] - 97; } else { ok = false; }
+        } else if b - a == 6 {
+          if src[a] == 46 && src[a + 1] == 80 && src[a + 2] == 72 && src[a + 3] == 79 && src[a + 4] == 78 && src[a + 5] == 89 {
+            kind = 2;
+          } else { ok = false; }
+        } else { ok = false; }
+        i = pc + 1;
+      } else { ok = false; }
+      l1 = 0;
+      l2 = 0;
+      m1 = [false; 26];
+      m2 = [false; 26];
+      bars = 0;
+      while ok && i < e2 {
+        if src[i] == 32 {
+          i = i + 1;
+        } else {
+          j = i;
+          while (if j < e2 then src[j] != 32 else false) { j = j + 1; }
+          wl = j - i;
+          ch = src[i];
+          if wl == 1 {
+            if 97 <= ch && ch <= 122 {
+              lt = ch - 97;
+              if bars == 0 {
+                if !m1[lt] { m1[lt] = true; c1[l1] = lt; l1 = l1 + 1; }
+              } else {
+                if !m2[lt] { m2[lt] = true; c2[l2] = lt; l2 = l2 + 1; }
+              }
+            } else if ch == 124 {
+              if kind == 1 && bars == 0 { bars = 1; } else { ok = false; }
+            } else { ok = false; }
+          } else if wl == 2 {
+            ch2 = src[i + 1];
+            if ch == 36 && 65 <= ch2 && ch2 <= 90 {
+              if vdef[ch2 - 65] {
+                vn = vlen[ch2 - 65];
+                vq = 0;
+                while vq < vn {
+                  lt = vlist[ch2 - 65][vq];
+                  if bars == 0 {
+                    if !m1[lt] { m1[lt] = true; c1[l1] = lt; l1 = l1 + 1; }
+                  } else {
+                    if !m2[lt] { m2[lt] = true; c2[l2] = lt; l2 = l2 + 1; }
+                  }
+                  vq = vq + 1;
+                }
+              } else { ok = false; }
+            } else { ok = false; }
+          } else { ok = false; }
+          i = j;
+        }
+      }
+      if !ok { return [-1, lineno]; }
+      if kind == 0 {
+        vlist[vv] = c1;
+        vlen[vv] = l1;
+        vdef[vv] = true;
+      } else if kind == 1 {
+        hasr[tgt] = true;
+        q = 0;
+        while q < l1 {
+          lt = c1[q];
+          found = false;
+          j = 0;
+          while j < nlen[tgt] { if nl[tgt][j] == lt { found = true; } j = j + 1; }
+          if !found { nl[tgt][nlen[tgt]] = lt; nlen[tgt] = nlen[tgt] + 1; }
+          q = q + 1;
+        }
+        q = 0;
+        while q < l2 {
+          lt = c2[q];
+          found = false;
+          j = 0;
+          while j < olen[tgt] { if ol[tgt][j] == lt { found = true; } j = j + 1; }
+          if !found { ol[tgt][olen[tgt]] = lt; olen[tgt] = olen[tgt] + 1; }
+          q = q + 1;
+        }
+      } else {
+        q = 0;
+        while q < l1 { phony[c1[q]] = true; q = q + 1; }
+      }
+    }
+    s = e + 1;
+  }
+
+  // build
+  let clock: int = -1;
+  q = 0;
+  while q < 26 { if tm[q] > clock { clock = tm[q]; } q = q + 1; }
+  clock = clock + 1;
+  let st: [int] = [0; 26];
+  let rb: [int] = [0; 27];
+  let nr: int = 0;
+  let sx: [int] = [0; 64];
+  let sy: [int] = [0; 64];
+  let si: [int] = [0; 64];
+  let sp: int = 0;
+  let gi: int = 0;
+  let x: int = 0;
+  let d: int = 0;
+  let reb: bool = false;
+  while gi < len(goals) {
+    sp = 1;
+    sx[0] = goals[gi];
+    sy[0] = -1;
+    si[0] = -1;
+    while sp > 0 {
+      x = sx[sp - 1];
+      if si[sp - 1] == -1 {
+        if st[x] == 2 {
+          sp = sp - 1;
+        } else if st[x] == 1 {
+          return [-3, x];
+        } else if !hasr[x] && !phony[x] {
+          if tm[x] >= 0 { st[x] = 2; sp = sp - 1; } else { return [-2, x, sy[sp - 1]]; }
+        } else {
+          st[x] = 1;
+          si[sp - 1] = 0;
+        }
+      } else {
+        q = si[sp - 1];
+        if q < nlen[x] + olen[x] {
+          d = if q < nlen[x] then nl[x][q] else ol[x][q - nlen[x]];
+          si[sp - 1] = q + 1;
+          sx[sp] = d;
+          sy[sp] = x;
+          si[sp] = -1;
+          sp = sp + 1;
+        } else {
+          reb = phony[x] || tm[x] == -1;
+          j = 0;
+          while j < nlen[x] {
+            if tm[nl[x][j]] > tm[x] { reb = true; }
+            j = j + 1;
+          }
+          if reb {
+            rb[nr] = x;
+            nr = nr + 1;
+            tm[x] = clock;
+            clock = clock + 1;
+          }
+          st[x] = 2;
+          sp = sp - 1;
+        }
+      }
+    }
+    gi = gi + 1;
+  }
+  let res: [int] = [0; 1 + nr + len(goals)];
+  res[0] = nr;
+  q = 0;
+  while q < nr { res[1 + q] = rb[q]; q = q + 1; }
+  q = 0;
+  while q < len(goals) { res[1 + nr + q] = tm[goals[q]]; q = q + 1; }
+  return res;
+}

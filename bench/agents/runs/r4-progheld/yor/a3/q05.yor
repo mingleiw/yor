@@ -1,0 +1,224 @@
+fn r4(n: int) -> int {
+  return ((n + 3) / 4) * 4;
+}
+
+fn prev_start(blen: [int], a: int) -> int {
+  let p: int = -1;
+  let q: int = 0;
+  while q < a {
+    p = q;
+    q = q + blen[q];
+  }
+  return p;
+}
+
+fn best_fit(blen: [int], bfree: [bool], size: int, m: int, al: int) -> int {
+  let best: int = -1;
+  let bestlen: int = 0;
+  let q: int = 0;
+  let l: int = 0;
+  let s: int = 0;
+  while q < size {
+    l = blen[q];
+    if bfree[q] {
+      s = ((q + al - 1) / al) * al;
+      if s + m <= q + l {
+        if best == -1 || l < bestlen {
+          best = q;
+          bestlen = l;
+        }
+      }
+    }
+    q = q + l;
+  }
+  return best;
+}
+
+fn heap_sim(size: int, ops: [int]) -> [int] {
+  let no: int = len(ops);
+  let i: int = 0;
+  let k: int = 0;
+  let ok: bool = true;
+  let op: int = 0;
+  while ok && i < no {
+    op = ops[i];
+    if op == 1 || op == 2 {
+      if i + 1 < no { i = i + 2; k = k + 1; } else { ok = false; }
+    } else if op == 3 || op == 4 {
+      if i + 2 < no { i = i + 3; k = k + 1; } else { ok = false; }
+    } else {
+      ok = false;
+    }
+  }
+  if !ok {
+    return [-1, k];
+  }
+  let blen: [int] = [0; size + 1];
+  let bfree: [bool] = [false; size + 1];
+  blen[0] = size;
+  bfree[0] = true;
+  let res: [int] = [0; k];
+  let ci: int = 0;
+  let r: int = 0;
+  let doAlloc: bool = false;
+  let doFree: bool = false;
+  let al: int = 4;
+  let m: int = 0;
+  let oldA: int = -1;
+  let fa: int = -1;
+  let a: int = 0;
+  let nArg: int = 0;
+  let valid: bool = false;
+  let c: int = 0;
+  let nx: int = 0;
+  let rl: int = 0;
+  let fl: int = 0;
+  let fs: int = 0;
+  let fl2: int = 0;
+  let s: int = 0;
+  let e: int = 0;
+  let fe: int = 0;
+  let nx2: int = 0;
+  let pv: int = 0;
+  i = 0;
+  while ci < k {
+    op = ops[i];
+    r = 0;
+    doAlloc = false;
+    doFree = false;
+    al = 4;
+    m = 0;
+    oldA = -1;
+    fa = -1;
+    if op == 1 {
+      nArg = ops[i + 1];
+      if nArg < 1 { r = -3; } else { m = r4(nArg); doAlloc = true; }
+      i = i + 2;
+    } else if op == 2 {
+      a = ops[i + 1];
+      valid = if a >= 0 && a < size then (blen[a] > 0 && !bfree[a]) else false;
+      if valid { doFree = true; fa = a; r = 0; } else { r = -2; }
+      i = i + 2;
+    } else if op == 3 {
+      a = ops[i + 1];
+      nArg = ops[i + 2];
+      valid = if a >= 0 && a < size then (blen[a] > 0 && !bfree[a]) else false;
+      if !valid {
+        r = -2;
+      } else if nArg < 1 {
+        r = -3;
+      } else {
+        m = r4(nArg);
+        c = blen[a];
+        nx = a + c;
+        if m == c {
+          r = a;
+        } else if m < c {
+          rl = c - m;
+          if bfree[nx] {
+            rl = rl + blen[nx];
+            blen[nx] = 0;
+            bfree[nx] = false;
+          }
+          blen[a] = m;
+          blen[a + m] = rl;
+          bfree[a + m] = true;
+          r = a;
+        } else if bfree[nx] && c + blen[nx] >= m {
+          fl = blen[nx];
+          blen[nx] = 0;
+          bfree[nx] = false;
+          blen[a] = m;
+          if c + fl > m {
+            blen[a + m] = c + fl - m;
+            bfree[a + m] = true;
+          }
+          r = a;
+        } else {
+          doAlloc = true;
+          oldA = a;
+        }
+      }
+      i = i + 3;
+    } else {
+      al = ops[i + 1];
+      nArg = ops[i + 2];
+      if (al == 4 || al == 8 || al == 16 || al == 32 || al == 64) && nArg >= 1 {
+        m = r4(nArg);
+        doAlloc = true;
+      } else {
+        r = -3;
+      }
+      i = i + 3;
+    }
+    if doAlloc {
+      fs = best_fit(blen, bfree, size, m, al);
+      if fs < 0 {
+        r = -1;
+      } else {
+        fl2 = blen[fs];
+        s = ((fs + al - 1) / al) * al;
+        e = s + m;
+        fe = fs + fl2;
+        if s > fs {
+          blen[fs] = s - fs;
+          bfree[fs] = true;
+        }
+        blen[s] = m;
+        bfree[s] = false;
+        if e < fe {
+          blen[e] = fe - e;
+          bfree[e] = true;
+        }
+        r = s;
+        if oldA >= 0 {
+          doFree = true;
+          fa = oldA;
+        }
+      }
+    }
+    if doFree {
+      bfree[fa] = true;
+      nx2 = fa + blen[fa];
+      if bfree[nx2] {
+        blen[fa] = blen[fa] + blen[nx2];
+        blen[nx2] = 0;
+        bfree[nx2] = false;
+      }
+      pv = prev_start(blen, fa);
+      if pv >= 0 {
+        if bfree[pv] {
+          blen[pv] = blen[pv] + blen[fa];
+          blen[fa] = 0;
+          bfree[fa] = false;
+        }
+      }
+    }
+    res[ci] = r;
+    ci = ci + 1;
+  }
+  let nf: int = 0;
+  let used: int = 0;
+  let q: int = 0;
+  while q < size {
+    if bfree[q] { nf = nf + 1; } else { used = used + blen[q]; }
+    q = q + blen[q];
+  }
+  let out: [int] = [0; k + 2 + 2 * nf];
+  for oi in 0..k {
+    out[oi] = res[oi];
+  }
+  out[k] = nf;
+  let w: int = k + 1;
+  q = 0;
+  while q < size {
+    if bfree[q] {
+      out[w] = q;
+      out[w + 1] = blen[q];
+      w = w + 2;
+    }
+    q = q + blen[q];
+  }
+  out[w] = used;
+  return out;
+}

@@ -39,6 +39,12 @@ against it; yor took about five times as long per task, and its "tool findings" 
 friction, not bugs. The one thing only yor did: its run-time contracts rejected 16 hidden inputs that the
 test generator had produced outside the stated specs, which the other languages accepted silently.
 
+A fourth round with 12 larger programs (interpreters, a SQL subset, a scheduler, a JSON query engine,
+about 320 to 355 hidden tests each) and the same cap of 14 tool calls per batch for every language ended
+the same way: 24 of 24 for each language, 0 silent wrong answers, yor about twice as slow (median 3.4
+minutes per task against 1.4 to 1.6) and using more of the budget (9.7 calls per batch against 6.2 to 6.5).
+Under that budget no yor agent used a proof or a contract.
+
 ## Quick start
 
 ```sh

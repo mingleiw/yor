@@ -1,0 +1,539 @@
+struct EV { pos: int, val: int, ovf: bool }
+
+fn is_digit(ch: int) -> bool { return '0' <= ch && ch <= '9'; }
+fn is_lower(ch: int) -> bool { return 'a' <= ch && ch <= 'z'; }
+fn is_upper(ch: int) -> bool { return 'A' <= ch && ch <= 'Z'; }
+
+fn big(v: int) -> bool {
+  return v > 1000000000000000000 || v < -1000000000000000000;
+}
+
+fn sub_eq(q: [int], s: int, e: int, w: [int]) -> bool
+  effects { panic }
+{
+  if e - s != len(w) { return false; }
+  let k: int = 0;
+  while k < len(w) {
+    if q[s + k] != w[k] { return false; }
+    k = k + 1;
+  }
+  return true;
+}
+
+fn kw_code(q: [int], s: int, e: int) -> int
+  effects { panic }
+{
+  if sub_eq(q, s, e, "SELECT") { return 1; }
+  if sub_eq(q, s, e, "WHERE") { return 2; }
+  if sub_eq(q, s, e, "GROUP") { return 3; }
+  if sub_eq(q, s, e, "BY") { return 4; }
+  if sub_eq(q, s, e, "ORDER") { return 5; }
+  if sub_eq(q, s, e, "ASC") { return 6; }
+  if sub_eq(q, s, e, "DESC") { return 7; }
+  if sub_eq(q, s, e, "LIMIT") { return 8; }
+  if sub_eq(q, s, e, "OFFSET") { return 9; }
+  if sub_eq(q, s, e, "AND") { return 10; }
+  if sub_eq(q, s, e, "OR") { return 11; }
+  if sub_eq(q, s, e, "NOT") { return 12; }
+  if sub_eq(q, s, e, "COUNT") { return 13; }
+  if sub_eq(q, s, e, "SUM") { return 14; }
+  if sub_eq(q, s, e, "MIN") { return 15; }
+  if sub_eq(q, s, e, "MAX") { return 16; }
+  return 0;
+}
+
+fn is_kw(tt: [int], tv: [int], i: int, code: int) -> bool
+  effects { panic }
+{ return tt[i] == 3 && tv[i] == code; }
+
+fn is_sym(tt: [int], tv: [int], i: int, code: int) -> bool
+  effects { panic }
+{ return tt[i] == 4 && tv[i] == code; }
+
+fn is_cmp(tt: [int], tv: [int], i: int) -> bool
+  effects { panic }
+{
+  return tt[i] == 4 && (tv[i] == 61 || tv[i] == 60 || tv[i] == 62 || tv[i] >= 1001);
+}
+
+// syntax: return end position (>= 0) or -(failing token index) - 1
+fn p_factor(tt: [int], tv: [int], i: int) -> int
+  effects { panic, diverge }
+{
+  if is_sym(tt, tv, i, 45) { return p_factor(tt, tv, i + 1); }
+  if tt[i] == 1 || tt[i] == 2 { return i + 1; }
+  return 0 - i - 1;
+}
+
+fn p_term(tt: [int], tv: [int], i: int) -> int
+  effects { panic, diverge }
+{
+  let r: int = p_factor(tt, tv, i);
+  while (if r >= 0 then is_sym(tt, tv, r, 42) else false) {
+    r = p_factor(tt, tv, r + 1);
+  }
+  return r;
+}
+
+fn p_expr(tt: [int], tv: [int], i: int) -> int
+  effects { panic, diverge }
+{
+  let r: int = p_term(tt, tv, i);
+  while (if r >= 0 then (is_sym(tt, tv, r, 43) || is_sym(tt, tv, r, 45)) else false) {
+    r = p_term(tt, tv, r + 1);
+  }
+  return r;
+}
+
+fn p_neg(tt: [int], tv: [int], i: int) -> int
+  effects { panic, diverge }
+{
+  if is_kw(tt, tv, i, 12) { return p_neg(tt, tv, i + 1); }
+  if is_sym(tt, tv, i, 40) {
+    let r: int = p_cond(tt, tv, i + 1);
+    if r < 0 { return r; }
+    if is_sym(tt, tv, r, 41) { return r + 1; }
+    return 0 - r - 1;
+  }
+  let a: int = p_expr(tt, tv, i);
+  if a < 0 { return a; }
+  if !is_cmp(tt, tv, a) { return 0 - a - 1; }
+  return p_expr(tt, tv, a + 1);
+}
+
+fn p_conj(tt: [int], tv: [int], i: int) -> int
+  effects { panic, diverge }
+{
+  let r: int = p_neg(tt, tv, i);
+  while (if r >= 0 then is_kw(tt, tv, r, 10) else false) {
+    r = p_neg(tt, tv, r + 1);
+  }
+  return r;
+}
+
+fn p_cond(tt: [int], tv: [int], i: int) -> int
+  effects { panic, diverge }
+{
+  let r: int = p_conj(tt, tv, i);
+  while (if r >= 0 then is_kw(tt, tv, r, 11) else false) {
+    r = p_conj(tt, tv, r + 1);
+  }
+  return r;
+}
+
+// evaluation (syntax already valid)
+fn e_factor(tt: [int], tv: [int], i: int, tb: [int], base: int) -> EV
+  effects { panic, diverge }
+{
+  if is_sym(tt, tv, i, 45) {
+    let r: EV = e_factor(tt, tv, i + 1, tb, base);
+    let v: int = 0 - r.val;
+    return EV { pos: r.pos, val: v, ovf: r.ovf || big(v) };
+  }
+  if tt[i] == 1 { return EV { pos: i + 1, val: tv[i], ovf: false }; }
+  return EV { pos: i + 1, val: tb[base + tv[i]], ovf: false };
+}
+
+fn e_term(tt: [int], tv: [int], i: int, tb: [int], base: int) -> EV
+  effects { panic, diverge }
+{
+  let r: EV = e_factor(tt, tv, i, tb, base);
+  let acc: int = r.val;
+  let p: int = r.pos;
+  let o: bool = r.ovf;
+  while is_sym(tt, tv, p, 42) {
+    let r2: EV = e_factor(tt, tv, p + 1, tb, base);
+    acc = acc * r2.val;
+    o = o || r2.ovf || big(acc);
+    p = r2.pos;
+  }
+  return EV { pos: p, val: acc, ovf: o };
+}
+
+fn e_expr(tt: [int], tv: [int], i: int, tb: [int], base: int) -> EV
+  effects { panic, diverge }
+{
+  let r: EV = e_term(tt, tv, i, tb, base);
+  let acc: int = r.val;
+  let p: int = r.pos;
+  let o: bool = r.ovf;
+  while is_sym(tt, tv, p, 43) || is_sym(tt, tv, p, 45) {
+    let isplus: bool = is_sym(tt, tv, p, 43);
+    let r3: EV = e_term(tt, tv, p + 1, tb, base);
+    acc = if isplus then acc + r3.val else acc - r3.val;
+    o = o || r3.ovf || big(acc);
+    p = r3.pos;
+  }
+  return EV { pos: p, val: acc, ovf: o };
+}
+
+fn e_neg(tt: [int], tv: [int], i: int, tb: [int], base: int) -> EV
+  effects { panic, diverge }
+{
+  if is_kw(tt, tv, i, 12) {
+    let r: EV = e_neg(tt, tv, i + 1, tb, base);
+    return EV { pos: r.pos, val: 1 - r.val, ovf: r.ovf };
+  }
+  if is_sym(tt, tv, i, 40) {
+    let r1: EV = e_cond(tt, tv, i + 1, tb, base);
+    return EV { pos: r1.pos + 1, val: r1.val, ovf: r1.ovf };
+  }
+  let l: EV = e_expr(tt, tv, i, tb, base);
+  let op: int = tv[l.pos];
+  let rr: EV = e_expr(tt, tv, l.pos + 1, tb, base);
+  let res: bool = if op == 61 then l.val == rr.val
+    else if op == 60 then l.val < rr.val
+    else if op == 62 then l.val > rr.val
+    else if op == 1001 then l.val <= rr.val
+    else if op == 1002 then l.val >= rr.val
+    else l.val != rr.val;
+  let rv: int = if res then 1 else 0;
+  return EV { pos: rr.pos, val: rv, ovf: l.ovf || rr.ovf };
+}
+
+fn e_conj(tt: [int], tv: [int], i: int, tb: [int], base: int) -> EV
+  effects { panic, diverge }
+{
+  let r: EV = e_neg(tt, tv, i, tb, base);
+  let v: int = r.val;
+  let p: int = r.pos;
+  let o: bool = r.ovf;
+  while is_kw(tt, tv, p, 10) {
+    let r4: EV = e_neg(tt, tv, p + 1, tb, base);
+    v = if v == 1 && r4.val == 1 then 1 else 0;
+    o = o || r4.ovf;
+    p = r4.pos;
+  }
+  return EV { pos: p, val: v, ovf: o };
+}
+
+fn e_cond(tt: [int], tv: [int], i: int, tb: [int], base: int) -> EV
+  effects { panic, diverge }
+{
+  let r: EV = e_conj(tt, tv, i, tb, base);
+  let v: int = r.val;
+  let p: int = r.pos;
+  let o: bool = r.ovf;
+  while is_kw(tt, tv, p, 11) {
+    let r5: EV = e_conj(tt, tv, p + 1, tb, base);
+    v = if v == 1 || r5.val == 1 then 1 else 0;
+    o = o || r5.ovf;
+    p = r5.pos;
+  }
+  return EV { pos: p, val: v, ovf: o };
+}
+
+// is result row a strictly before result row b under the order keys?
+fn before(res: [int], k: int, a: int, b: int, okn: [int], okd: [bool], nok: int) -> bool
+  effects { panic }
+{
+  let f: int = 0;
+  while f < nok {
+    let col: int = okn[f] - 1;
+    let va: int = res[a * k + col];
+    let vb: int = res[b * k + col];
+    if va != vb {
+      if okd[f] { return va > vb; }
+      return va < vb;
+    }
+    f = f + 1;
+  }
+  return false;
+}
+
+fn sql_query(table: [int], q: [int]) -> [int]
+  effects { panic, diverge }
+{
+  let c: int = table[0];
+  let nrows: int = (len(table) - 1) / c;
+  let nq: int = len(q);
+  // tokenize: types 0 EOF, 1 number, 2 ident, 3 keyword, 4 symbol, 5 invalid
+  let tt: [int] = [0; nq + 1];
+  let tv: [int] = [0; nq + 1];
+  let tp: [int] = [0; nq + 1];
+  let nt: int = 0;
+  let i: int = 0;
+  let stop: bool = false;
+  while i < nq && !stop {
+    let ch: int = q[i];
+    if ch == ' ' {
+      i = i + 1;
+    } else if is_digit(ch) {
+      let st0: int = i;
+      let num: int = 0;
+      while (if i < nq then is_digit(q[i]) else false) {
+        num = num * 10 + (q[i] - '0');
+        i = i + 1;
+      }
+      tt[nt] = 1; tv[nt] = num; tp[nt] = st0; nt = nt + 1;
+    } else if is_lower(ch) {
+      let st1: int = i;
+      while (if i < nq then is_lower(q[i]) else false) { i = i + 1; }
+      let col0: int = if i - st1 == 1 && ch - 'a' < c then ch - 'a' else -1;
+      tt[nt] = 2; tv[nt] = col0; tp[nt] = st1; nt = nt + 1;
+    } else if is_upper(ch) {
+      let st2: int = i;
+      while (if i < nq then is_upper(q[i]) else false) { i = i + 1; }
+      let kc: int = kw_code(q, st2, i);
+      if kc > 0 { tt[nt] = 3; tv[nt] = kc; } else { tt[nt] = 5; stop = true; }
+      tp[nt] = st2; nt = nt + 1;
+    } else {
+      let nx: int = if i + 1 < nq then q[i + 1] else 0;
+      tp[nt] = i;
+      if ch == '<' && nx == '=' { tt[nt] = 4; tv[nt] = 1001; i = i + 2; }
+      else if ch == '>' && nx == '=' { tt[nt] = 4; tv[nt] = 1002; i = i + 2; }
+      else if ch == '<' && nx == '>' { tt[nt] = 4; tv[nt] = 1003; i = i + 2; }
+      else if ch == ',' || ch == '(' || ch == ')' || ch == '*' || ch == '+' || ch == '-' || ch == '=' || ch == '<' || ch == '>' {
+        tt[nt] = 4; tv[nt] = ch; i = i + 1;
+      } else { tt[nt] = 5; stop = true; }
+      nt = nt + 1;
+    }
+  }
+  if !stop { tt[nt] = 0; tp[nt] = nq; nt = nt + 1; }
+
+  // parse
+  let err: int = -1;
+  let j: int = 0;
+  let star: bool = false;
+  let ikind: [int] = [0; nt + 1];
+  let istart: [int] = [0; nt + 1];
+  let isingle: [int] = [0; nt + 1];
+  let ni: int = 0;
+  let wst: int = -1;
+  let gcol: [int] = [0; nt + 1];
+  let ng: int = 0;
+  let okn: [int] = [0; nt + 1];
+  let okd: [bool] = [false; nt + 1];
+  let nok: int = 0;
+  let haslim: bool = false;
+  let lim: int = 0;
+  let off: int = 0;
+  if is_kw(tt, tv, 0, 1) { j = 1; } else { err = 0; }
+  if err < 0 {
+    if is_sym(tt, tv, j, 42) {
+      star = true; j = j + 1;
+    } else {
+      let more: bool = true;
+      while more {
+        let kind: int = 0;
+        let sti: int = j;
+        let sg: int = -2;
+        if is_kw(tt, tv, j, 13) {
+          kind = 1;
+          if !is_sym(tt, tv, j + 1, 40) { err = j + 1; }
+          else if !is_sym(tt, tv, j + 2, 42) { err = j + 2; }
+          else if !is_sym(tt, tv, j + 3, 41) { err = j + 3; }
+          else { j = j + 4; }
+        } else if is_kw(tt, tv, j, 14) || is_kw(tt, tv, j, 15) || is_kw(tt, tv, j, 16) {
+          kind = tv[j] - 12;
+          if !is_sym(tt, tv, j + 1, 40) { err = j + 1; }
+          else {
+            let ra: int = p_expr(tt, tv, j + 2);
+            if ra < 0 { err = 0 - ra - 1; }
+            else if !is_sym(tt, tv, ra, 41) { err = ra; }
+            else { sti = j + 2; j = ra + 1; }
+          }
+        } else {
+          let rb: int = p_expr(tt, tv, j);
+          if rb < 0 { err = 0 - rb - 1; }
+          else {
+            if rb == j + 1 && tt[j] == 2 { sg = tv[j]; }
+            j = rb;
+          }
+        }
+        if err >= 0 {
+          more = false;
+        } else {
+          ikind[ni] = kind; istart[ni] = sti; isingle[ni] = sg; ni = ni + 1;
+          if is_sym(tt, tv, j, 44) { j = j + 1; } else { more = false; }
+        }
+      }
+    }
+  }
+  if err < 0 && is_kw(tt, tv, j, 2) {
+    wst = j + 1;
+    let rc: int = p_cond(tt, tv, j + 1);
+    if rc < 0 { err = 0 - rc - 1; } else { j = rc; }
+  }
+  if err < 0 && is_kw(tt, tv, j, 3) {
+    if !is_kw(tt, tv, j + 1, 4) { err = j + 1; }
+    else {
+      j = j + 2;
+      let gm: bool = true;
+      while gm {
+        if tt[j] == 2 {
+          gcol[ng] = tv[j]; ng = ng + 1; j = j + 1;
+          if is_sym(tt, tv, j, 44) { j = j + 1; } else { gm = false; }
+        } else { err = j; gm = false; }
+      }
+    }
+  }
+  if err < 0 && is_kw(tt, tv, j, 5) {
+    if !is_kw(tt, tv, j + 1, 4) { err = j + 1; }
+    else {
+      j = j + 2;
+      let om: bool = true;
+      while om {
+        if tt[j] == 1 {
+          okn[nok] = tv[j]; okd[nok] = false; j = j + 1;
+          if is_kw(tt, tv, j, 6) { j = j + 1; }
+          else if is_kw(tt, tv, j, 7) { okd[nok] = true; j = j + 1; }
+          nok = nok + 1;
+          if is_sym(tt, tv, j, 44) { j = j + 1; } else { om = false; }
+        } else { err = j; om = false; }
+      }
+    }
+  }
+  if err < 0 && is_kw(tt, tv, j, 8) {
+    if tt[j + 1] != 1 { err = j + 1; }
+    else {
+      haslim = true; lim = tv[j + 1]; j = j + 2;
+      if is_kw(tt, tv, j, 9) {
+        if tt[j + 1] != 1 { err = j + 1; } else { off = tv[j + 1]; j = j + 2; }
+      }
+    }
+  }
+  if err < 0 && tt[j] != 0 { err = j; }
+  if err >= 0 { return [-1, tp[err]]; }
+
+  // semantic checks
+  let e1: bool = false;
+  let e4: bool = false;
+  for a in 0..nt {
+    if tt[a] == 2 && tv[a] < 0 { e1 = true; }
+    if tt[a] == 1 && tv[a] > 1000000 { e4 = true; }
+  }
+  let agg: bool = ng > 0;
+  for b in 0..ni { if ikind[b] > 0 { agg = true; } }
+  let e2: bool = false;
+  if agg {
+    if star { e2 = true; }
+    for d in 0..ni {
+      if ikind[d] == 0 {
+        let found: bool = false;
+        for g in 0..ng { if isingle[d] >= 0 && gcol[g] == isingle[d] { found = true; } }
+        if !found { e2 = true; }
+      }
+    }
+  }
+  let k: int = if star then c else ni;
+  let e3: bool = false;
+  for f in 0..nok { if okn[f] == 0 || okn[f] > k { e3 = true; } }
+  if e1 { return [-2, 1]; }
+  if e2 { return [-2, 2]; }
+  if e3 { return [-2, 3]; }
+  if e4 { return [-2, 4]; }
+
+  // evaluation
+  let ovf: bool = false;
+  let kept: [int] = [0; nrows + 1];
+  let nk: int = 0;
+  for r in 0..nrows {
+    let keep: bool = true;
+    if wst >= 0 {
+      let ce: EV = e_cond(tt, tv, wst, table, 1 + r * c);
+      if ce.ovf { ovf = true; }
+      keep = ce.val == 1;
+    }
+    if keep { kept[nk] = r; nk = nk + 1; }
+  }
+  let res: [int] = [0; (nk + 1) * (k + 1)];
+  let nres: int = 0;
+  if !agg {
+    for x in 0..nk {
+      let bs: int = 1 + kept[x] * c;
+      for y in 0..k {
+        if star {
+          res[x * k + y] = table[bs + y];
+        } else {
+          let ve: EV = e_expr(tt, tv, istart[y], table, bs);
+          if ve.ovf { ovf = true; }
+          res[x * k + y] = ve.val;
+        }
+      }
+    }
+    nres = nk;
+  } else {
+    let gid: [int] = [0; nk + 1];
+    let gfirst: [int] = [0; nk + 1];
+    let ngr: int = 0;
+    if ng == 0 {
+      ngr = 1;
+    } else {
+      for x2 in 0..nk {
+        let bs2: int = 1 + kept[x2] * c;
+        let fg: int = -1;
+        for h in 0..ngr {
+          if fg < 0 {
+            let bh: int = 1 + kept[gfirst[h]] * c;
+            let same: bool = true;
+            for u in 0..ng { if table[bs2 + gcol[u]] != table[bh + gcol[u]] { same = false; } }
+            if same { fg = h; }
+          }
+        }
+        if fg < 0 { gfirst[ngr] = x2; fg = ngr; ngr = ngr + 1; }
+        gid[x2] = fg;
+      }
+    }
+    for gg in 0..ngr {
+      for y2 in 0..k {
+        let kd: int = ikind[y2];
+        let outv: int = 0;
+        if kd == 0 {
+          outv = table[1 + kept[gfirst[gg]] * c + isingle[y2]];
+        } else {
+          let cnt: int = 0;
+          let tot: int = 0;
+          let mn: int = 0;
+          let mx: int = 0;
+          for x3 in 0..nk {
+            if gid[x3] == gg {
+              if kd == 1 {
+                cnt = cnt + 1;
+              } else {
+                let ve2: EV = e_expr(tt, tv, istart[y2], table, 1 + kept[x3] * c);
+                if ve2.ovf { ovf = true; }
+                if kd == 2 {
+                  tot = tot + ve2.val;
+                  if big(tot) { ovf = true; }
+                }
+                if cnt == 0 || ve2.val < mn { mn = ve2.val; }
+                if cnt == 0 || ve2.val > mx { mx = ve2.val; }
+                cnt = cnt + 1;
+              }
+            }
+          }
+          outv = if kd == 1 then cnt else if kd == 2 then tot else if kd == 3 then mn else mx;
+        }
+        res[gg * k + y2] = outv;
+      }
+    }
+    nres = ngr;
+  }
+  if ovf { return [-3]; }
+
+  // stable insertion sort of result rows
+  let perm: [int] = [0; nres + 1];
+  for z in 0..nres { perm[z] = z; }
+  for x4 in 1..nres {
+    let cur: int = perm[x4];
+    let y4: int = x4;
+    while (if y4 > 0 then before(res, k, cur, perm[y4 - 1], okn, okd, nok) else false) {
+      perm[y4] = perm[y4 - 1];
+      y4 = y4 - 1;
+    }
+    perm[y4] = cur;
+  }
+  let startr: int = if off < nres then off else nres;
+  let cntr: int = nres - startr;
+  if haslim && lim < cntr { cntr = lim; }
+  let out: [int] = [0; 2 + cntr * k];
+  out[0] = k;
+  out[1] = cntr;
+  for w in 0..cntr {
+    for v2 in 0..k {
+      out[2 + w * k + v2] = res[perm[startr + w] * k + v2];
+    }
+  }
+  return out;
+}

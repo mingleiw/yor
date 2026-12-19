@@ -1,0 +1,288 @@
+struct Tok { kind: int, val: int }
+
+fn skip_sp(src: [int], s: int, e: int) -> int {
+  let i: int = s;
+  while (if i < e then src[i] == 32 else false) { i = i + 1; }
+  return i;
+}
+
+fn back_sp(src: [int], s: int, e: int) -> int {
+  let j: int = e;
+  while (if j > s then src[j - 1] == 32 else false) { j = j - 1; }
+  return j;
+}
+
+fn find_ch(src: [int], s: int, e: int, c: int) -> int {
+  let i: int = s;
+  while (if i < e then src[i] != c else false) { i = i + 1; }
+  return i;
+}
+
+fn is_name_ch(c: int) -> bool {
+  return ('a' <= c && c <= 'z') || ('0' <= c && c <= '9') || c == '_';
+}
+
+fn classify(src: [int], s: int, e: int) -> Tok {
+  if s >= e { return Tok { kind: 0, val: 0 }; }
+  let c0: int = src[s];
+  if ('a' <= c0 && c0 <= 'z') || c0 == '_' {
+    let allok: bool = true;
+    for i in s..e { if !is_name_ch(src[i]) { allok = false; } }
+    if !allok { return Tok { kind: 0, val: 0 }; }
+    if e - s == 2 {
+      let c1: int = src[s + 1];
+      if c0 == 'r' && '0' <= c1 && c1 <= '7' { return Tok { kind: 1, val: c1 - '0' }; }
+    }
+    return Tok { kind: 2, val: 0 };
+  }
+  let p: int = if c0 == '-' then s + 1 else s;
+  if p >= e { return Tok { kind: 0, val: 0 }; }
+  let v: int = 0;
+  let digs: bool = true;
+  for j in p..e {
+    let d: int = src[j];
+    if '0' <= d && d <= '9' { v = v * 10 + (d - '0'); } else { digs = false; }
+  }
+  if !digs { return Tok { kind: 0, val: 0 }; }
+  let sv: int = if c0 == '-' then 0 - v else v;
+  if sv < 0 - 1000000000000 || sv > 1000000000000 { return Tok { kind: 0, val: 0 }; }
+  return Tok { kind: 3, val: sv };
+}
+
+fn eqw(src: [int], s: int, e: int, w: [int]) -> bool {
+  if e - s != len(w) { return false; }
+  let ok: bool = true;
+  for i in 0..len(w) { if src[s + i] != w[i] { ok = false; } }
+  return ok;
+}
+
+fn mnem(src: [int], s: int, e: int) -> int {
+  if eqw(src, s, e, "mov") { return 1; }
+  if eqw(src, s, e, "add") { return 2; }
+  if eqw(src, s, e, "sub") { return 3; }
+  if eqw(src, s, e, "mul") { return 4; }
+  if eqw(src, s, e, "div") { return 5; }
+  if eqw(src, s, e, "mod") { return 6; }
+  if eqw(src, s, e, "cmp") { return 7; }
+  if eqw(src, s, e, "jmp") { return 8; }
+  if eqw(src, s, e, "jeq") { return 9; }
+  if eqw(src, s, e, "jne") { return 10; }
+  if eqw(src, s, e, "jlt") { return 11; }
+  if eqw(src, s, e, "jgt") { return 12; }
+  if eqw(src, s, e, "call") { return 13; }
+  if eqw(src, s, e, "ret") { return 14; }
+  if eqw(src, s, e, "push") { return 15; }
+  if eqw(src, s, e, "pop") { return 16; }
+  if eqw(src, s, e, "out") { return 17; }
+  if eqw(src, s, e, "halt") { return 18; }
+  return 0;
+}
+
+fn sub_eq(src: [int], a: int, b: int, c: int, d: int) -> bool {
+  if b - a != d - c { return false; }
+  let same: bool = true;
+  for i in 0..(b - a) { if src[a + i] != src[c + i] { same = false; } }
+  return same;
+}
+
+fn find_label(src: [int], labS: [int], labE: [int], labOk: [bool], s: int, e: int) -> int {
+  let res: int = -1;
+  let k: int = len(labS) - 1;
+  while k >= 0 {
+    if labOk[k] { if sub_eq(src, labS[k], labE[k], s, e) { res = k; } }
+    k = k - 1;
+  }
+  return res;
+}
+
+fn need_ops(op: int) -> int {
+  if op <= 7 { return 2; }
+  if op <= 13 { return 1; }
+  if op == 14 || op == 18 { return 0; }
+  return 1;
+}
+
+fn slot_ok(op: int, idx: int, kind: int) -> bool {
+  let isR: bool = kind == 1;
+  let isV: bool = kind == 1 || kind == 3;
+  let isL: bool = kind == 2;
+  if op >= 1 && op <= 6 { return if idx == 0 then isR else isV; }
+  if op == 7 { return isV; }
+  if op >= 8 && op <= 13 { return isL; }
+  if op == 15 || op == 17 { return isV; }
+  if op == 16 { return isR; }
+  return false;
+}
+
+fn tdiv(a: int, b: int) -> int {
+  let qa: int = (if a < 0 then 0 - a else a) / (if b < 0 then 0 - b else b);
+  return if (a < 0) == (b < 0) then qa else 0 - qa;
+}
+
+fn asm_vm(src: [int]) -> [int] {
+  let n: int = len(src);
+  let nl: int = 0;
+  for i0 in 0..n { if src[i0] == 10 { nl = nl + 1; } }
+  let nlines: int = nl + 1;
+  let ls: [int] = [0; nlines];
+  let le: [int] = [0; nlines];
+  let li: int = 0;
+  let st: int = 0;
+  for i1 in 0..n {
+    if src[i1] == 10 { ls[li] = st; le[li] = i1; li = li + 1; st = i1 + 1; }
+  }
+  ls[li] = st;
+  le[li] = n;
+  let hasLab: [bool] = [false; nlines];
+  let labOk: [bool] = [false; nlines];
+  let labS: [int] = [0; nlines];
+  let labE: [int] = [0; nlines];
+  let insS: [int] = [0; nlines];
+  let insE: [int] = [0; nlines];
+  let addrB: [int] = [0; nlines];
+  let ni: int = 0;
+  for k in 0..nlines {
+    let a0: int = ls[k];
+    let cend: int = find_ch(src, a0, le[k], ';');
+    let col: int = find_ch(src, a0, cend, ':');
+    let ia: int = a0;
+    if col < cend {
+      hasLab[k] = true;
+      let la: int = skip_sp(src, a0, col);
+      let lb: int = back_sp(src, la, col);
+      labS[k] = la;
+      labE[k] = lb;
+      let tk: Tok = classify(src, la, lb);
+      labOk[k] = tk.kind == 2;
+      ia = col + 1;
+    }
+    let ib0: int = skip_sp(src, ia, cend);
+    let ib1: int = back_sp(src, ib0, cend);
+    insS[k] = ib0;
+    insE[k] = ib1;
+    addrB[k] = ni;
+    if ib0 < ib1 { ni = ni + 1; }
+  }
+  let iop: [int] = [0; ni + 1];
+  let ik1: [int] = [0; ni + 1];
+  let iv1: [int] = [0; ni + 1];
+  let ik2: [int] = [0; ni + 1];
+  let iv2: [int] = [0; ni + 1];
+  for k2 in 0..nlines {
+    if hasLab[k2] {
+      if !labOk[k2] { return [-1, k2 + 1, 1]; }
+      for k3 in 0..k2 {
+        if labOk[k3] { if sub_eq(src, labS[k3], labE[k3], labS[k2], labE[k2]) { return [-1, k2 + 1, 4]; } }
+      }
+    }
+    let xs: int = insS[k2];
+    let xe: int = insE[k2];
+    if xs < xe {
+      let me: int = find_ch(src, xs, xe, ' ');
+      let op: int = mnem(src, xs, me);
+      if op == 0 { return [-1, k2 + 1, 2]; }
+      let os: int = skip_sp(src, me, xe);
+      let oe: int = back_sp(src, os, xe);
+      let pk: [int] = [0; 3];
+      let pv: [int] = [0; 3];
+      let pa: [int] = [0; 3];
+      let pb: [int] = [0; 3];
+      let np: int = 0;
+      let bad1: bool = false;
+      let ps: int = os;
+      let scanning: bool = os < oe;
+      while scanning {
+        let pe: int = find_ch(src, ps, oe, ',');
+        let ta: int = skip_sp(src, ps, pe);
+        let tb: int = back_sp(src, ta, pe);
+        let pt: Tok = classify(src, ta, tb);
+        if pt.kind == 0 { bad1 = true; }
+        if np < 3 { pk[np] = pt.kind; pv[np] = pt.val; pa[np] = ta; pb[np] = tb; }
+        np = np + 1;
+        if pe < oe { ps = pe + 1; } else { scanning = false; }
+      }
+      if bad1 { return [-1, k2 + 1, 1]; }
+      if np != need_ops(op) { return [-1, k2 + 1, 3]; }
+      for q in 0..np { if !slot_ok(op, q, pk[q]) { return [-1, k2 + 1, 3]; } }
+      for q2 in 0..np {
+        if pk[q2] == 2 {
+          let fl: int = find_label(src, labS, labE, labOk, pa[q2], pb[q2]);
+          if fl < 0 { return [-1, k2 + 1, 5]; }
+          pv[q2] = addrB[fl];
+        }
+      }
+      let ad: int = addrB[k2];
+      iop[ad] = op;
+      ik1[ad] = pk[0];
+      iv1[ad] = pv[0];
+      ik2[ad] = pk[1];
+      iv2[ad] = pv[1];
+    }
+  }
+  let regs: [int] = [0; 8];
+  let ds: [int] = [0; 16];
+  let cs: [int] = [0; 16];
+  let outv: [int] = [0; 30];
+  let dsn: int = 0;
+  let csn: int = 0;
+  let on: int = 0;
+  let flag: int = 0;
+  let pc: int = 0;
+  let cnt: int = 0;
+  let status: int = 0;
+  let hi: int = 9223372036854775807;
+  let lo: int = 0 - hi - 1;
+  let running: bool = true;
+  let op2: int = 0;
+  let x: int = 0;
+  let y: int = 0;
+  let fail: int = 0;
+  let npc: int = 0;
+  let stop: bool = false;
+  let r: int = 0;
+  let dst: int = 0;
+  while running {
+    if pc == ni { status = 0; running = false; }
+    else if cnt == 10000 { status = 1; running = false; }
+    else {
+      op2 = iop[pc];
+      dst = iv1[pc];
+      x = if ik1[pc] == 1 then regs[dst] else dst;
+      y = if ik2[pc] == 1 then regs[iv2[pc]] else iv2[pc];
+      fail = 0;
+      npc = pc + 1;
+      stop = false;
+      if op2 == 1 { regs[dst] = y; }
+      else if op2 == 2 { r = x + y; if r < lo || r > hi { fail = 3; } else { regs[dst] = r; } }
+      else if op2 == 3 { r = x - y; if r < lo || r > hi { fail = 3; } else { regs[dst] = r; } }
+      else if op2 == 4 { r = x * y; if r < lo || r > hi { fail = 3; } else { regs[dst] = r; } }
+      else if op2 == 5 {
+        if y == 0 { fail = 2; } else { r = tdiv(x, y); if r < lo || r > hi { fail = 3; } else { regs[dst] = r; } }
+      }
+      else if op2 == 6 { if y == 0 { fail = 2; } else { regs[dst] = x - tdiv(x, y) * y; } }
+      else if op2 == 7 { flag = if x < y then -1 else if x > y then 1 else 0; }
+      else if op2 == 8 { npc = dst; }
+      else if op2 == 9 { if flag == 0 { npc = dst; } }
+      else if op2 == 10 { if flag != 0 { npc = dst; } }
+      else if op2 == 11 { if flag < 0 { npc = dst; } }
+      else if op2 == 12 { if flag > 0 { npc = dst; } }
+      else if op2 == 13 { if csn == 16 { fail = 5; } else { cs[csn] = pc + 1; csn = csn + 1; npc = dst; } }
+      else if op2 == 14 { if csn == 0 { fail = 5; } else { csn = csn - 1; npc = cs[csn]; } }
+      else if op2 == 15 { if dsn == 16 { fail = 4; } else { ds[dsn] = x; dsn = dsn + 1; } }
+      else if op2 == 16 { if dsn == 0 { fail = 4; } else { dsn = dsn - 1; regs[dst] = ds[dsn]; } }
+      else if op2 == 17 { if on == 30 { fail = 6; } else { outv[on] = x; on = on + 1; } }
+      else { stop = true; }
+      if fail != 0 { status = fail; running = false; }
+      else {
+        cnt = cnt + 1;
+        if stop { status = 0; running = false; } else { pc = npc; }
+      }
+    }
+  }
+  let res: [int] = [0; 10 + on];
+  res[0] = status;
+  res[1] = cnt;
+  for g in 0..8 { res[2 + g] = regs[g]; }
+  for h in 0..on { res[10 + h] = outv[h]; }
+  return res;
+}

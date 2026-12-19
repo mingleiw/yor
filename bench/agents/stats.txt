@@ -37,3 +37,14 @@ python median min/task 0.12
 typescript median min/task 0.14
 rust median min/task 0.13
 yor median min/task 0.75
+== round 4 (14 tool calls per batch of 2 programs; minutes = agent duration / 2)
+== progdev
+  python     task-runs  12 pass  12 silent 0 unsure 1 bugs 0 tool calls mean 6.3 min/task 1.48
+  typescript task-runs  12 pass  12 silent 0 unsure 1 bugs 1 tool calls mean 7.0 min/task 1.69
+  rust       task-runs  12 pass  12 silent 0 unsure 2 bugs 0 tool calls mean 6.0 min/task 1.76
+  yor        task-runs  12 pass  12 silent 0 unsure 1 bugs 2 tool calls mean 9.5 min/task 3.79
+== progheld
+  python     task-runs  12 pass  12 silent 0 unsure 0 bugs 0 tool calls mean 6.0 min/task 1.32
+  typescript task-runs  12 pass  12 silent 0 unsure 1 bugs 0 tool calls mean 6.0 min/task 1.37
+  rust       task-runs  12 pass  12 silent 0 unsure 0 bugs 0 tool calls mean 6.5 min/task 1.42
+  yor        task-runs  12 pass  12 silent 0 unsure 0 bugs 3 tool calls mean 9.8 min/task 2.91

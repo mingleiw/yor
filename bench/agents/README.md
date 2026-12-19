@@ -33,6 +33,27 @@ With n = 120 per language the 95% interval for every pass rate is about 97-100% 
 held-out runs), so the languages cannot be told apart on correctness here, and yor costs about five
 times as long per task.
 
+### Round 4: larger programs, tight budget
+
+A separate condition, run after the three rounds above: 12 larger programs (an assembler and virtual
+machine, a spreadsheet, a SQL subset, an elevator simulation, a packet receiver, a Lisp interpreter; held
+out: a small language, make, a key-value store with transactions, a CPU scheduler, a heap allocator, a
+JSON query engine), specs of 40 to 78 lines, about 320 to 355 hidden tests each. Every agent got the same
+hard cap of 14 tool calls per batch of two programs, counting every call.
+
+| Language | Task-runs | Passed all hidden tests | Silent wrong answers | Tool calls per batch (mean, cap 14) | Median minutes per task |
+|---|---|---|---|---|---|
+| yor | 24 | 24 | 0 | 9.7 | 3.4 |
+| Python | 24 | 24 | 0 | 6.2 | 1.4 |
+| TypeScript | 24 | 24 | 0 | 6.5 | 1.5 |
+| Rust | 24 | 24 | 0 | 6.3 | 1.6 |
+| *held-out only, each language* | 12 | 12 | 0 | | |
+
+Minutes here are each agent's whole run divided by its two tasks. No agent went over the cap. All 24 yor
+programs were written as draft `fn` with no proofs: with a tight budget, yor's agents spent their calls on
+its interpreter's limits (call depth, fuel, no shadowing) instead of on verification. Per-run numbers:
+[stats.txt](stats.txt) and `runs/r4-meta.json`.
+
 ## What happened
 
 - Round 1, 24 short tasks (search, overflow, parsing, state machines): every language 24/24.
@@ -58,13 +79,13 @@ for 27; their evidence was mostly the same differential testing the other agents
 
 ## Caveats
 
-One model family; small, self-contained functions with complete specs; agents allowed to run their own
-tests; tasks written by the same model family that solved them. A weaker model, a tight tool budget,
-multi-file programs or tasks without an easy reference oracle might separate the languages; none of those
-was measured here.
+One model family; self-contained tasks with complete specs (round 4's programs are larger, but each is
+still one file); agents allowed to run their own tests; tasks written by the same model family that solved
+them. A tight tool budget was measured in round 4 and did not separate the languages either. A weaker
+model, multi-file programs or tasks without an easy reference oracle might; none of those was measured.
 
 ## Reproduce
 
-`python3 harness.py gen dev|heldout|harddev|hardheld|vhdev|vhheld` writes the hidden tests from the
+`python3 harness.py gen dev|heldout|harddev|hardheld|vhdev|vhheld|progdev|progheld` writes the hidden tests from the
 references (deterministic seeds); `python3 harness.py score SET LANGUAGE DIR` scores a folder of solutions
 (`<task id>.py|.ts|.rs|.yor`). Every agent's solutions, report and score are under `runs/`.

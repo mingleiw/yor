@@ -1,0 +1,390 @@
+fn kv_word_is(s: [int], st: int, en: int, w: [int]) -> bool {
+  if en - st != len(w) { return false; }
+  let ok: bool = true;
+  let i: int = 0;
+  while i < len(w) {
+    if s[st + i] != w[i] { ok = false; }
+    i = i + 1;
+  }
+  return ok;
+}
+
+fn kv_pow27(e: int) -> int {
+  let r: int = 1;
+  let i: int = 0;
+  while i < e {
+    r = r * 27;
+    i = i + 1;
+  }
+  return r;
+}
+
+fn kv_key(s: [int], st: int, en: int) -> int {
+  let n: int = en - st;
+  if n < 1 || n > 8 { return -1; }
+  let code: int = 0;
+  let ok: bool = true;
+  let c: int = 0;
+  let i: int = 0;
+  while i < 8 {
+    code = code * 27;
+    if i < n {
+      c = s[st + i];
+      if c < 'a' || c > 'z' { ok = false; } else { code = code + (c - 96); }
+    }
+    i = i + 1;
+  }
+  if ok { return code; }
+  return -1;
+}
+
+fn kv_num_ok(s: [int], st: int, en: int) -> bool {
+  let i: int = st;
+  if i < en {
+    if s[i] == '-' { i = i + 1; }
+  }
+  if i >= en { return false; }
+  let ok: bool = true;
+  while i < en {
+    if s[i] < '0' || s[i] > '9' { ok = false; }
+    i = i + 1;
+  }
+  return ok;
+}
+
+fn kv_num(s: [int], st: int, en: int) -> int {
+  let i: int = st;
+  let neg: bool = false;
+  if s[i] == '-' { neg = true; i = i + 1; }
+  let v: int = 0;
+  while i < en {
+    v = v * 10 + (s[i] - '0');
+    i = i + 1;
+  }
+  if neg { return 0 - v; }
+  return v;
+}
+
+fn kv_numr(s: [int], st: int, en: int, lo: int, hi: int) -> bool {
+  if !kv_num_ok(s, st, en) { return false; }
+  let v: int = kv_num(s, st, en);
+  return lo <= v && v <= hi;
+}
+
+fn kv_find(keys: [int], nk: int, code: int) -> int {
+  let r: int = -1;
+  let i: int = 0;
+  while i < nk {
+    if keys[i] == code { r = i; }
+    i = i + 1;
+  }
+  return r;
+}
+
+fn kv_live(pres: [bool], dls: [int], idx: int, clock: int) -> bool {
+  if idx < 0 { return false; }
+  if !pres[idx] { return false; }
+  if dls[idx] < 0 { return true; }
+  return dls[idx] > clock;
+}
+
+fn kv_store(script: [int]) -> [int] {
+  let big: int = 1000000000000;
+  let total: int = len(script);
+  let cap: int = total + 2;
+  let keys: [int] = [0; cap];
+  let vals: [int] = [0; cap];
+  let dls: [int] = [0; cap];
+  let pres: [bool] = [false; cap];
+  let nk: int = 0;
+  let sk: [int] = [0; cap * 5];
+  let sv: [int] = [0; cap * 5];
+  let sd: [int] = [0; cap * 5];
+  let sp: [bool] = [false; cap * 5];
+  let snk: [int] = [0; 5];
+  let depth: int = 0;
+  let clock: int = 0;
+  let out: [int] = [0; 2 * total + 4];
+  let no: int = 0;
+  let wst: [int] = [0; total + 1];
+  let wen: [int] = [0; total + 1];
+  let nw: int = 0;
+  let pos: int = 0;
+  let le: int = 0;
+  let j: int = 0;
+  let status: int = 0;
+  let value: int = 0;
+  let cs: int = 0;
+  let ce: int = 0;
+  let ka: int = 0;
+  let kb: int = 0;
+  let nv: int = 0;
+  let ia: int = 0;
+  let ib: int = 0;
+  let cnt: int = 0;
+  let base: int = 0;
+  let dv: int = 0;
+  let m: int = 0;
+  let nargok: bool = false;
+  let oldv: int = 0;
+  let isl: bool = false;
+  while pos <= total {
+    le = pos;
+    while (if le < total then script[le] != 10 else false) { le = le + 1; }
+    nw = 0;
+    j = pos;
+    while j < le {
+      if script[j] == 32 {
+        j = j + 1;
+      } else {
+        wst[nw] = j;
+        while (if j < le then script[j] != 32 else false) { j = j + 1; }
+        wen[nw] = j;
+        nw = nw + 1;
+      }
+    }
+    if nw > 0 {
+      status = 4;
+      value = 0;
+      cs = wst[0];
+      ce = wen[0];
+      if kv_word_is(script, cs, ce, "SET") {
+        if nw == 3 {
+          ka = kv_key(script, wst[1], wen[1]);
+          if ka >= 0 {
+            if kv_numr(script, wst[2], wen[2], 0 - big, big) {
+              nv = kv_num(script, wst[2], wen[2]);
+              ia = kv_find(keys, nk, ka);
+              if ia < 0 { ia = nk; keys[ia] = ka; nk = nk + 1; }
+              vals[ia] = nv;
+              dls[ia] = -1;
+              pres[ia] = true;
+              status = 0;
+              value = 0;
+            }
+          }
+        }
+      } else if kv_word_is(script, cs, ce, "GET") {
+        if nw == 2 {
+          ka = kv_key(script, wst[1], wen[1]);
+          if ka >= 0 {
+            ia = kv_find(keys, nk, ka);
+            if kv_live(pres, dls, ia, clock) { status = 0; value = vals[ia]; } else { status = 1; value = 0; }
+          }
+        }
+      } else if kv_word_is(script, cs, ce, "DEL") {
+        if nw == 2 {
+          ka = kv_key(script, wst[1], wen[1]);
+          if ka >= 0 {
+            ia = kv_find(keys, nk, ka);
+            if kv_live(pres, dls, ia, clock) {
+              status = 0;
+              value = vals[ia];
+              pres[ia] = false;
+            } else { status = 1; value = 0; }
+          }
+        }
+      } else if kv_word_is(script, cs, ce, "INCR") {
+        if nw == 2 || nw == 3 {
+          ka = kv_key(script, wst[1], wen[1]);
+          nargok = true;
+          nv = 1;
+          if nw == 3 {
+            if kv_numr(script, wst[2], wen[2], 0 - big, big) { nv = kv_num(script, wst[2], wen[2]); } else { nargok = false; }
+          }
+          if ka >= 0 && nargok {
+            ia = kv_find(keys, nk, ka);
+            isl = kv_live(pres, dls, ia, clock);
+            oldv = if isl then vals[ia] else 0;
+            if oldv + nv < 0 - big || oldv + nv > big {
+              status = 2;
+              value = 0;
+            } else {
+              if isl {
+                vals[ia] = oldv + nv;
+              } else {
+                if ia < 0 { ia = nk; keys[ia] = ka; nk = nk + 1; }
+                vals[ia] = oldv + nv;
+                dls[ia] = -1;
+                pres[ia] = true;
+              }
+              status = 0;
+              value = oldv + nv;
+            }
+          }
+        }
+      } else if kv_word_is(script, cs, ce, "RENAME") {
+        if nw == 3 {
+          ka = kv_key(script, wst[1], wen[1]);
+          kb = kv_key(script, wst[2], wen[2]);
+          if ka >= 0 && kb >= 0 {
+            ia = kv_find(keys, nk, ka);
+            if kv_live(pres, dls, ia, clock) {
+              value = vals[ia];
+              status = 0;
+              if ka != kb {
+                ib = kv_find(keys, nk, kb);
+                if ib < 0 { ib = nk; keys[ib] = kb; nk = nk + 1; }
+                vals[ib] = vals[ia];
+                dls[ib] = dls[ia];
+                pres[ib] = true;
+                pres[ia] = false;
+              }
+            } else { status = 1; value = 0; }
+          }
+        }
+      } else if kv_word_is(script, cs, ce, "EXPIRE") {
+        if nw == 3 {
+          ka = kv_key(script, wst[1], wen[1]);
+          if ka >= 0 {
+            if kv_numr(script, wst[2], wen[2], 1, big) {
+              nv = kv_num(script, wst[2], wen[2]);
+              ia = kv_find(keys, nk, ka);
+              if kv_live(pres, dls, ia, clock) {
+                dls[ia] = clock + nv;
+                status = 0;
+                value = clock + nv;
+              } else { status = 1; value = 0; }
+            }
+          }
+        }
+      } else if kv_word_is(script, cs, ce, "TTL") {
+        if nw == 2 {
+          ka = kv_key(script, wst[1], wen[1]);
+          if ka >= 0 {
+            ia = kv_find(keys, nk, ka);
+            if kv_live(pres, dls, ia, clock) {
+              status = 0;
+              value = if dls[ia] < 0 then -1 else dls[ia] - clock;
+            } else { status = 1; value = 0; }
+          }
+        }
+      } else if kv_word_is(script, cs, ce, "TICK") {
+        if nw == 2 {
+          if kv_numr(script, wst[1], wen[1], 0, big) {
+            clock = clock + kv_num(script, wst[1], wen[1]);
+            status = 0;
+            value = clock;
+          }
+        }
+      } else if kv_word_is(script, cs, ce, "COUNT") {
+        if nw == 2 {
+          if kv_numr(script, wst[1], wen[1], 0 - big, big) {
+            nv = kv_num(script, wst[1], wen[1]);
+            cnt = 0;
+            m = 0;
+            while m < nk {
+              if kv_live(pres, dls, m, clock) {
+                if vals[m] == nv { cnt = cnt + 1; }
+              }
+              m = m + 1;
+            }
+            status = 0;
+            value = cnt;
+          }
+        }
+      } else if kv_word_is(script, cs, ce, "SUMPRE") {
+        if nw == 2 {
+          ka = kv_key(script, wst[1], wen[1]);
+          if ka >= 0 {
+            dv = kv_pow27(8 - (wen[1] - wst[1]));
+            cnt = 0;
+            m = 0;
+            while m < nk {
+              if kv_live(pres, dls, m, clock) {
+                if (keys[m] / dv) * dv == ka { cnt = cnt + vals[m]; }
+              }
+              m = m + 1;
+            }
+            status = 0;
+            value = cnt;
+          }
+        }
+      } else if kv_word_is(script, cs, ce, "KEYS") {
+        if nw == 1 {
+          cnt = 0;
+          m = 0;
+          while m < nk {
+            if kv_live(pres, dls, m, clock) { cnt = cnt + 1; }
+            m = m + 1;
+          }
+          status = 0;
+          value = cnt;
+        }
+      } else if kv_word_is(script, cs, ce, "BEGIN") {
+        if nw == 1 {
+          if depth >= 5 {
+            status = 5;
+            value = 0;
+          } else {
+            base = depth * cap;
+            m = 0;
+            while m < nk {
+              sk[base + m] = keys[m];
+              sv[base + m] = vals[m];
+              sd[base + m] = dls[m];
+              sp[base + m] = pres[m];
+              m = m + 1;
+            }
+            snk[depth] = nk;
+            depth = depth + 1;
+            status = 0;
+            value = depth;
+          }
+        }
+      } else if kv_word_is(script, cs, ce, "COMMIT") {
+        if nw == 1 {
+          if depth == 0 {
+            status = 3;
+            value = 0;
+          } else {
+            depth = depth - 1;
+            status = 0;
+            value = depth;
+          }
+        }
+      } else if kv_word_is(script, cs, ce, "ROLLBACK") {
+        if nw == 1 {
+          if depth == 0 {
+            status = 3;
+            value = 0;
+          } else {
+            depth = depth - 1;
+            base = depth * cap;
+            nk = snk[depth];
+            m = 0;
+            while m < nk {
+              keys[m] = sk[base + m];
+              vals[m] = sv[base + m];
+              dls[m] = sd[base + m];
+              pres[m] = sp[base + m];
+              m = m + 1;
+            }
+            status = 0;
+            value = depth;
+          }
+        }
+      }
+      out[no] = status;
+      out[no + 1] = value;
+      no = no + 2;
+    }
+    pos = le + 1;
+  }
+  cnt = 0;
+  m = 0;
+  while m < nk {
+    if kv_live(pres, dls, m, clock) { cnt = cnt + 1; }
+    m = m + 1;
+  }
+  out[no] = cnt;
+  out[no + 1] = depth;
+  no = no + 2;
+  let res: [int] = [0; no];
+  m = 0;
+  while m < no {
+    res[m] = out[m];
+    m = m + 1;
+  }
+  return res;
+}

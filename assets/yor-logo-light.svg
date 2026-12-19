@@ -1,57 +1,126 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="640" height="220" viewBox="0 0 640 220" role="img" aria-label="yor: a king cobra whose hood is a shield carrying a proof check mark">
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="380" viewBox="0 0 960 380" role="img" aria-label="yor: a faceted king cobra with a circuit hood and a glowing proof core">
   <defs>
-    <linearGradient id="hood" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#3F7A4C"/>
-      <stop offset="1" stop-color="#1F4A2C"/>
+    <radialGradient id="aura" cx="0.19" cy="0.5" r="0.45">
+      <stop offset="0" stop-color="#0A3A4A" stop-opacity="0.95"/>
+      <stop offset="1" stop-color="#07090D" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="metal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#34444F"/><stop offset="1" stop-color="#0D141B"/>
     </linearGradient>
-    <linearGradient id="belly" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#F3D27A"/>
-      <stop offset="1" stop-color="#D9A93A"/>
+    <linearGradient id="word" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/><stop offset="0.55" stop-color="#C9F7FF"/><stop offset="1" stop-color="#5FDBF0"/>
     </linearGradient>
-    <linearGradient id="body" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#2E6B3E"/>
-      <stop offset="1" stop-color="#1F4A2C"/>
-    </linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="4" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <filter id="hot" x="-100%" y="-100%" width="300%" height="300%">
+      <feGaussianBlur stdDeviation="3" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M24 0 L0 0 L0 24" fill="none" stroke="#1A2A33" stroke-width="1"/>
+    </pattern>
   </defs>
-  <g id="cobra">
-    <!-- coiled body: the base the claim stands on -->
-    <path d="M112 168 C112 192, 150 198, 172 190 C196 181, 192 158, 160 156 C122 154, 70 166, 58 186 C48 203, 78 212, 112 211 C150 210, 186 206, 204 196"
-          fill="none" stroke="#1E3A26" stroke-width="20" stroke-linecap="round"/>
-    <path d="M112 168 C112 192, 150 198, 172 190 C196 181, 192 158, 160 156 C122 154, 70 166, 58 186 C48 203, 78 212, 112 211 C150 210, 186 206, 204 196"
-          fill="none" stroke="url(#body)" stroke-width="15" stroke-linecap="round"/>
-    <path d="M112 168 C112 192, 150 198, 172 190 C196 181, 192 158, 160 156 C122 154, 70 166, 58 186 C48 203, 78 212, 112 211 C150 210, 186 206, 204 196"
-          fill="none" stroke="#E2B649" stroke-width="15" stroke-dasharray="3 15" stroke-linecap="butt" opacity="0.9"/>
-    <!-- hood: a shield -->
-    <path d="M110 172 C72 152, 36 116, 40 74 C43 42, 72 24, 110 24 C148 24, 177 42, 180 74 C184 116, 148 152, 110 172 Z"
-          fill="url(#hood)" stroke="#1E3A26" stroke-width="4" stroke-linejoin="round"/>
-    <!-- belly scales running down the hood -->
-    <path d="M110 64 C96 64, 90 80, 90 100 C90 128, 100 150, 110 160 C120 150, 130 128, 130 100 C130 80, 124 64, 110 64 Z"
-          fill="url(#belly)" opacity="0.95"/>
-    <g stroke="#B8862A" stroke-width="2" opacity="0.7" fill="none" stroke-linecap="round">
-      <path d="M94 84 Q110 90 126 84"/><path d="M92 100 Q110 106 128 100"/>
-      <path d="M93 116 Q110 122 127 116"/><path d="M97 132 Q110 138 123 132"/>
-      <path d="M103 147 Q110 151 117 147"/>
-    </g>
-    <!-- king cobra bands on the hood edges -->
-    <g stroke="#E2B649" stroke-width="3" fill="none" stroke-linecap="round" opacity="0.85">
-      <path d="M52 92 Q64 88 72 94"/><path d="M56 114 Q68 110 78 117"/><path d="M66 134 Q76 131 86 139"/>
-      <path d="M168 92 Q156 88 148 94"/><path d="M164 114 Q152 110 142 117"/><path d="M154 134 Q144 131 134 139"/>
-    </g>
-    <!-- the proof: a check mark across the hood -->
-    <path d="M78 104 L102 128 L146 78" fill="none" stroke="#1F2328" stroke-width="15" stroke-linecap="round" stroke-linejoin="round" opacity="0.35"/>
-    <path d="M78 102 L102 126 L146 76" fill="none" stroke="#FFF4D0" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
-    <!-- head -->
-    <path d="M87 34 C86 10, 134 10, 133 34 C132 52, 122 64, 110 64 C98 64, 88 52, 87 34 Z"
-          fill="#2E6B3E" stroke="#1E3A26" stroke-width="3.5" stroke-linejoin="round"/>
-    <path d="M94 26 Q110 17 126 26" stroke="#E2B649" stroke-width="3" fill="none" stroke-linecap="round"/>
-    <path d="M97 33 Q110 28 123 33" stroke="#E2B649" stroke-width="2" fill="none" stroke-linecap="round" opacity="0.7"/>
-    <ellipse cx="99" cy="41" rx="4.6" ry="4" fill="#111"/><ellipse cx="121" cy="41" rx="4.6" ry="4" fill="#111"/>
-    <circle cx="100.6" cy="39.6" r="1.5" fill="#F3D27A"/><circle cx="122.6" cy="39.6" r="1.5" fill="#F3D27A"/>
-    <circle cx="106" cy="55" r="1.1" fill="#111"/><circle cx="114" cy="55" r="1.1" fill="#111"/>
-    <path d="M110 64 L110 73 L104.5 80 M110 73 L115.5 80" stroke="#D64545" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="2" y="2" width="956" height="376" rx="28" fill="#07090D" stroke="#0E1A22" stroke-opacity="0.6" stroke-width="2"/>
+  <rect x="2" y="2" width="956" height="376" rx="28" fill="url(#grid)" opacity="0.55"/>
+  <rect x="2" y="2" width="956" height="376" rx="28" fill="url(#aura)"/>
+  <g id="cobra" transform="translate(0,4)">
+    <polygon points="158,326 180,333 202,326 198,331 180,338 162,331" fill="#18232D" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.5"/>
+    <polygon points="161,335 180,342 199,335 195,340 180,347 165,340" fill="#18232D" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.5"/>
+    <polygon points="164,344 180,351 196,344 192,349 180,356 168,349" fill="#18232D" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.5"/>
+    <polygon points="150,88 112,100 156,114" fill="#16202A" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="210,88 248,100 204,114" fill="#16202A" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="112,100 80,128 156,114" fill="#0F171F" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="248,100 280,128 204,114" fill="#0F171F" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="80,128 122,140 156,114" fill="#1B2733" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="280,128 238,140 204,114" fill="#1B2733" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="80,128 60,166 122,140" fill="#121B24" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="280,128 300,166 238,140" fill="#121B24" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="60,166 100,178 122,140" fill="#1E2B38" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="300,166 260,178 238,140" fill="#1E2B38" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="60,166 56,206 100,178" fill="#0C131A" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="300,166 304,206 260,178" fill="#0C131A" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="56,206 102,222 100,178" fill="#16202A" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="304,206 258,222 260,178" fill="#16202A" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="56,206 68,246 102,222" fill="#0F171F" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="304,206 292,246 258,222" fill="#0F171F" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="68,246 124,262 102,222" fill="#1B2733" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="292,246 236,262 258,222" fill="#1B2733" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="68,246 94,278 124,262" fill="#121B24" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="292,246 266,278 236,262" fill="#121B24" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="94,278 156,290 124,262" fill="#1E2B38" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="266,278 204,290 236,262" fill="#1E2B38" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="94,278 132,302 156,290" fill="#0C131A" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="266,278 228,302 204,290" fill="#0C131A" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="132,302 180,320 156,290" fill="#16202A" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="228,302 180,320 204,290" fill="#16202A" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="180,92 150,88 156,114" fill="#0F171F" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="180,92 210,88 204,114" fill="#0F171F" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="180,92 156,114 180,130" fill="#1B2733" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="180,92 204,114 180,130" fill="#1B2733" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="180,130 156,114 122,140" fill="#121B24" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="180,130 204,114 238,140" fill="#121B24" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="180,130 122,140 180,184" fill="#1E2B38" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="180,130 238,140 180,184" fill="#1E2B38" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="180,184 122,140 100,178" fill="#0C131A" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="180,184 238,140 260,178" fill="#0C131A" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="180,184 100,178 102,222" fill="#16202A" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="180,184 260,178 258,222" fill="#16202A" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="180,184 102,222 180,246" fill="#0F171F" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="180,184 258,222 180,246" fill="#0F171F" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="180,246 102,222 124,262" fill="#1B2733" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="180,246 258,222 236,262" fill="#1B2733" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="180,246 124,262 156,290" fill="#121B24" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="180,246 236,262 204,290" fill="#121B24" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="180,246 156,290 180,320" fill="#1E2B38" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="180,246 204,290 180,320" fill="#1E2B38" stroke="#2FE6FF" stroke-width="0.8" stroke-opacity="0.35" stroke-linejoin="round"/>
+    <polygon points="180,92 150,88 112,100 80,128 60,166 56,206 68,246 94,278 132,302 180,320 228,302 266,278 292,246 304,206 300,166 280,128 248,100 210,88" fill="none" stroke="#2FE6FF" stroke-width="2.6" stroke-linejoin="round" filter="url(#glow)"/>
+    <path d="M170 158 L148 158 L130 176 L92 176" fill="none" stroke="#2FE6FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M190 158 L212 158 L230 176 L268 176" fill="none" stroke="#2FE6FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="92" cy="176" r="3.6" fill="#07090D" stroke="#2FE6FF" stroke-width="2"/>
+    <circle cx="268" cy="176" r="3.6" fill="#07090D" stroke="#2FE6FF" stroke-width="2"/>
+    <path d="M164 200 L142 200 L126 216 L126 242 L108 260" fill="none" stroke="#2FE6FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M196 200 L218 200 L234 216 L234 242 L252 260" fill="none" stroke="#2FE6FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="108" cy="260" r="3.6" fill="#07090D" stroke="#2FE6FF" stroke-width="2"/>
+    <circle cx="252" cy="260" r="3.6" fill="#07090D" stroke="#2FE6FF" stroke-width="2"/>
+    <path d="M170 266 L156 280 L156 296" fill="none" stroke="#2FE6FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M190 266 L204 280 L204 296" fill="none" stroke="#2FE6FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="156" cy="296" r="3.6" fill="#07090D" stroke="#2FE6FF" stroke-width="2"/>
+    <circle cx="204" cy="296" r="3.6" fill="#07090D" stroke="#2FE6FF" stroke-width="2"/>
+    <path d="M142 132 L120 132 L100 152 L78 152" fill="none" stroke="#2FE6FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M218 132 L240 132 L260 152 L282 152" fill="none" stroke="#2FE6FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="78" cy="152" r="3.6" fill="#07090D" stroke="#2FE6FF" stroke-width="2"/>
+    <circle cx="282" cy="152" r="3.6" fill="#07090D" stroke="#2FE6FF" stroke-width="2"/>
+    <path d="M156 228 L112 228 L96 212" fill="none" stroke="#2FE6FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M204 228 L248 228 L264 212" fill="none" stroke="#2FE6FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="96" cy="212" r="3.6" fill="#07090D" stroke="#2FE6FF" stroke-width="2"/>
+    <circle cx="264" cy="212" r="3.6" fill="#07090D" stroke="#2FE6FF" stroke-width="2"/>
+    <polygon points="180,213 201.651,225.5 201.651,250.5 180,263 158.349,250.5 158.349,225.5" fill="#07131A" stroke="#2FE6FF" stroke-width="2.4" filter="url(#glow)"/>
+    <path d="M167 238 L177 248 L194 228" fill="none" stroke="#7DF9FF" stroke-width="5" stroke-linecap="square" stroke-linejoin="miter" filter="url(#glow)"/>
+    <polygon points="180,24 150,32 134,64 136,102 150,130 180,146 210,130 224,102 226,64 210,32" fill="url(#metal)" stroke="#2FE6FF" stroke-width="1.6" stroke-linejoin="round"/>
+    <polygon points="180,24 150,32 162,66" fill="#2A3944"/>
+    <polygon points="180,24 210,32 198,66" fill="#2A3944"/>
+    <polygon points="180,24 162,66 180,76" fill="#1A252F"/>
+    <polygon points="180,24 198,66 180,76" fill="#1A252F"/>
+    <polygon points="134,64 162,66 136,102" fill="#141D26"/>
+    <polygon points="226,64 198,66 224,102" fill="#141D26"/>
+    <polygon points="162,66 180,76 170,108 136,102" fill="#202C37"/>
+    <polygon points="198,66 180,76 190,108 224,102" fill="#202C37"/>
+    <path d="M138 66 L176 82" stroke="#9BEFFF" stroke-width="2.8" stroke-linecap="round" fill="none"/>
+    <path d="M222 66 L184 82" stroke="#9BEFFF" stroke-width="2.8" stroke-linecap="round" fill="none"/>
+    <polygon points="142,76 172,88 166,97 148,92" fill="#FFB020" filter="url(#hot)"/>
+    <polygon points="218,76 188,88 194,97 212,92" fill="#FFB020" filter="url(#hot)"/>
+    <polygon points="151,82 167,89 162,93" fill="#FFF3C4"/>
+    <polygon points="209,82 193,89 198,93" fill="#FFF3C4"/>
+    <polygon points="154,116 206,116 180,152" fill="#05070A" stroke="#FF3B5C" stroke-width="1.6" stroke-linejoin="round"/>
+    <polygon points="158,116 168,116 163,145" fill="#EAF6FF"/>
+    <polygon points="202,116 192,116 197,145" fill="#EAF6FF"/>
   </g>
-  <text x="238" y="132" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif"
-        font-size="118" font-weight="800" fill="#1F2328" letter-spacing="-3">yor</text>
-  <text x="244" y="172" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif"
-        font-size="21" fill="#59636E">every claim carries its evidence</text>
+  <path d="M398 92 L444 148 L490 92 M444 148 L444 222 M546 92 L610 92 L636 118 L636 196 L610 222 L546 222 L520 196 L520 118 Z M668 222 L668 92 L754 92 L776 114 L776 142 L754 164 L668 164 M730 174 L778 222" stroke="#2FE6FF" fill="none" stroke-width="20" stroke-linejoin="miter" stroke-linecap="square" opacity="0.55" filter="url(#glow)"/>
+  <path d="M398 92 L444 148 L490 92 M444 148 L444 222 M546 92 L610 92 L636 118 L636 196 L610 222 L546 222 L520 196 L520 118 Z M668 222 L668 92 L754 92 L776 114 L776 142 L754 164 L668 164 M730 174 L778 222" stroke="url(#word)" fill="none" stroke-width="20" stroke-linejoin="miter" stroke-linecap="square"/>
+  <text x="402" y="292" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, 'DejaVu Sans', sans-serif"
+        font-size="17" font-weight="600" letter-spacing="4.5" fill="#8FE9F7">EVERY CLAIM CARRIES ITS EVIDENCE</text>
+  <path d="M402 310 L900 310" stroke="#2FE6FF" stroke-width="1.5" opacity="0.5"/>
+  <path d="M402 310 L520 310" stroke="#FFB020" stroke-width="3"/>
 </svg>

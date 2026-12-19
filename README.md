@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/yor-logo-dark.svg">
-    <img alt="yor: a king cobra whose hood is a shield carrying a check mark" src="assets/yor-logo-light.svg" width="560">
+    <img alt="yor: a faceted king cobra with a circuit hood and a glowing proof core" src="assets/yor-logo-light.svg" width="720">
   </picture>
 </p>
 

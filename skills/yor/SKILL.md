@@ -81,8 +81,20 @@ equals -1, then occurs(a, x, len(a)) is false, where occurs(a, x, len(a))
 means: for some index k of a, a[k] equals x".
 
 - **Types:** `int` (unbounded), `i64` (machine; every `+ - * /` is an overflow
-  check), `bool`, `[int]` (arrays, copied by value). `int` and `i64` never
-  mix in arithmetic; integer literals adapt.
+  check), `bool`, `[T]` for any T (`[int]`, `[bool]`, `[i64]`, `[[int]]`,
+  `[Point]`), `str` (the same as `[int]`), and records. Arrays and records
+  are copied by value. `int` and `i64` never mix in arithmetic; integer
+  literals adapt.
+- **Records:** `struct Point { x: int, y: int }` at top level (before or after
+  use). Build `Point { x: 1, y: 2 }`, read `p.x` / `ps[i].x` / `g[i][j]`, write
+  `p.x = e;` / `ps[i].x = e;` / `g[i][j] = e;` on a `let` (not a parameter).
+  `==` works on records of scalar fields. Return a record to return several
+  values. A loop that writes only some fields of a record keeps the others
+  (no invariant needed for them); a loop that writes array elements keeps the
+  array's length.
+- **Text:** `"abc"` is `[97, 98, 99]`, `'a'` is `97`, escapes `\n \t \0 \\ \" \'`.
+  Compare characters with char literals: `s[i] == ' '`, `'a' <= c && c <= 'z'`.
+  `print` of a string prints its codes; print characters or return the string.
 - **Claims** (one per function, before `fn`): `fn` (draft, no evidence),
   `tested fn` (200 random inputs that meet `requires`), `proved fn`,
   `trusted "reason" fn` (an assumption, reason required), `pure fn`. A
@@ -92,10 +104,17 @@ means: for some index k of a, a[k] equals x".
   `exists x in lo..hi: P` (half-open range), `P ==> Q`, and `result` (in
   `ensures` only). Contracts may call only `pure` functions. Several
   `requires`/`ensures` lines are joined with "and".
-- **Statements:** `let x: int = e;`, `x = e;`, `a[i] = e;`, `if c { } else { }`,
+- **Statements:** `let x: int = e;`, `x = e;`, `a[i] = e;`, `p.f = e;`, `g[i][j] = e;`, `if c { } else { }`,
   `while c invariant P decreases m { }`, `return e;`, `assert P;`,
   `print(e);`, `panic("message");`, calls as statements.
-- **Arrays:** `[1, 2, 3]`, `[0; n]` (n zeros), `len(a)`, `a[i]`.
+- **Arrays:** `[1, 2, 3]`, `[0; n]` (n zeros), `[false; n]`, `[[0; m]; n]`
+  (an n by m grid), `[]` (takes the type it is used at), `len(a)`, `a[i]`.
+  To build a grid row by row, fill a `let row: [int] = [0; m];` and store it
+  with `g[i] = row;`: the solvers handle that more easily than nested writes.
+- **Not in yor (yet):** maps, sets, recursion inside `pure` functions, folds
+  like sums in contracts, floats, `for`, `break`. Say what a contract can't
+  state instead of faking it. `yor build` compiles only int, i64, bool and
+  `[int]` (strings included); other programs stop at `done`.
 - **Rules that trip people up:** no shadowing (each `let` name is new in the
   function); parameters are read-only (copy into a `let`); `==>`, `forall`
   and `exists` are for contracts, invariants and asserts only; no chained

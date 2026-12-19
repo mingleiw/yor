@@ -1,3 +1,15 @@
+test_certificate_for_other_source_proves_nothing (test_certificates.Checker.test_certificate_for_other_source_proves_nothing) ... ok
+test_certifies_and_checks_proofs (test_certificates.Checker.test_certifies_and_checks_proofs) ... ok
+test_checker_rejects_proved_resting_on_draft (test_certificates.Checker.test_checker_rejects_proved_resting_on_draft) ... ok
+test_missing_vcs_are_open (test_certificates.Checker.test_missing_vcs_are_open) ... ok
+test_proofs_are_bound_to_their_vc (test_certificates.Checker.test_proofs_are_bound_to_their_vc)
+A proof moved onto another VC, or a forged one, is not accepted as a proof. ... ok
+test_refuses_what_is_false (test_certificates.Checker.test_refuses_what_is_false) ... ok
+test_a_bug_in_yorc_is_caught (test_certificates.DoneUsesTheChecker.test_a_bug_in_yorc_is_caught)
+Break yorc's verifier so it skips one kind of obligation. yorc then ... ok
+test_done_refuses_without_a_proof_certificate (test_certificates.DoneUsesTheChecker.test_done_refuses_without_a_proof_certificate) ... ok
+test_checker_imports_only_the_standard_library (test_certificates.Independence.test_checker_imports_only_the_standard_library) ... ok
+test_examples (test_certificates.SameVerdicts.test_examples) ... ok
 test_build_needs_done (test_limits.Build.test_build_needs_done) ... ok
 test_full_build_runs_on_the_cpu (test_limits.Build.test_full_build_runs_on_the_cpu) ... ok
 test_catches_a_loop_that_runs_too_long (test_limits.Compiler.test_catches_a_loop_that_runs_too_long) ... ok
@@ -43,6 +55,6 @@ test_refuted_assumption (test_yor.Verdicts.test_refuted_assumption) ... ok
 test_weak_invariant_is_not_reproduced (test_yor.Verdicts.test_weak_invariant_is_not_reproduced) ... ok
 
 ----------------------------------------------------------------------
-Ran 43 tests in 78.318s
+Ran 53 tests in 77.334s
 
 OK

@@ -1,0 +1,65 @@
+$ python3 yorcert/tools/closure_stats.py
+adoption.yor:roomy_side 3 VCs: proof 3, solvers 0, open 0
+  [adoption.yor: certificate 0.1s, check 0.0s, size 4 KB]
+compiled.yor:max 4 VCs: proof 4, solvers 0, open 0
+compiled.yor:clamp 6 VCs: proof 6, solvers 0, open 0
+compiled.yor:mod_pos 4 VCs: proof 2, solvers 2, open 0
+compiled.yor:sum_to 15 VCs: proof 12, solvers 3, open 0
+compiled.yor:is_even 8 VCs: proof 6, solvers 2, open 0
+compiled.yor:is_odd 8 VCs: proof 6, solvers 2, open 0
+compiled.yor:main 12 VCs: proof 12, solvers 0, open 0
+  [compiled.yor: certificate 0.9s, check 0.6s, size 101 KB]
+corners.yor:ratio_buggy 5 VCs: proof 3, solvers 0, open 2
+corners.yor:first_positive_buggy 3 VCs: proof 1, solvers 0, open 2
+corners.yor:uses_at_buggy 3 VCs: proof 1, solvers 0, open 2
+corners.yor:ratio 3 VCs: proof 3, solvers 0, open 0
+corners.yor:first_positive 3 VCs: proof 3, solvers 0, open 0
+corners.yor:is_even 6 VCs: proof 4, solvers 2, open 0
+corners.yor:is_odd 6 VCs: proof 4, solvers 2, open 0
+  [corners.yor: certificate 0.4s, check 0.5s, size 39 KB]
+  [effect_error.yor: certificate 0.0s, check 0.0s, size 0 KB]
+loops.yor:sum_to 10 VCs: proof 8, solvers 2, open 0
+loops.yor:array_max 21 VCs: proof 21, solvers 0, open 0
+loops.yor:binary_search 33 VCs: proof 18, solvers 15, open 0
+loops.yor:main 4 VCs: proof 2, solvers 2, open 0
+  [loops.yor: certificate 1.7s, check 0.9s, size 444 KB]
+max.yor:max 4 VCs: proof 4, solvers 0, open 0
+  [max.yor: certificate 0.2s, check 0.0s, size 4 KB]
+misleading.yor:vacuous 1 VCs: proof 1, solvers 0, open 0
+misleading.yor:says_nothing 1 VCs: proof 1, solvers 0, open 0
+misleading.yor:double_weak 1 VCs: proof 1, solvers 0, open 0
+  [misleading.yor: certificate 0.0s, check 0.0s, size 4 KB]
+overflow.yor:abs64_buggy 3 VCs: proof 2, solvers 0, open 1
+overflow.yor:abs64 5 VCs: proof 5, solvers 0, open 0
+  [overflow.yor: certificate 0.1s, check 0.1s, size 10 KB]
+  [refuted_assumption.yor: certificate 0.0s, check 0.0s, size 0 KB]
+resources.yor:sum_to 13 VCs: proof 11, solvers 2, open 0
+resources.yor:pow2 8 VCs: proof 7, solvers 1, open 0
+resources.yor:pairs_buggy 18 VCs: proof 17, solvers 0, open 1
+resources.yor:pairs 18 VCs: proof 18, solvers 0, open 0
+resources.yor:main 7 VCs: proof 7, solvers 0, open 0
+  [resources.yor: certificate 0.9s, check 0.5s, size 101 KB]
+secret.yor:ct_select 5 VCs: proof 5, solvers 0, open 0
+secret.yor:ct_equal 1 VCs: proof 1, solvers 0, open 0
+  [secret.yor: certificate 0.1s, check 0.0s, size 25 KB]
+  [secret_error.yor: certificate 0.0s, check 0.0s, size 0 KB]
+  [secret_error2.yor: certificate 0.0s, check 0.0s, size 0 KB]
+weak_invariant.yor:count_up 5 VCs: proof 4, solvers 0, open 1
+  [weak_invariant.yor: certificate 0.1s, check 0.1s, size 6 KB]
+{'vcs': 247, 'proof': 203, 'solvers': 35, 'holey': 0, 'open': 9}
+
+$ python3 yorcert/tools/differential.py
+agree 542 disagree 0 skipped 92
+[]
+
+$ python3 yorcert/tools/count_lines.py yorcert/yorcert.py yorcert/rules.rare
+   902 yorcert/yorcert.py
+    80 yorcert/rules.rare
+   982 total
+
+$ python3 -I yorcert/yorcert.py check examples/loops.yor examples/loops.ledger.json
+sum_to             CERTIFIED  10 VCs: 8 by checked proof, 2 by Z3 and cvc5 together
+array_max          CERTIFIED  21 VCs: 21 by checked proof, 0 by Z3 and cvc5 together
+binary_search      CERTIFIED  33 VCs: 18 by checked proof, 15 by Z3 and cvc5 together
+main               CERTIFIED  4 VCs: 2 by checked proof, 2 by Z3 and cvc5 together
+OK

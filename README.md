@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/yor-logo-dark.svg">
+    <img alt="yor: a king cobra whose hood is a shield carrying a check mark" src="assets/yor-logo-light.svg" width="560">
+  </picture>
+</p>
+
 # yor
 
 yor is a small research prototype of a contract-checked language built around one rule: a claim must be backed by evidence. Functions carry `requires` and `ensures` contracts that a machine checks; every claim in the source is a keyword the toolchain must back; every check must have been seen to fail; and nothing is called done until a fresh process re-derives the evidence.

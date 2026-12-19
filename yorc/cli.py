@@ -9,7 +9,7 @@ import sys
 from .lang import parse, YorError
 from .interp import Interp, Violation, OutOfFuel
 from .testing import run_tests
-from .explain import explain
+from .explain import explain, report as explain_report, render as explain_render
 from . import gates
 
 
@@ -98,7 +98,17 @@ def print_check(report, out):
                 w(f"      {f['message']}\n")
             else:
                 extra = f", {t['gave_up']} too slow to finish, not counted" if t.get("gave_up") else ""
+                if t.get("stopped"):
+                    extra += f", {t['stopped']} stopped early as its effects allow"
                 w(f"   tests: {t['passed']} passed ({t['attempts']} inputs tried{extra})\n")
+        fx = e.get("effects")
+        if fx and fx.get("row") is not None:
+            body = ", ".join(fx["row"])
+            w(f"   effects: {{{' ' + body + ' ' if body else ' '}}}" + ("" if fx.get("declared") else "  (from its claim)") + "\n")
+        stops = [o for o in e.get("abort_points", []) if o["status"] == "failed"]
+        if stops:
+            w(f"   may stop early at line{'s' if len({o['line'] for o in stops}) > 1 else ''} "
+              f"{', '.join(str(x) for x in sorted({o['line'] for o in stops}))}, as its effects allow\n")
         if e.get("constant_time_source"):
             w("   secrets: no branch, index, division or print depends on a secret parameter (source level)\n")
         if e.get("assumptions"):
@@ -135,8 +145,12 @@ def main(argv=None):
     t.add_argument("file")
     t.add_argument("fn")
     t.add_argument("--cases", type=int, default=200)
-    e = sub.add_parser("explain", help="print every contract in plain English")
+    e = sub.add_parser("explain", help="every contract, effect and failure in plain English")
     e.add_argument("file")
+    e.add_argument("--json", action="store_true", help="the same, as JSON for agents")
+    e.add_argument("--fn", help="only this function")
+    e.add_argument("--contracts", action="store_true", help="contracts and effects only; don't look for failures")
+    e.add_argument("--no-suggest", action="store_true", help="don't search for loop invariants that close a proof")
     b = sub.add_parser("build", help="compile to x86-64, check the machine code against the source, and run it")
     b.add_argument("file")
     b.add_argument("--force", action="store_true", help="build without a current done certificate")
@@ -177,6 +191,8 @@ def main(argv=None):
             print(f"ledger written to {out}")
         bad = [n for n, e in report["functions"].items()
                if e["verdict"] in ("FAILED", "UNKNOWN", "VACUOUS", "CONFLICT", "ASSUMPTION REFUTED")]
+        if bad and not args.quiet:
+            print(f"next: `yor explain {args.file}` gives the smallest failing inputs, traces and checked fixes")
         return 1 if bad else 0
 
     if args.cmd == "run":
@@ -208,8 +224,24 @@ def main(argv=None):
         return 0
 
     if args.cmd == "explain":
-        print(explain(prog))
-        return 0
+        if args.contracts and not args.json:
+            print(explain(prog))
+            return 0
+        evidence = None
+        lp = ledger_path(args.file)
+        if os.path.exists(lp):
+            with open(lp) as fh:
+                led = json.load(fh)
+            if led.get("source_sha256") == gates.sha(prog.source):
+                evidence = led          # current evidence from `yor check`
+        if args.contracts:
+            evidence = {"functions": {}, "light": False}
+        rep = explain_report(prog, evidence, only=args.fn, suggest=not args.no_suggest)
+        if args.json:
+            print(json.dumps(rep, indent=2, default=str))
+        else:
+            print(explain_render(rep))
+        return 1 if rep["problems"] else 0
 
     if args.cmd == "build":
         from .build import build

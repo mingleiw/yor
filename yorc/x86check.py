@@ -441,7 +441,7 @@ class FnCheck:
     # ---- the secret twin: a second run, equal on public data
     def setup_twin(self, mem0, scope, loop=None):
         self.twin_pairs = None
-        if not self.fn.secret:
+        if not self.fn.secret or self.fn.leak:
             return
         L = self.L
         a = z3.BitVec("twin_a", BV)

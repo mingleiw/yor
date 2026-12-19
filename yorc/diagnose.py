@@ -1,0 +1,429 @@
+"""Turn a failed check into something a person or an agent can act on:
+the smallest input that shows it, what happens when that input runs, a
+line-by-line trace, and, where the proof (not the code) is missing a fact,
+a loop invariant that yor has checked closes the gap."""
+from __future__ import annotations
+
+import copy
+import dataclasses
+import random
+
+import z3
+
+from .lang import (Program, Fn, Var, IntLit, Binary, Call, Len, While, If, Quant, Result, Print, INT, I64, BOOL,
+                   ARR, show, walk_stmts, walk_expr)
+from .interp import Interp, Violation, OutOfFuel, _Return
+from .testing import gen_value, allowed_stop
+from .verify import FnVerifier, ARR as VARR
+
+# ---------------------------------------------------------------- smallest counterexample
+
+
+def _size_terms(verifier):
+    """Integer terms to make small: |x| for numbers, the length of arrays."""
+    terms, arrays = [], []
+    for p, (t, v) in verifier.params.items():
+        if t in (INT, I64):
+            terms.append(z3.If(v >= 0, v, -v))
+        elif t == ARR:
+            terms.append(v[1])
+            arrays.append((p, v))
+    return terms, arrays
+
+
+class _MinVerifier(FnVerifier):
+    """Re-runs verification; when it reaches the target obligation and finds
+    a counterexample, asks Z3 for the smallest one instead of any one."""
+
+    def __init__(self, prog, fn, target, timeout_ms=4000, body=None):
+        super().__init__(prog, fn, timeout_ms, body=body)
+        self.target = target
+        self.found = None
+
+    def oblige(self, st, f, kind, line, text):
+        ob = super().oblige(st, f, kind, line, text)
+        if self.found is None and ob.status == "failed" and (kind, line, text) == self.target:
+            self.found = self._minimize(st, f) or (ob.counterexample, ob.state)
+        return ob
+
+    def _minimize(self, st, f):
+        """Binary search on the total size of the inputs (|x| for numbers,
+        the length of arrays), then on the size of array elements. Plain
+        solver calls, so it works with the quantifiers in contracts."""
+        if st.binders:
+            return None
+        terms, arrays = _size_terms(self)
+        if not terms:
+            return None
+        base = list(st.pc) + list(st.guards) + [z3.Not(f)]
+
+        def solve(extra):
+            s = z3.Solver()
+            s.set("timeout", min(self.timeout, 2000))
+            s.add(*base, *extra)
+            return s.model() if s.check() == z3.sat else None
+
+        def squeeze(metric, fixed, m):
+            hi = m.eval(metric, model_completion=True).as_long()
+            lo, rounds = 0, 0
+            while lo < hi and rounds < 70:
+                rounds += 1
+                mid = (lo + hi) // 2
+                m2 = solve(fixed + [metric <= mid])
+                if m2 is None:
+                    lo = mid + 1
+                else:
+                    m, hi = m2, m2.eval(metric, model_completion=True).as_long()
+            return m
+
+        try:
+            m = solve([])
+            if m is None:
+                return None
+            total = z3.Sum(terms) if len(terms) > 1 else terms[0]
+            m = squeeze(total, [], m)
+            if arrays:
+                fixed = [total == m.eval(total, model_completion=True)]
+                for _, (arr, n) in arrays:
+                    fixed.append(n == m.eval(n, model_completion=True))
+                small = []
+                for _, (arr, n) in arrays:
+                    for i in range(min(m.eval(n, model_completion=True).as_long(), 24)):
+                        x = z3.Select(arr, i)
+                        small.append(z3.If(x >= 0, x, -x))
+                if small:
+                    m = squeeze(z3.Sum(small) if len(small) > 1 else small[0], fixed, m)
+            cex = {p: self.value(m, t, v) for p, (t, v) in self.params.items()}
+            state = {}
+            for k, v in st.env.items():
+                if k.startswith("\0") or k in self.params:
+                    continue
+                try:
+                    if isinstance(v, tuple):
+                        state[k] = self.value(m, VARR, v)
+                    elif isinstance(v, (z3.ArithRef, z3.BoolRef)):
+                        state[k] = self.value(m, BOOL if z3.is_bool(v) else INT, v)
+                except Exception:
+                    pass
+            return cex, state
+        except z3.Z3Exception:
+            return None
+
+
+def smallest_counterexample(prog: Program, fn: Fn, ob: dict, timeout_ms=4000):
+    """(inputs, state) for the obligation, as small as Z3 can make them."""
+    v = _MinVerifier(prog, fn, (ob["kind"], ob["line"], ob["text"]), timeout_ms)
+    v.run()
+    return v.found
+
+
+def run_once(prog: Program, fn: Fn, inputs: dict, fuel=200_000):
+    """('returned', value) / ('violation', Violation) / ('stopped', Violation) / ('timeout', None)"""
+    args = [copy.deepcopy(inputs[p]) for p, _ in fn.params]
+    try:
+        return "returned", Interp(prog, fuel=fuel).call(fn.name, args)
+    except Violation as v:
+        return ("stopped" if allowed_stop(prog, v) else "violation"), v
+    except (OutOfFuel, RecursionError):
+        return "timeout", None
+
+
+def _meets_requires(prog, fn, inputs):
+    it = Interp(prog, fuel=50_000)
+    try:
+        return all(it.ev(c.expr, dict(inputs), fn) for c in fn.requires)
+    except (Violation, OutOfFuel, RecursionError):
+        return False
+
+
+def _smaller(v):
+    if isinstance(v, bool):
+        return [False] if v else []
+    if isinstance(v, int):
+        if v == 0:
+            return []
+        out = [0, v // 2 if v > 0 else -((-v) // 2), v - 1 if v > 0 else v + 1]
+        if v < 0:
+            out.insert(1, -v)
+        return [x for x in dict.fromkeys(out) if abs(x) < abs(v) or (x == -v and v < 0)]
+    if isinstance(v, list):
+        out = []
+        for i in range(len(v)):
+            out.append(v[:i] + v[i + 1:])
+        for i, x in enumerate(v):
+            for y in _smaller(x):
+                out.append(v[:i] + [y] + v[i + 1:])
+        return out
+    return []
+
+
+def shrink(prog: Program, fn: Fn, inputs: dict, same, budget=300):
+    """Greedy shrinking on the interpreter: keep making one input smaller
+    while `same(outcome)` still holds and requires is still met."""
+    cur = dict(inputs)
+    progress = True
+    while progress and budget > 0:
+        progress = False
+        # move every number at once first (keeps relations like lo <= hi intact)
+        nums = [p for p, _ in fn.params if isinstance(cur[p], int) and not isinstance(cur[p], bool)]
+        for step in (lambda v: 0, lambda v: v // 2 if v > 0 else -((-v) // 2), lambda v: v - (v > 0) + (v < 0)):
+            if len(nums) < 2:
+                break
+            trial = dict(cur)
+            for p in nums:
+                trial[p] = step(cur[p])
+            if trial == cur:
+                continue
+            budget -= 1
+            if _meets_requires(prog, fn, trial) and same(run_once(prog, fn, trial, fuel=50_000)):
+                cur = trial
+                progress = True
+                break
+        if progress:
+            continue
+        for p, _ in fn.params:
+            for cand in _smaller(cur[p]):
+                budget -= 1
+                trial = dict(cur)
+                trial[p] = cand
+                if _meets_requires(prog, fn, trial) and same(run_once(prog, fn, trial, fuel=50_000)):
+                    cur = trial
+                    progress = True
+                    break
+                if budget <= 0:
+                    break
+    return cur
+
+
+# ---------------------------------------------------------------- traces
+
+
+class _Tracer(Interp):
+    """Records what the top frame of one function does."""
+
+    def __init__(self, prog, target, fuel=50_000, samples=None):
+        super().__init__(prog, fuel=fuel)
+        self.target = target
+        self.events = []          # (line, code, note)
+        self.samples = samples    # loop line -> list of env snapshots, or None
+
+    def top(self, fn):
+        return fn.name == self.target and self.depth == 1
+
+    def code(self, line):
+        lines = self.prog.source.splitlines()
+        return lines[line - 1].strip() if 0 < line <= len(lines) else ""
+
+    def on_branch(self, s, taken, env, fn):
+        if self.top(fn):
+            self.events.append((s.line, self.code(s.line), f"condition is {'true' if taken else 'false'}"))
+
+    def on_loop_head(self, s, env, fn):
+        if self.top(fn):
+            if self.samples is not None:
+                snap = {k: (list(v) if isinstance(v, list) else v) for k, v in env.items() if not k.startswith("\0")}
+                self.samples.setdefault(s.line, []).append(snap)
+            shown = ", ".join(f"{k} = {Interp.render(v)}" for k, v in env.items()
+                              if not k.startswith("\0") and k not in dict(fn.params))
+            self.events.append((s.line, self.code(s.line), f"loop check{': ' + shown if shown else ''}"))
+
+    def stmt(self, s, env, fn):
+        if not self.top(fn) or isinstance(s, (If, While)):
+            return super().stmt(s, env, fn)
+        before = {k: (list(v) if isinstance(v, list) else v) for k, v in env.items()}
+        try:
+            super().stmt(s, env, fn)
+        except _Return as r:
+            note = "returns" + ("" if r.value is None else f" {Interp.render(r.value)}")
+            self.events.append((s.line, self.code(s.line), note))
+            raise
+        except Violation as v:
+            self.events.append((s.line, self.code(s.line), f"stops here: {v.kind}"))
+            raise
+        changed = [f"{k} = {Interp.render(env[k])}" for k in env
+                   if not k.startswith("\0") and (k not in before or before[k] != env[k])]
+        if isinstance(s, Print):
+            changed.append(f"prints {self.out[-1] if self.out else ''}")
+        self.events.append((s.line, self.code(s.line), ", ".join(changed)))
+
+
+def trace(prog: Program, fn: Fn, inputs: dict, limit=14):
+    """A short, readable trace of one run: a list of {line, code, note}."""
+    t = _Tracer(prog, fn.name)
+    try:
+        t.call(fn.name, [copy.deepcopy(inputs[p]) for p, _ in fn.params])
+    except Violation as v:
+        if not t.events or not t.events[-1][2].startswith("stops here"):
+            t.events.append((v.line, t.code(v.line), f"stops here: {v.kind}"))
+    except (OutOfFuel, RecursionError):
+        t.events.append((fn.line, "", "did not finish within the step budget"))
+    ev = [{"line": a, "code": b, "note": c} for a, b, c in t.events]
+    if len(ev) > limit:
+        k = limit // 2
+        ev = ev[:k] + [{"line": 0, "code": "", "note": f"... {len(ev) - 2 * k} more steps ..."}] + ev[-k:]
+    return ev
+
+
+# ---------------------------------------------------------------- invariant suggestions
+
+
+def loop_samples(prog: Program, fn: Fn, runs=40, seed=3):
+    """Loop-head states seen on random runs that meet requires."""
+    rng = random.Random(f"{seed}:{fn.name}")
+    samples, done, tried = {}, 0, 0
+    while done < runs and tried < runs * 20:
+        tried += 1
+        inputs = {p: gen_value(rng, t) for p, t in fn.params}
+        if not _meets_requires(prog, fn, inputs):
+            continue
+        done += 1
+        t = _Tracer(prog, fn.name, fuel=20_000, samples=samples)
+        try:
+            t.call(fn.name, [copy.deepcopy(inputs[p]) for p, _ in fn.params])
+        except (Violation, OutOfFuel, RecursionError):
+            pass
+    return samples
+
+
+def _terms(fn: Fn, loop: While, samples):
+    """Integer-valued things at the loop head: variables and array lengths."""
+    if not samples:
+        return []
+    keys = set(samples[0])
+    for s in samples[1:]:
+        keys &= set(s)
+    out = []
+    for k in sorted(keys):
+        v = samples[0][k]
+        if isinstance(v, bool):
+            continue
+        if isinstance(v, int):
+            out.append((Var(k), lambda env, k=k: env[k]))
+        elif isinstance(v, list):
+            out.append((Len(Var(k)), lambda env, k=k: len(env[k])))
+    return out
+
+
+def _quants(fn: Fn):
+    seen, out = set(), []
+    for c in fn.ensures:
+        for e in walk_expr(c.expr):
+            if isinstance(e, Quant) and show(e) not in seen:
+                seen.add(show(e))
+                out.append(e)
+    return out
+
+
+def candidates(prog: Program, fn: Fn, loop: While, samples, bad_env):
+    """Simple facts that held at this loop's head on every sampled run and
+    are false in the state the prover complained about."""
+    terms = _terms(fn, loop, samples)
+    existing = {show(i) for i in loop.invariants}
+    cands = []
+
+    def add(expr, holds):
+        txt = show(expr)
+        if txt in existing or txt in (show(c) for c, _ in cands):
+            return
+        try:
+            if not all(holds(s) for s in samples):
+                return
+            if bad_env is not None and holds(bad_env):
+                return
+        except (KeyError, TypeError, ZeroDivisionError, IndexError, Violation, OutOfFuel, RecursionError):
+            return
+        cands.append((expr, holds))
+
+    # the ensures' quantifiers with one bound replaced by a loop variable:
+    # "what the loop has established about the part it has scanned so far"
+    interp0 = Interp(prog, fuel=20_000, check_contracts=False)
+    for q in _quants(fn):
+        for v, _ in terms:
+            if not isinstance(v, Var) or v.name == q.var:
+                continue
+            for cand in (dataclasses.replace(q, lo=Var(v.name)), dataclasses.replace(q, hi=Var(v.name))):
+                if any(isinstance(x, Result) for x in walk_expr(cand)):
+                    continue
+                add(cand, lambda e, c=cand: bool(interp0.ev(c, dict(e), fn)))
+    for i, (a, fa) in enumerate(terms):
+        add(Binary(">=", a, IntLit(0)), lambda e, fa=fa: fa(e) >= 0)
+        for j, (b, fb) in enumerate(terms):
+            if i == j:
+                continue
+            add(Binary("<=", a, b), lambda e, fa=fa, fb=fb: fa(e) <= fb(e))
+            if i < j:
+                add(Binary("==", a, b), lambda e, fa=fa, fb=fb: fa(e) == fb(e))
+            add(Binary("<", a, b), lambda e, fa=fa, fb=fb: fa(e) < fb(e))
+    # x == f(y) for pure int -> int definitions, e.g. s == triangle(i)
+    pures = [f for f in prog.fns.values() if f.status == "pure" and f.ret == INT
+             and len(f.params) == 1 and f.params[0][1] == INT]
+    interp = Interp(prog, fuel=10_000, check_contracts=False)
+    for pf in pures:
+        for a, fa in terms:
+            for b, fb in terms:
+                if isinstance(a, Var) and isinstance(b, Var) and a.name != b.name:
+                    call = Call(pf.name, [b])
+                    add(Binary("==", a, call),
+                        lambda e, fa=fa, fb=fb, pf=pf: fa(e) == interp.call(pf.name, [fb(e)]))
+    return [c for c, _ in cands]
+
+
+def _with_invariants(body, line, extra):
+    new = copy.deepcopy(body)
+    for s in walk_stmts(new):
+        if isinstance(s, While) and s.line == line:
+            s.invariants = list(s.invariants) + [copy.deepcopy(x) for x in extra]
+    return new
+
+
+def _failures(prog, fn, body, timeout_ms=3000):
+    obs = FnVerifier(prog, fn, timeout_ms, body=body).run()
+    return [o for o in obs if o.status != "proved"]
+
+
+def suggest_invariants(prog: Program, fn: Fn, ob: dict, state: dict | None, inputs: dict | None,
+                       max_checks=24):
+    """Look for loop invariants that make every obligation of `fn` prove.
+    Returns a list of {loop_line, add: [text], checked: True} (possibly empty)."""
+    loops = [s for s in walk_stmts(fn.body) if isinstance(s, While)]
+    if not loops:
+        return []
+    if ob["kind"].startswith("loop") and any(l.line == ob["line"] for l in loops):
+        loops = [l for l in loops if l.line == ob["line"]]
+    samples = loop_samples(prog, fn)
+    bad = None
+    if state is not None and inputs is not None:
+        bad = dict(inputs)
+        bad.update(state)
+    out, checks = [], 0
+    for loop in loops:
+        ss = samples.get(loop.line, [])
+        if len(ss) < 3:
+            continue
+        cands = candidates(prog, fn, loop, ss, bad)
+        if bad is not None and not cands:
+            cands = candidates(prog, fn, loop, ss, None)
+        cands = cands[:14]
+        # one at a time first: the smallest fix is the most readable
+        for c in cands:
+            if checks >= max_checks:
+                break
+            checks += 1
+            if not _failures(prog, fn, _with_invariants(fn.body, loop.line, [c])):
+                out.append({"loop_line": loop.line, "add": [show(c)], "checked": True})
+                return out
+        # then all of them together, trimmed to what is needed
+        if cands and checks < max_checks:
+            checks += 1
+            if not _failures(prog, fn, _with_invariants(fn.body, loop.line, cands)):
+                keep = list(cands)
+                for c in list(cands):
+                    if checks >= max_checks:
+                        break
+                    trial = [x for x in keep if x is not c]
+                    checks += 1
+                    if not _failures(prog, fn, _with_invariants(fn.body, loop.line, trial)):
+                        keep = trial
+                out.append({"loop_line": loop.line, "add": [show(c) for c in keep], "checked": True})
+                return out
+    return out

@@ -20,6 +20,7 @@ KEYWORDS = {
     "decreases", "invariant", "let", "if", "else", "while", "return",
     "assert", "print", "true", "false", "forall", "exists", "in", "len",
     "io", "int", "i64", "bool", "result", "bound", "steps", "depth", "secret",
+    "effects", "panic",
 }
 
 TOKEN_RE = re.compile(r"""
@@ -217,6 +218,13 @@ class ExprStmt(Stmt):
     expr: Expr
 
 
+@dataclass(eq=False)
+class Panic(Stmt):
+    """Stop the program on purpose. Allowed only where the effect row says
+    `panic`; elsewhere the verifier must prove the statement unreachable."""
+    message: str
+
+
 @dataclass
 class Clause:
     kind: str   # requires / ensures
@@ -244,6 +252,13 @@ class Fn:
     secret: set = field(default_factory=set)      # names of secret parameters
     bound_steps: Optional[Expr] = None            # bound steps <= e
     bound_depth: Optional[Expr] = None            # bound depth <= e
+    # effect row (see effects.py). io and the bounds live in the fields above;
+    # these three are the rest. None until the defaults for the claim apply.
+    panic: Optional[bool] = None    # may stop the program early
+    diverge: Optional[bool] = None  # may run forever
+    leak: Optional[bool] = None     # may reveal secret parameters through timing or memory access
+    effects_declared: bool = False  # an explicit `effects { ... }` clause was written
+    effects_line: int = 0
 
 
 @dataclass
@@ -345,9 +360,23 @@ class Parser:
             io = True
         requires, ensures, dec = [], [], None
         bsteps = bdepth = None
-        while self.at("requires") or self.at("ensures") or self.at("decreases") or self.at("bound"):
+        row = None
+        while self.at("requires") or self.at("ensures") or self.at("decreases") or self.at("bound") \
+                or self.at("effects"):
             kw = self.peek()
             self.i += 1
+            if kw.text == "effects":
+                if row is not None:
+                    raise YorError("a function has one effects clause; put every effect in it", kw.line)
+                row = self.effect_row(kw.line)
+                for which, e in row["bounds"].items():
+                    if (bsteps if which == "steps" else bdepth) is not None:
+                        raise YorError(f"the {which} bound is given twice", kw.line)
+                    if which == "steps":
+                        bsteps = e
+                    else:
+                        bdepth = e
+                continue
             if kw.text == "bound":
                 which = self.peek()
                 if not (self.at("steps") or self.at("depth")):
@@ -369,9 +398,39 @@ class Parser:
                 (requires if kw.text == "requires" else ensures).append(Clause(kw.text, e, text, kw.line))
         body_start = self.peek().pos
         body, end_pos = self.block_with_end()
-        return Fn(nm.text, params, ret, status, reason, io, requires, ensures, dec, body, None,
-                  nm.line, self.src[start.pos:end_pos], self.src[start.pos:body_start].strip(),
-                  secret, bsteps, bdepth)
+        fn = Fn(nm.text, params, ret, status, reason, io, requires, ensures, dec, body, None,
+                nm.line, self.src[start.pos:end_pos], self.src[start.pos:body_start].strip(),
+                secret, bsteps, bdepth)
+        if row is not None:
+            fn.effects_declared, fn.effects_line = True, row["line"]
+            fn.io = fn.io or "io" in row["names"]
+            fn.panic = "panic" in row["names"]
+            fn.diverge = "diverge" in row["names"]
+            fn.leak = "leak" in row["names"]
+        return fn
+
+    def effect_row(self, line):
+        """effects { io, panic, diverge, leak, steps <= e, depth <= e }"""
+        self.eat("{")
+        names, bounds = set(), {}
+        while not self.at("}"):
+            t = self.peek()
+            if self.at("steps") or self.at("depth"):
+                self.i += 1
+                self.eat("<=")
+                bounds[t.text] = self.expr()
+            elif self.at("io") or self.at("panic") or (t.kind == "name" and t.text in ("diverge", "leak")):
+                self.i += 1
+                if t.text in names:
+                    raise YorError(f"effect '{t.text}' is listed twice", t.line)
+                names.add(t.text)
+            else:
+                raise YorError(f"unknown effect '{t.text or 'end of file'}'; effects are io, panic, diverge, "
+                               f"leak, steps <= e and depth <= e", t.line)
+            if not self.at("}"):
+                self.eat(",")
+        self.eat("}")
+        return {"names": names, "bounds": bounds, "line": line}
 
     def type(self) -> Type:
         t = self.peek()
@@ -439,6 +498,16 @@ class Parser:
             c = self.expr()
             self.eat(";")
             return Assert(c, line=ln)
+        if self.at("panic"):
+            self.i += 1
+            self.eat("(")
+            m = self.peek()
+            if m.kind != "string":
+                raise YorError('panic takes a message in quotes, e.g. panic("negative input");', m.line)
+            self.i += 1
+            self.eat(")")
+            self.eat(";")
+            return Panic(m.text[1:-1], line=ln)
         if self.at("print"):
             self.i += 1
             self.eat("(")
@@ -696,10 +765,14 @@ class Checker:
         self.prog = prog
 
     def run(self):
+        from .effects import apply_defaults, check_effects
+        for fn in self.prog.fns.values():
+            apply_defaults(fn)
         for fn in self.prog.fns.values():
             self.check_fn(fn)
         self.check_claims()
         self.check_recursion()
+        check_effects(self.prog)
         for fn in self.prog.fns.values():
             if fn.status != "pure" and fn.body is not None:
                 check_secrets(self.prog, fn)
@@ -774,9 +847,9 @@ class Checker:
                 self.expect(self.expr(inv, env, fn, spec=True), BOOL, s.line, "an invariant")
             if s.decreases is not None:
                 self.expect_num(self.expr(s.decreases, env, fn, spec=True), s.line, "decreases")
-            elif fn.status in ("proved", "tested", "draft"):
-                if fn.status == "proved":
-                    raise YorError("a loop in a proved function needs 'decreases' so termination is proved", s.line)
+            elif fn.status == "proved" and not fn.diverge:
+                raise YorError("a loop in a proved function needs 'decreases' so termination is proved "
+                               "(or list 'diverge' in its effects if it may run forever)", s.line)
             self.block(s.body, env, fn)
         elif isinstance(s, Return):
             if s.value is None:
@@ -795,6 +868,10 @@ class Checker:
             if not isinstance(s.expr, Call):
                 raise YorError("an expression statement must be a call", s.line)
             self.expr(s.expr, env, fn)
+        elif isinstance(s, Panic):
+            if not fn.panic and fn.status != "proved":
+                raise YorError(f"'{fn.name}' calls panic but its effects don't include panic; "
+                               f"add 'effects {{ panic }}'", s.line)
 
     def unify_lit(self, e, got, want, line, what):
         # integer literals adapt to i64
@@ -942,8 +1019,9 @@ class Checker:
         for n, f in fns.items():
             if f.status != "proved":
                 continue
-            if self.reaches(graph, n, n) and f.decreases is None:
-                raise YorError(f"recursive proved fn '{n}' needs 'decreases' so termination is proved", f.line)
+            if self.reaches(graph, n, n) and f.decreases is None and not f.diverge:
+                raise YorError(f"recursive proved fn '{n}' needs 'decreases' so termination is proved "
+                               f"(or list 'diverge' in its effects)", f.line)
 
     @staticmethod
     def reaches(graph, src, dst) -> bool:
@@ -1020,6 +1098,8 @@ def check_secrets(prog: Program, fn: Fn):
     print, or flow into a non-secret parameter of a callee. This is the
     usual constant-time discipline; the compiler's output is checked again
     at the machine level."""
+    if fn.leak:
+        return          # the effect row allows leaking; callers must allow it too (effects.py)
     tainted = set(fn.secret)
     stmts = list(walk_stmts(fn.body))
     changed = True
@@ -1063,6 +1143,9 @@ def check_secrets(prog: Program, fn: Fn):
                                            f"divides or indexes on it", e.line)
                 if isinstance(e, Call):
                     callee = prog.fns[e.name]
+                    if callee.leak and any(_tainted(a, tainted, prog) for a in e.args):
+                        raise YorError(f"'{fn.name}' passes a secret to '{e.name}', whose effects include leak; "
+                                       f"add leak to the effects of '{fn.name}' to accept that", e.line)
                     for arg, (pname, _) in zip(e.args, callee.params):
                         if _tainted(arg, tainted, prog) and pname not in callee.secret and callee.status != "pure":
                             raise YorError(f"'{fn.name}' passes a secret to '{e.name}', whose parameter "

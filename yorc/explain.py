@@ -1,38 +1,83 @@
-"""Render contracts as plain English, so a reader who doesn't know the
-spec language can still check what a function promises."""
+"""`yor explain`: every contract, every effect and every failure in plain
+English, so a reader who doesn't know the spec language can check what a
+function promises, and a person or an agent can act on what went wrong.
+
+Two outputs carry the same content: text for people, and `--json` for
+agents (stable keys, every problem with the smallest input that shows it,
+a trace, and a next step)."""
 from __future__ import annotations
 
-from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Unary, Binary, Index, Len, Call, Quant,
+import copy
+import dataclasses
+
+from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call, Quant,
                    ArrLit, ArrRepeat, show)
+from . import effects as fx
+
+I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
 
 CMP_WORDS = {"==": "equals", "!=": "is not", "<": "is less than", "<=": "is at most",
              ">": "is greater than", ">=": "is at least"}
 
+CLAIM_WORDS = {"proved": "claims a machine-checked proof",
+               "tested": "claims passing property tests",
+               "draft": "makes no claim yet (draft)"}
+
+EXPR_TYPES = (Var, Result, Steps, IntLit, BoolLit, Unary, Binary, Index, Len, Call, Quant, ArrLit, ArrRepeat)
+
+
+# ---------------------------------------------------------------- contracts in English
+
+def _num(e):
+    if isinstance(e, IntLit):
+        return e.value
+    if isinstance(e, Unary) and e.op == "-" and isinstance(e.arg, IntLit):
+        return -e.arg.value
+    return None
+
 
 def noun(e) -> str:
-    if isinstance(e, IntLit):
-        return str(e.value)
+    n = _num(e)
+    if n is not None:
+        return str(n)
     if isinstance(e, BoolLit):
         return "true" if e.value else "false"
     if isinstance(e, Var):
         return e.name
     if isinstance(e, Result):
         return "the result"
+    if isinstance(e, Steps):
+        return "the steps taken so far"
     if isinstance(e, Len):
         return f"the length of {noun(e.arr)}"
-    if isinstance(e, Index):
-        return f"{show(e.arr)}[{show(e.idx)}]"
-    if isinstance(e, Call):
-        return f"{e.name}({', '.join(noun(a) for a in e.args)})"
+    if isinstance(e, (Index, Call)):
+        return show(e)
     if isinstance(e, Unary) and e.op == "-":
         return f"minus {noun(e.arg)}"
+    if isinstance(e, Binary) and e.op == "*" and show(e.left) == show(e.right):
+        return f"{noun(e.left)} squared"
     if isinstance(e, Binary) and e.op in ("+", "-", "*", "/", "%"):
-        return show(e).replace("result", "the result")
+        txt = show(e)
+        return "the result" + txt[6:] if txt.startswith("result ") else txt
     return f"({sentence(e)})"
+
+
+def _range(e: Quant) -> str:
+    word = "every" if e.kind == "forall" else "some"
+    lo, hi = e.lo, e.hi
+    if _num(lo) == 0 and isinstance(hi, Len):
+        return f"{word} index {e.var} of {noun(hi.arr)}"
+    if _num(hi) is not None:
+        return f"{word} {e.var} from {noun(lo)} to {_num(hi) - 1}"
+    return f"{word} {e.var} from {noun(lo)} up to (not including) {noun(hi)}"
 
 
 def sentence(e) -> str:
     if isinstance(e, Binary):
+        if e.op in ("==", "!=") and isinstance(e.right, (Binary, Unary, Quant)) and \
+                (isinstance(e.right, Quant) or e.right.op in CMP_WORDS or e.right.op in ("&&", "||", "!", "==>")):
+            how = "exactly when" if e.op == "==" else "exactly when it is not the case that"
+            return f"{noun(e.left)} is true {how} {sentence(e.right)}"
         if e.op in CMP_WORDS:
             return f"{noun(e.left)} {CMP_WORDS[e.op]} {noun(e.right)}"
         if e.op == "&&":
@@ -42,16 +87,17 @@ def sentence(e) -> str:
         if e.op == "==>":
             return f"if {sentence(e.left)}, then {sentence(e.right)}"
     if isinstance(e, Unary) and e.op == "!":
+        if isinstance(e.arg, (Call, Var)):
+            return f"{noun(e.arg)} is false"
         return f"it is not the case that {sentence(e.arg)}"
     if isinstance(e, Quant):
-        rng = f"{e.var} from {noun(e.lo)} up to but not including {noun(e.hi)}"
-        if e.kind == "forall":
-            return f"for every {rng}, {sentence(e.body)}"
-        return f"for some {rng}, {sentence(e.body)}"
+        return f"for {_range(e)}, {sentence(e.body)}"
     if isinstance(e, Call):
-        return f"{noun(e)} holds"
+        return f"{noun(e)} is true"
     if isinstance(e, BoolLit):
         return "always" if e.value else "never"
+    if isinstance(e, Var):
+        return f"{e.name} is true"
     return noun(e)
 
 
@@ -61,42 +107,486 @@ def conjuncts(e):
     return [e]
 
 
-def explain_fn(fn: Fn) -> str:
-    lines = []
-    params = ", ".join(f"{p}: {t}" for p, t in fn.params)
+def subst(e, mapping):
+    """Copy of e with parameter names replaced by argument expressions."""
+    if isinstance(e, Var) and e.name in mapping:
+        return copy.deepcopy(mapping[e.name])
+    if isinstance(e, Quant):
+        inner = {k: v for k, v in mapping.items() if k != e.var}
+        return dataclasses.replace(e, lo=subst(e.lo, mapping), hi=subst(e.hi, mapping), body=subst(e.body, inner))
+    changes = {}
+    for f in dataclasses.fields(e):
+        v = getattr(e, f.name)
+        if isinstance(v, EXPR_TYPES):
+            changes[f.name] = subst(v, mapping)
+        elif isinstance(v, list) and v and all(isinstance(x, EXPR_TYPES) for x in v):
+            changes[f.name] = [subst(x, mapping) for x in v]
+    return dataclasses.replace(e, **changes) if changes else e
+
+
+def _calls(e):
+    if isinstance(e, Call):
+        yield e
+    for f in dataclasses.fields(e):
+        v = getattr(e, f.name)
+        if isinstance(v, EXPR_TYPES):
+            yield from _calls(v)
+        elif isinstance(v, list):
+            for x in v:
+                if isinstance(x, EXPR_TYPES):
+                    yield from _calls(x)
+
+
+def definitions_used(prog: Program, exprs) -> list:
+    """For each call to a pure function in these contract expressions:
+    (call text, what it means with these arguments)."""
+    out, seen = [], set()
+    for root in exprs:
+        for e in _calls(root):
+            pf = prog.fns[e.name]
+            key = show(e)
+            if pf.status == "pure" and key not in seen:
+                seen.add(key)
+                body = subst(pf.pure_body, {p: a for (p, _), a in zip(pf.params, e.args)})
+                out.append((key, sentence(body) if pf.ret.name == "bool" else f"the number {noun(body)}"))
+    return out
+
+
+def contract_json(prog: Program, fn: Fn) -> dict:
+    d = {"name": fn.name, "line": fn.line, "claim": fn.status,
+         "signature": f"{fn.name}(" + ", ".join(
+             f"{p}: {'secret ' if p in fn.secret else ''}{t}" for p, t in fn.params) + ")"
+         + (f" -> {fn.ret}" if fn.ret.name != "void" else "")}
     if fn.status == "pure":
-        lines.append(f"{fn.name}({params}) is a definition used by contracts: {fn.name} means {sentence(fn.pure_body)}.")
-        return "\n".join(lines)
-    claim = {"proved": "claims a machine-checked proof",
-             "tested": "claims passing property tests",
-             "trusted": f"is assumed correct, because: {fn.trust_reason}",
-             "draft": "makes no claim yet (draft)"}[fn.status]
-    lines.append(f"{fn.name}({params}) {claim}.")
-    if fn.io:
-        lines.append("  It may print (io).")
-    reqs = [c for r in fn.requires for c in conjuncts(r.expr)]
-    if reqs:
-        lines.append("  Callers must make sure that:")
-        lines += [f"    - {sentence(c)}" for c in reqs]
-    else:
-        lines.append("  Anyone may call it with any arguments.")
-    ens = [c for r in fn.ensures for c in conjuncts(r.expr)]
-    if ens:
-        lines.append("  When it returns:")
-        lines += [f"    - {sentence(c)}" for c in ens]
-    else:
-        tail = " beyond running safely and stopping" if fn.status == "proved" else ""
-        lines.append(f"  It promises nothing about its result{tail}.")
-    if fn.bound_steps is not None:
-        lines.append(f"  It takes at most {noun(fn.bound_steps)} steps (loop iterations plus calls).")
-    if fn.bound_depth is not None:
-        lines.append(f"  Its calls nest at most {noun(fn.bound_depth)} frames deep.")
-    if fn.secret:
-        lines.append(f"  Its timing and memory accesses don't depend on: {', '.join(sorted(fn.secret))}.")
+        d["means"] = sentence(fn.pure_body) if fn.ret.name == "bool" else noun(fn.pure_body)
+        d["returns_bool"] = fn.ret.name == "bool"
+        return d
+    if fn.status == "trusted":
+        d["trust_reason"] = fn.trust_reason
+    d["requires"] = [{"line": c.line, "text": show(x), "english": sentence(x)}
+                     for c in fn.requires for x in conjuncts(c.expr)]
+    d["ensures"] = [{"line": c.line, "text": show(x), "english": sentence(x)}
+                    for c in fn.ensures for x in conjuncts(c.expr)]
+    d["definitions"] = [{"call": k, "means": v} for k, v in
+                        definitions_used(prog, [c.expr for c in fn.requires + fn.ensures])]
+    d["effects"] = fx.summary(prog, fn)
+    d["effects_english"] = fx.english(prog, fn)
     if fn.decreases is not None:
-        lines.append(f"  Its recursion stops because {noun(fn.decreases)} goes down on every call and never drops below 0.")
-    return "\n".join(lines)
+        d["terminates_because"] = f"{noun(fn.decreases)} goes down on every recursive call and never drops below 0"
+    return d
+
+
+def explain_fn(prog: Program, fn: Fn) -> str:
+    return _render_contract(contract_json(prog, fn))
 
 
 def explain(prog: Program) -> str:
-    return "\n\n".join(explain_fn(f) for f in prog.fns.values())
+    """Contracts and effects only (no checking)."""
+    return "\n\n".join(explain_fn(prog, f) for f in prog.fns.values())
+
+
+# ---------------------------------------------------------------- failures in English
+
+def fmt_value(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        if v == I64_MIN:
+            return f"{v} (the smallest i64)"
+        if v == I64_MAX:
+            return f"{v} (the largest i64)"
+        return str(v)
+    if isinstance(v, list):
+        return "[" + ", ".join(str(x) for x in v) + "]"
+    return str(v)
+
+
+def fmt_inputs(d):
+    return ", ".join(f"{k} = {fmt_value(v)}" for k, v in d.items()) or "(no inputs)"
+
+
+def _call_text(fn, inputs):
+    return f"{fn.name}(" + ", ".join(fmt_value(inputs[p]).split(" (")[0] for p, _ in fn.params) + ")"
+
+
+def what_failed(ob: dict) -> tuple:
+    """(machine id, one-sentence summary) for an obligation that did not prove."""
+    k, t, ln = ob["kind"], ob["text"], ob["line"]
+    if ":" in k and "well-defined" in k:
+        what, why = k.split(":", 1)
+        part = what.replace(" is well-defined", "")
+        return "contract_undefined", (f"the {part} itself can be undefined on line {ln}: `{t}` "
+                                      f"(it needs {why.strip()})")
+    table = {
+        "ensures": ("ensures", f"the promise `{t}` (line {ln}) is not proved"),
+        "loop invariant holds on entry": ("invariant_entry", f"the loop invariant `{t}` (loop on line {ln}) "
+                                                             f"can be false when the loop starts"),
+        "loop invariant is preserved": ("invariant_preserved", f"one pass through the loop on line {ln} can break "
+                                                               f"its invariant `{t}`"),
+        "loop measure is non-negative": ("measure_negative", f"the loop measure `{t}` (line {ln}) can drop below 0, "
+                                                             f"so termination isn't proved"),
+        "loop measure goes down": ("measure_not_decreasing", f"one pass through the loop on line {ln} may not "
+                                                             f"make `{t}` smaller, so termination isn't proved"),
+        "recursion terminates": ("recursion_unmeasured", t),
+        "recursion measure goes down": ("recursion_not_decreasing", f"the recursive call on line {ln} may not make "
+                                                                    f"the measure smaller ({t})"),
+        "no i64 overflow": ("overflow", f"`{t}` on line {ln} can overflow i64"),
+        "no division by zero": ("division_by_zero", f"the divisor `{t}` on line {ln} can be 0"),
+        "index in bounds": ("index_out_of_bounds", f"`{t}` on line {ln} can be outside the array"),
+        "array length is non-negative": ("negative_length", f"the array length `{t}` on line {ln} can be negative"),
+        "assert": ("assert", f"`assert {t}` on line {ln} can fail"),
+        "panic is unreachable": ("panic_reachable", f"`{t}` on line {ln} can be reached, and the effects "
+                                                    f"don't include panic"),
+        "steps bound": ("steps_bound", f"the steps bound ({t}) is not proved"),
+        "depth bound": ("depth_bound", f"the depth bound is not proved ({t})"),
+        "depth bound covers this frame": ("depth_bound", f"the depth bound `{t}` must be at least 1"),
+        "every path returns": ("missing_return", t),
+    }
+    if k.startswith("precondition of"):
+        callee = k.split("'")[1]
+        return "callee_precondition", f"the call to '{callee}' on line {ln} may break its requirement `{t}`"
+    return table.get(k, (k.replace(" ", "_"), f"{k} (line {ln}): {t}"))
+
+
+NEXT_REAL = {
+    "ensures": "The code really breaks this promise on that input: fix the body, or, if the promise is wrong, "
+               "change the ensures.",
+    "overflow": "Rule this input out with a requires, check it before the operation, or use int (unbounded) "
+                "instead of i64.",
+    "division_by_zero": "Add a requires that the divisor isn't 0, or handle 0 before dividing.",
+    "index_out_of_bounds": "Add a requires or a check that keeps the index between 0 and len - 1.",
+    "callee_precondition": "Make the arguments meet the callee's requires before the call (add a requires or "
+                           "a check here), or loosen the callee's requires.",
+    "assert": "The assert is false on this input: fix the code before it, or the assert.",
+    "panic_reachable": "Rule this input out with a requires, or add panic to the effects if stopping is intended.",
+    "steps_bound": "The function takes more steps than its bound on this input: raise the bound or make the "
+                   "code cheaper.",
+    "depth_bound": "The calls nest deeper than the bound: raise the bound.",
+    "missing_return": "Add a return on every path.",
+    "negative_length": "Make sure the length is at least 0.",
+    "contract_undefined": "Guard the contract, e.g. write `len(a) > 0 ==> a[0] == x` instead of `a[0] == x`.",
+}
+
+NEXT_PROOF = {
+    "ensures": "The code is right on this input; the proof is missing a fact. The prover only knows what the "
+               "loop invariants and callee ensures say, and they allow the state shown. Strengthen a loop "
+               "invariant (or a callee's ensures) to rule it out.",
+    "invariant_preserved": "Real runs never break it, so the invariant is too weak to carry itself through one "
+                           "pass: add a second invariant that rules out the state shown.",
+    "invariant_entry": "Make the invariant true before the loop: fix the initial values, or weaken the invariant.",
+    "measure_negative": "Add an invariant that keeps the measure at 0 or more, or pick a different measure.",
+    "measure_not_decreasing": "Pick a measure that every pass makes smaller (often `n - i` or `hi - lo`), and an "
+                              "invariant that supports it.",
+    "callee_precondition": "The call is fine on this input; the prover needs a fact (an invariant, or the "
+                           "ensures of an earlier call) showing the argument meets the callee's requires.",
+    "overflow": "Running it doesn't overflow; the prover needs a bound on the values, from an invariant or "
+                "a requires.",
+    "index_out_of_bounds": "Running it stays in bounds; add an invariant that bounds the index, "
+                           "e.g. `0 <= i && i <= len(a)`.",
+}
+
+
+def _clause_holds(prog, fn, ob, inputs, value):
+    """Does the ensures clause `ob` hold for this result?"""
+    from .interp import Interp
+    for c in fn.ensures:
+        if c.line == ob["line"] and c.text == ob["text"]:
+            env = dict(inputs)
+            env["\0result"] = value
+            try:
+                return bool(Interp(prog, fuel=50_000).ev(c.expr, env, fn))
+            except Exception:
+                return None
+    return None
+
+
+def diagnose_obligation(prog: Program, fn: Fn, ob: dict, suggest=True) -> dict:
+    from . import diagnose as dg
+    mid, summary = what_failed(ob)
+    p = {"function": fn.name, "kind": mid, "line": ob["line"], "clause": ob["text"],
+         "summary": f"{fn.name}: {summary}."}
+    if ob["status"] == "unknown":
+        p["kind"] = "undecided"
+        p["summary"] = (f"{fn.name}: the solver could not decide `{ob['text']}` ({ob['kind']}, line {ob['line']}) "
+                        f"within its time limit.")
+        p["next_step"] = ("Help the solver: add an assert with an intermediate fact just before line "
+                          f"{ob['line']}, strengthen a loop invariant, or split the function.")
+        return p
+    original = ob.get("counterexample")
+    found = dg.smallest_counterexample(prog, fn, ob)
+    inputs, state = (found if found else (original, ob.get("state")))
+    if inputs is None:
+        p["next_step"] = NEXT_PROOF.get(mid, NEXT_REAL.get(mid, ""))
+        return p
+    outcome = dg.run_once(prog, fn, inputs)
+    real = outcome[0] == "violation"
+    if not real and original is not None and original != inputs:
+        o2 = dg.run_once(prog, fn, original)
+        if o2[0] == "violation":                      # the small model is spurious; shrink the real one
+            v = o2[1]
+            inputs = dg.shrink(prog, fn, original,
+                               lambda o: o[0] == "violation" and (o[1].kind, o[1].line) == (v.kind, v.line))
+            outcome, state, real = dg.run_once(prog, fn, inputs), ob.get("state"), True
+    elif real:
+        v = outcome[1]
+        smaller = dg.shrink(prog, fn, inputs,
+                            lambda o: o[0] == "violation" and (o[1].kind, o[1].line) == (v.kind, v.line), budget=120)
+        if smaller != inputs:
+            inputs, outcome = smaller, dg.run_once(prog, fn, smaller)
+    p["input"] = inputs
+    p["input_text"] = fmt_inputs(inputs)
+    p["reproduced"] = real
+    call = _call_text(fn, inputs)
+    kind, val = outcome
+    if kind == "returned":
+        p["what_happens"] = f"{call} returns {fmt_value(val)}" if fn.ret.name != "void" else f"{call} returns"
+        if mid == "ensures" and _clause_holds(prog, fn, ob, inputs, val) is True:
+            p["what_happens"] += ", which keeps the promise"
+    elif kind in ("violation", "stopped"):
+        where = f"line {val.line}" + (f" in '{val.fn}'" if val.fn != fn.name else "")
+        p["what_happens"] = f"{call} stops at {where}: {val.kind}: {val.msg}"
+        if kind == "stopped":
+            p["what_happens"] += " (its effects allow stopping early)"
+    else:
+        p["what_happens"] = f"{call} did not finish within the step budget"
+    if real:
+        p["trace"] = dg.trace(prog, fn, inputs)
+        p["next_step"] = NEXT_REAL.get(mid, "Fix the code for this input, or rule the input out with a requires.")
+    else:
+        if state:
+            p["prover_state"] = state
+            p["prover_state_text"] = fmt_inputs(state)
+        p["next_step"] = NEXT_PROOF.get(mid, "The code runs fine on this input; the proof needs a stronger "
+                                             "invariant or callee contract.")
+        if suggest and fn.body is not None:
+            sug = dg.suggest_invariants(prog, fn, ob, state, inputs)
+            if sug:
+                s = sug[0]
+                p["suggested_fix"] = {"kind": "add_invariant", "loop_line": s["loop_line"],
+                                      "invariants": s["add"], "checked": True}
+    return p
+
+
+def diagnose_test_failure(prog: Program, fn: Fn, failure: dict, verdict: str) -> dict:
+    from . import diagnose as dg
+    kind, line = failure["kind"], failure["line"]
+    inputs = dg.shrink(prog, fn, failure["input"],
+                       lambda o: o[0] == "violation" and (o[1].kind, o[1].line) == (kind, line))
+    outcome = dg.run_once(prog, fn, inputs)
+    where = f"line {line}" + (f" in '{failure['fn']}'" if failure["fn"] != fn.name else "")
+    if verdict == "CONFLICT":
+        summary = (f"{fn.name}: it was proved, yet a test broke it ({kind} at {where}); "
+                   f"the tools disagree, which needs a look")
+    elif verdict == "ASSUMPTION REFUTED":
+        summary = f"{fn.name}: it is trusted, but a test broke its contract ({kind} at {where})"
+    elif kind == "postcondition":
+        summary = f"{fn.name}: a test input breaks its promise on line {line}"
+    else:
+        summary = f"{fn.name}: a test failed ({kind} at {where})"
+    p = {"function": fn.name, "kind": "test_failure", "line": line, "summary": summary + ".",
+         "input": inputs, "input_text": fmt_inputs(inputs), "reproduced": True}
+    if outcome[0] == "violation":
+        p["what_happens"] = f"{_call_text(fn, inputs)} stops at {where}: {outcome[1].kind}: {outcome[1].msg}"
+    p["trace"] = dg.trace(prog, fn, inputs)
+    p["next_step"] = ("Fix the body for this input, or change the contract if it asks for the wrong thing."
+                      if verdict != "CONFLICT" else
+                      "Re-run `yor check`; if it repeats, report it: a proof and a test should never disagree.")
+    return p
+
+
+def strength_problems(prog: Program, fn: Fn, entry: dict) -> list:
+    from . import diagnose as dg
+    out = []
+    s = entry.get("strength") or {}
+    if s.get("requires_satisfiable") == "no":
+        out.append({"function": fn.name, "kind": "vacuous", "line": fn.line,
+                    "summary": f"{fn.name}: no input can meet its requires, so its proof says nothing.",
+                    "next_step": "Loosen the requires: its clauses contradict each other."})
+        return out
+    if s.get("ensures_trivial") == "yes" and fn.ensures:
+        out.append({"function": fn.name, "kind": "promises_nothing", "line": fn.ensures[0].line,
+                    "summary": f"{fn.name}: its ensures holds for any result, so it says nothing about what "
+                               f"{fn.name} returns.",
+                    "next_step": "Write an ensures that relates the result to the inputs."})
+        return out
+    gaps = [m for m in s.get("mutants") or [] if m["verdict"] != "killed" and m.get("equivalence") == "different"]
+    if gaps:
+        changes = []
+        for m in gaps:
+            ins = m.get("differs_on") or {}
+            was = ""
+            if ins:
+                kind, val = dg.run_once(prog, fn, ins)
+                if kind == "returned" and fn.ret.name != "void":
+                    was = f"; your code returns {fmt_value(val)} there"
+            changes.append({"change": m["mutant"].split(": ", 1)[-1], "input": ins,
+                            "text": f"{m['mutant'].split(': ', 1)[-1]} behaves differently on {fmt_inputs(ins)}{was}"})
+        n = len(changes)
+        out.append({"function": fn.name, "kind": "contract_gap", "line": fn.line, "changes": changes,
+                    "summary": f"{fn.name}: its contract doesn't pin down what it does: {n} changed "
+                               f"bod{'ies' if n > 1 else 'y'} pass{'' if n > 1 else 'es'} every check, yet "
+                               f"behave{'' if n > 1 else 's'} differently from yours.",
+                    "next_step": "Strengthen the ensures so it says what the result must be on inputs like these "
+                                 "(each line below is a wrong program your contract accepts)."})
+    return out
+
+
+# ---------------------------------------------------------------- whole report
+
+def light_check(prog: Program, timeout_ms=4000, cases=100) -> dict:
+    """Enough evidence to explain failures when there is no current ledger:
+    proofs without the cross-checks, strength checks, tests."""
+    from .verify import FnVerifier, requires_satisfiable, ensures_is_trivial
+    from .testing import run_tests
+    from .gates import ob_dict
+    out = {}
+    for name, fn in prog.fns.items():
+        e = {"claim": fn.status}
+        if fn.status == "pure":
+            e["verdict"] = "DEFINITION"
+            out[name] = e
+            continue
+        if fn.status == "proved":
+            v = FnVerifier(prog, fn, timeout_ms)
+            e["obligations"] = [ob_dict(o) for o in v.run()]
+            e["abort_points"] = [ob_dict(o) for o in v.abort_points]
+            e["strength"] = {"requires_satisfiable": requires_satisfiable(prog, fn, timeout_ms),
+                             "ensures_trivial": ensures_is_trivial(prog, fn, timeout_ms)}
+        e["tests"] = run_tests(prog, fn, cases=cases)
+        sts = {o["status"] for o in e.get("obligations", [])}
+        if "failed" in sts:
+            e["verdict"] = "FAILED"
+        elif "unknown" in sts:
+            e["verdict"] = "UNKNOWN"
+        elif fn.status == "proved" and e["strength"]["requires_satisfiable"] == "no":
+            e["verdict"] = "VACUOUS"
+        elif e["tests"]["failure"] is not None:
+            e["verdict"] = {"proved": "CONFLICT", "trusted": "ASSUMPTION REFUTED"}.get(fn.status, "FAILED")
+        else:
+            e["verdict"] = {"proved": "PROVED", "tested": "TESTED", "trusted": "ASSUMED"}.get(fn.status, "DRAFT")
+        out[name] = e
+    return {"functions": out, "light": True}
+
+
+def report(prog: Program, evidence: dict | None = None, only: str | None = None, suggest=True) -> dict:
+    """Everything `yor explain` says, as data. `evidence` is a ledger from
+    `yor check` (current for this source) or None for a light check."""
+    if evidence is None:
+        evidence = light_check(prog)
+    fns_out = []
+    for name, fn in prog.fns.items():
+        if only and name != only:
+            continue
+        d = contract_json(prog, fn)
+        e = evidence["functions"].get(name, {})
+        d["verdict"] = e.get("verdict")
+        problems, seen, causes = [], set(), {}
+        for ob in e.get("obligations", []):
+            key = (ob["kind"], ob["line"], ob["text"])
+            if ob["status"] == "proved" or key in seen:
+                continue
+            seen.add(key)
+            p = diagnose_obligation(prog, fn, ob, suggest=suggest)
+            cause = p.get("what_happens") if p.get("reproduced") else None
+            if cause and cause in causes:
+                # same input, same crash: one root cause, reported once
+                causes[cause].setdefault("also_breaks", []).append(p["summary"].split(": ", 1)[1].rstrip("."))
+                continue
+            if cause:
+                causes[cause] = p
+            problems.append(p)
+        t = e.get("tests") or {}
+        if t.get("failure") and not any(p.get("reproduced") for p in problems):
+            problems.append(diagnose_test_failure(prog, fn, t["failure"], e.get("verdict")))
+        problems += strength_problems(prog, fn, e)
+        stops = [o for o in e.get("abort_points", []) if o["status"] == "failed"]
+        if stops:
+            d["can_stop_at"] = [{"line": o["line"], "what": f"{o['kind']}: {o['text']}",
+                                 "input": o.get("counterexample")} for o in stops]
+        d["problems"] = problems
+        fns_out.append(d)
+    return {"light_check": bool(evidence.get("light")), "functions": fns_out,
+            "problems": sum(len(f["problems"]) for f in fns_out)}
+
+
+def render(rep: dict) -> str:
+    parts = [_render_contract(f) for f in rep["functions"]]
+    probs = [p for f in rep["functions"] for p in f["problems"]]
+    light = "  (light check: run `yor check` for full evidence)" if rep["light_check"] else ""
+    if not probs:
+        parts.append("No problems found." + light)
+    else:
+        parts.append(f"PROBLEMS ({len(probs)}){light}")
+        fixes = {}
+        for i, p in enumerate(probs, 1):
+            fx_ = p.get("suggested_fix")
+            if fx_:
+                key = (p["function"], fx_["loop_line"], tuple(fx_["invariants"]))
+                if key in fixes:
+                    p = dict(p, same_fix_as=fixes[key])
+                    p.pop("suggested_fix")
+                else:
+                    fixes[key] = i
+            parts.append(_render_problem(i, p))
+    return "\n\n".join(parts)
+
+
+def _render_contract(f: dict) -> str:
+    if f["claim"] == "pure":
+        how = "it is true when" if f.get("returns_bool", True) else "it equals"
+        return f"{f['signature']} is a definition used by contracts: {how} {f['means']}."
+    claim = CLAIM_WORDS.get(f["claim"]) or f"is assumed correct, because: {f.get('trust_reason')}"
+    v = f" Verdict: {f['verdict']}." if f.get("verdict") else ""
+    lines = [f"{f['signature']} {claim}.{v}"]
+    if f["requires"]:
+        lines.append("  Callers must make sure that:")
+        lines += [f"    - {r['english']}   [line {r['line']}: {r['text']}]" for r in f["requires"]]
+    else:
+        lines.append("  Anyone may call it with any arguments.")
+    if f["ensures"]:
+        lines.append("  When it returns:")
+        lines += [f"    - {r['english']}   [line {r['line']}: {r['text']}]" for r in f["ensures"]]
+    else:
+        lines.append("  It promises nothing about its result.")
+    for d in f["definitions"]:
+        lines.append(f"  where {d['call']} means: {d['means']}.")
+    lines.append("  Effects: " + " ".join(f["effects_english"]))
+    for s in f.get("can_stop_at", []):
+        ins = f" (e.g. {fmt_inputs(s['input'])})" if s.get("input") else ""
+        lines.append(f"    can stop at line {s['line']}: {s['what']}{ins}")
+    if f.get("terminates_because"):
+        lines.append(f"  Its recursion stops because {f['terminates_because']}.")
+    return "\n".join(lines)
+
+
+def _render_problem(i: int, p: dict) -> str:
+    lines = [f"{i}. {p['summary']}"]
+    if p.get("input_text"):
+        lines.append(f"   Smallest input found: {p['input_text']}")
+    if p.get("what_happens"):
+        lines.append(f"   Running it: {p['what_happens']}.")
+    if p.get("prover_state_text"):
+        lines.append(f"   The prover's state at that point: {p['prover_state_text']}. "
+                     f"No real run reaches it; the annotations just don't rule it out.")
+    if p.get("trace"):
+        lines.append("   Trace:")
+        for t in p["trace"]:
+            if t["line"] == 0:
+                lines.append(f"     {t['note']}")
+            else:
+                code = t["code"] if len(t["code"]) <= 38 else t["code"][:35] + "..."
+                lines.append(f"     line {t['line']:<4} {code:<40} {t['note']}")
+    for x in p.get("also_breaks", []):
+        lines.append(f"   The same failing run also explains why {x}.")
+    if p.get("next_step"):
+        lines.append(f"   Next step: {p['next_step']}")
+    for c in p.get("changes", []):
+        lines.append(f"     - {c['text']}")
+    if p.get("same_fix_as"):
+        lines.append(f"   The fix for problem {p['same_fix_as']} closes this one too (checked).")
+    fix = p.get("suggested_fix")
+    if fix:
+        inv = " and ".join(f"`invariant {x}`" for x in fix["invariants"])
+        lines.append(f"   Fix that works (checked by re-running the proof): add {inv} to the loop on "
+                     f"line {fix['loop_line']}.")
+    return "\n".join(lines)

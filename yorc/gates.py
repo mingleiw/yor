@@ -17,6 +17,7 @@ from .verify import FnVerifier, requires_satisfiable, ensures_is_trivial, z3_ver
 from .testing import run_tests, replay
 from .mutate import mutation_report
 from .symexec import bounded_check
+from .effects import summary as effects_summary
 
 TRUSTED_BASE = [
     "yorcert/yorcert.py, the separate checker: it parses the source and derives every verification condition "
@@ -145,7 +146,8 @@ def check(prog: Program, path: str, timeout_ms: int = 5000, cases: int = 200, mu
 
 def proof_evidence(prog: Program, fn, timeout_ms: int, mutants: bool) -> dict:
     """The modular half of a proved function's evidence (see cache.py)."""
-    obs = FnVerifier(prog, fn, timeout_ms, cross=True).run()
+    fv = FnVerifier(prog, fn, timeout_ms, cross=True)
+    obs = fv.run()
     strength = {
         "requires_satisfiable": requires_satisfiable(prog, fn, timeout_ms),
         "ensures_trivial": ensures_is_trivial(prog, fn, timeout_ms),
@@ -157,7 +159,10 @@ def proof_evidence(prog: Program, fn, timeout_ms: int, mutants: bool) -> dict:
         strength["bounded_counterexample"] = bcex
     if ok and mutants and fn.ensures:
         strength["mutants"] = mutation_report(prog, fn, timeout_ms=min(timeout_ms, 3000))
-    return {"obligations": [ob_dict(o) for o in obs], "strength": strength}
+    out = {"obligations": [ob_dict(o) for o in obs], "strength": strength}
+    if fv.abort_points:
+        out["abort_points"] = [ob_dict(o) for o in fv.abort_points]
+    return out
 
 
 def fn_evidence(prog: Program, name: str, timeout_ms=5000, cases=200, mutants=True, proof=None, tests=None):
@@ -177,12 +182,15 @@ def assemble(prog: Program, name: str, proof, tests, cases) -> dict:
     fn = prog.fns[name]
     entry = {"claim": fn.status, "line": fn.line, "hash": fn_hash(prog, name),
              "assumptions": assumptions_of(prog, name)}
-    if fn.secret:
+    if fn.secret and not fn.leak:
         entry["constant_time_source"] = "checked"   # parse() rejects any secret-dependent branch, index or division
     if fn.status == "trusted":
         entry["trust_reason"] = fn.trust_reason
+    entry["effects"] = effects_summary(prog, fn)
     if fn.status == "proved":
         entry["obligations"] = [dict(o) for o in proof["obligations"]]
+        if "abort_points" in proof:
+            entry["abort_points"] = [dict(o) for o in proof["abort_points"]]
         for d in entry["obligations"]:
             if d["status"] == "failed":
                 d["replay"] = replay(prog, fn, d["counterexample"])   # runs bodies: never cached

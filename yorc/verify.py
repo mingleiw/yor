@@ -14,7 +14,7 @@ import z3
 
 from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call,
                    Quant, ArrLit, ArrRepeat, Let, Assign, AssignIndex, If, While, Return, Assert,
-                   Print, ExprStmt, Stmt, INT, I64, BOOL, ARR, VOID, modified_vars, show, YorError,
+                   Print, ExprStmt, Panic, Stmt, INT, I64, BOOL, ARR, VOID, modified_vars, show, YorError,
                    code_calls_of, same_scc, Checker, walk_stmts)
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
@@ -140,6 +140,10 @@ class FnVerifier:
         self.params = {}
         self.dec0 = None
         self.bound_depth0 = None
+        # with `panic` in the effect row, runtime checks may fail and stop the
+        # program: they are not obligations, but each is still asked of the
+        # solver and kept here, so reports can say where the function can stop
+        self.abort_points: list[Obligation] = []
 
     # ---- entry
     def run(self) -> list[Obligation]:
@@ -326,8 +330,11 @@ class FnVerifier:
             st.env[s.name] = (z3.Store(arr, i, v), n)
         elif isinstance(s, Assert):
             f = self.wd(s.cond, st, "assert is well-defined", s.line)
-            self.oblige(st, f, "assert", s.line, show(s.cond))
+            self.may_abort(st, f, "assert", s.line, show(s.cond))
             st.assume(f)
+        elif isinstance(s, Panic):
+            self.may_abort(st, z3.BoolVal(False), "panic is unreachable", s.line, f'panic("{s.message}")')
+            st.assume(z3.BoolVal(False))       # nothing after a panic runs
         elif isinstance(s, Print):
             self.code(s.value, st)
         elif isinstance(s, ExprStmt):
@@ -350,9 +357,20 @@ class FnVerifier:
     def code(self, e, st):
         return self.ev(e, st, CODE)
 
+    def may_abort(self, st, f, kind, line, text):
+        """A runtime check: an obligation, unless the effect row allows panic."""
+        if self.fn.panic:
+            ob = self.oblige(st, f, kind, line, text)
+            self.obligations.pop()
+            self.abort_points.append(ob)
+            if not st.binders:
+                st.assume(f)                    # runs that get past the check satisfy it
+        else:
+            self.oblige(st, f, kind, line, text)
+
     def safety(self, st, mode, f, kind, line, text):
         if mode == CODE:
-            self.oblige(st, f, kind, line, text)
+            self.may_abort(st, f, kind, line, text)
         elif mode == WD:
             k, ln = getattr(self, "_wd_kind", ("contract is well-defined", line))
             self.oblige(st, f, f"{k}: {kind}", line, text)
@@ -430,7 +448,7 @@ class FnVerifier:
 
     def ranged(self, v, e, st, mode):
         if mode == CODE and e.ty == I64:
-            self.oblige(st, z3.And(v >= I64_MIN, v <= I64_MAX), "no i64 overflow", e.line, show(e))
+            self.may_abort(st, z3.And(v >= I64_MIN, v <= I64_MAX), "no i64 overflow", e.line, show(e))
         return v
 
     def call(self, e: Call, st: St, mode: str):
@@ -443,7 +461,7 @@ class FnVerifier:
             return self.ev(callee.pure_body, inner, WD if mode == CODE else mode)
         for c in callee.requires:
             self.oblige(st, self.spec(c.expr, cenv), f"precondition of '{e.name}'", e.line, c.text)
-        if same_scc(self.prog, self.fn.name, callee.name):
+        if same_scc(self.prog, self.fn.name, callee.name) and not self.fn.diverge:
             if self.dec0 is None or callee.decreases is None:
                 self.oblige(st, z3.BoolVal(False), "recursion terminates", e.line,
                             f"'{self.fn.name}' and '{e.name}' recurse, and both need a decreases clause")

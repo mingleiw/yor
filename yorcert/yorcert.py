@@ -874,6 +874,11 @@ def assumptions(fns, name):
     return sorted(c for c in reach(fns, name) if fns[c]["claim"] == "trusted")
 
 
+def read(path):
+    with open(path) as fh:
+        return fh.read()
+
+
 def sha256(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -987,9 +992,9 @@ def close_all(vcs, given, carcara, timeout_ms):
 
 
 def check(src_path, cert_path, require_proofs=False, timeout_ms=10000):
-    src = open(src_path).read()
+    src = read(src_path)
     result = {"checker": VERSION, "file": os.path.basename(src_path), "source_sha256": sha256(src),
-              "rules_sha256": sha256(open(RULES).read()), "carcara": None, "functions": {}, "problems": []}
+              "rules_sha256": sha256(read(RULES)), "carcara": None, "functions": {}, "problems": []}
     try:
         with open(cert_path) as fh:
             cert = json.load(fh)
@@ -1040,7 +1045,7 @@ def check(src_path, cert_path, require_proofs=False, timeout_ms=10000):
 
 def main(argv):
     if len(argv) >= 2 and argv[0] == "vcs":
-        for name, vcs in all_vcs(open(argv[1]).read()).items():
+        for name, vcs in all_vcs(read(argv[1])).items():
             for v in vcs:
                 print(f"; {name}: {v['kind']} (line {v['line']}) sha256 {v['sha256']}\n{v['smt']}")
         return 0

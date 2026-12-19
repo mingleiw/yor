@@ -201,7 +201,9 @@ def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_
     from .certify import independent_check
     indep = {}
     proved_now = [n for n, f in fresh["functions"].items() if f["verdict"] == "PROVED"]
-    if proved_now:
+    if proved_now and "proof_certificate" not in ledger:
+        problems.append("there is no proof certificate in the ledger; run `yor check` without --no-proofs")
+    elif proved_now:
         res = independent_check(path, ledger.get("proof_certificate"), require_proofs)
         if res is None:
             problems.append("the separate checker did not run to completion")

@@ -15,7 +15,9 @@ import z3
 from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call,
                    Quant, ArrLit, ArrRepeat, Let, Assign, AssignIndex, If, While, Return, Assert,
                    Print, ExprStmt, Panic, Stmt, INT, I64, BOOL, ARR, VOID, modified_vars, show, YorError,
-                   code_calls_of, same_scc, Checker, walk_stmts)
+                   code_calls_of, same_scc, Checker, walk_stmts, Field, StructLit, AssignPath, is_arr,
+                   is_struct, show_path)
+from .values import Values
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
 
@@ -67,23 +69,12 @@ def fresh_name(base):
     return f"{base}!{next(_ids)}"
 
 
-def domain(ty, v):
-    if ty == I64:
-        return [v >= I64_MIN, v <= I64_MAX]
-    if ty == ARR:
-        return [v[1] >= 0]
-    return []
+def domain(ty, v, structs=None):
+    return Values(structs).domain(ty, v)
 
 
-def fresh(ty, base):
-    nm = fresh_name(base)
-    if ty in (INT, I64):
-        return z3.Int(nm)
-    if ty == BOOL:
-        return z3.Bool(nm)
-    if ty == ARR:
-        return (z3.Array(nm, z3.IntSort(), z3.IntSort()), z3.Int(nm + "#len"))
-    raise YorError(f"no symbolic value for type {ty}")
+def fresh(ty, base, structs=None):
+    return Values(structs).fresh(ty, base)
 
 
 def cvc5_check(smt2: str, timeout_ms: int) -> str:
@@ -142,6 +133,7 @@ class FnVerifier:
         self.body = fn.body if body is None else body
         self.timeout = timeout_ms
         self.cross = cross
+        self.vals = Values(prog.structs)
         self.obligations: list[Obligation] = []
         self.params = {}
         self.dec0 = None
@@ -155,10 +147,10 @@ class FnVerifier:
     def run(self) -> list[Obligation]:
         st = St()
         for p, t in self.fn.params:
-            v = fresh(t, p)
+            v = self.vals.fresh(t, p)
             self.params[p] = (t, v)
             st.env[p] = v
-            for d in domain(t, v):
+            for d in self.vals.domain(t, v):
                 st.assume(d)
         st.env["\0steps"] = z3.IntVal(0)
         for c in self.fn.requires:
@@ -201,7 +193,10 @@ class FnVerifier:
                 if k.startswith("\0") or k in self.params:
                     continue
                 try:
-                    if isinstance(v, tuple):
+                    t = self.var_types().get(k)
+                    if t is not None and (is_arr(t) or is_struct(t)):
+                        ob.state[k] = self.value(m, t, v)
+                    elif isinstance(v, tuple):
                         ob.state[k] = self.value(m, ARR, v)
                     elif isinstance(v, (z3.ArithRef, z3.BoolRef)):
                         ob.state[k] = self.value(m, BOOL if z3.is_bool(v) else INT, v)
@@ -212,16 +207,8 @@ class FnVerifier:
         self.obligations.append(ob)
         return ob
 
-    @staticmethod
-    def value(m, ty, v):
-        if ty == ARR:
-            n = m.eval(v[1], model_completion=True).as_long()
-            n = max(0, min(n, 24))
-            return [m.eval(z3.Select(v[0], i), model_completion=True).as_long() for i in range(n)]
-        r = m.eval(v, model_completion=True)
-        if z3.is_bool(r):
-            return z3.is_true(r)
-        return r.as_long()
+    def value(self, m, ty, v):
+        return self.vals.value(m, ty, v)
 
     # ---- statements
     def exec(self, stmts, st: St):
@@ -285,13 +272,16 @@ class FnVerifier:
             if name not in h.env:
                 continue
             ty = self.type_of(name, h.env[name])
-            if ty == ARR and name not in whole:
-                arr = fresh(ARR, name)
+            if is_arr(ty) and name not in whole:
+                # written element by element: the length stays
+                arr = self.vals.fresh(ty, name)
                 h.env[name] = (arr[0], h.env[name][1])
+                for d in self.vals.domain(ty, h.env[name])[1:]:
+                    h.assume(d)
             else:
-                v = fresh(ty, name)
+                v = self.vals.fresh(ty, name)
                 h.env[name] = v
-                for d in domain(ty, v):
+                for d in self.vals.domain(ty, v):
                     h.assume(d)
         steps_in = st.env["\0steps"]
         h.env["\0steps"] = z3.Int(fresh_name("steps"))
@@ -312,12 +302,14 @@ class FnVerifier:
         self.exec(rest, out)
 
     def type_of(self, name, v):
+        t = self.var_types().get(name)
+        if t is not None:
+            return t
         if isinstance(v, tuple):
             return ARR
         if z3.is_bool(v):
             return BOOL
-        t = self.var_types().get(name)
-        return t or INT
+        return INT
 
     def var_types(self):
         if not hasattr(self, "_vt"):
@@ -336,7 +328,11 @@ class FnVerifier:
             i = self.code(s.idx, st)
             self.oblige(st, z3.And(i >= 0, i < n), "index in bounds", s.line, f"{s.name}[{show(s.idx)}]")
             v = self.code(s.value, st)
-            st.env[s.name] = (z3.Store(arr, i, v), n)
+            elem = self.var_types()[s.name].elem
+            st.env[s.name] = (z3.Store(arr, i, self.vals.pack(elem, v)), n)
+        elif isinstance(s, AssignPath):
+            v = self.code(s.value, st)
+            st.env[s.name] = self.update(self.var_types()[s.name], st.env[s.name], s.path, v, st, s, 0)
         elif isinstance(s, Assert):
             f = self.wd(s.cond, st, "assert is well-defined", s.line)
             self.may_abort(st, f, "assert", s.line, show(s.cond))
@@ -350,6 +346,23 @@ class FnVerifier:
             self.code(s.expr, st)
         else:
             raise YorError(f"cannot verify statement {type(s).__name__}", s.line)
+
+    def update(self, ty, cur, path, v, st, s, k):
+        """The value `cur` with the part at path[k:] replaced by v."""
+        if k == len(path):
+            return v
+        step = path[k]
+        if isinstance(step, str):
+            ft = dict(self.vals.fields(ty))[step]
+            out = dict(cur)
+            out[step] = self.update(ft, cur[step], path, v, st, s, k + 1)
+            return out
+        arr, n = cur
+        i = self.code(step, st)
+        self.oblige(st, z3.And(i >= 0, i < n), "index in bounds", s.line, show_path(s.name, path[:k + 1]))
+        old = self.vals.unpack(ty.elem, z3.Select(arr, i))
+        new = self.update(ty.elem, old, path, v, st, s, k + 1)
+        return (z3.Store(arr, i, self.vals.pack(ty.elem, new)), n)
 
     # ---- expressions
     def spec(self, e, env):
@@ -413,6 +426,9 @@ class FnVerifier:
                     st.guards.pop()
                 return {"&&": z3.And, "||": z3.Or, "==>": z3.Implies}[op](a, b)
             a, b = sub(e.left), sub(e.right)
+            if op in ("==", "!=") and is_struct(e.left.ty):
+                same = self.vals.eq(e.left.ty, a, b)
+                return same if op == "==" else z3.Not(same)
             if op == "==": return a == b
             if op == "!=": return a != b
             if op == "<": return a < b
@@ -429,9 +445,14 @@ class FnVerifier:
             arr, n = sub(e.arr)
             i = sub(e.idx)
             self.safety(st, mode, z3.And(i >= 0, i < n), "index in bounds", e.line, show(e))
-            return z3.Select(arr, i)
+            return self.vals.unpack(e.ty, z3.Select(arr, i))
         if isinstance(e, Len):
             return sub(e.arr)[1]
+        if isinstance(e, Field):
+            return sub(e.obj)[e.name]
+        if isinstance(e, StructLit):
+            vals = {n: sub(x) for n, x in zip(e.names, e.values)}
+            return {f: vals[f] for f, _ in self.vals.fields(e.ty)}
         if isinstance(e, Quant):
             k = z3.Int(fresh_name(e.var))
             lo, hi = sub(e.lo), sub(e.hi)
@@ -443,14 +464,15 @@ class FnVerifier:
                 return z3.ForAll([k], z3.Implies(rng, body))
             return z3.Exists([k], z3.And(rng, body))
         if isinstance(e, ArrLit):
-            arr = z3.K(z3.IntSort(), z3.IntVal(0))
+            elem = e.ty.elem
+            arr = self.vals.default(e.ty)[0]
             for idx, x in enumerate(e.elems):
-                arr = z3.Store(arr, idx, sub(x))
+                arr = z3.Store(arr, idx, self.vals.pack(elem, sub(x)))
             return (arr, z3.IntVal(len(e.elems)))
         if isinstance(e, ArrRepeat):
             v, n = sub(e.value), sub(e.count)
             self.safety(st, mode, n >= 0, "array length is non-negative", e.line, show(e.count))
-            return (z3.K(z3.IntSort(), v), n)
+            return (z3.K(z3.IntSort(), self.vals.pack(e.ty.elem, v)), n)
         if isinstance(e, Call):
             return self.call(e, st, mode)
         raise YorError(f"cannot verify expression {type(e).__name__}", e.line)
@@ -500,8 +522,8 @@ class FnVerifier:
                 self.oblige(st, 1 + d <= self.bound_depth0, "depth bound", e.line, show(self.fn.bound_depth))
         if callee.ret == VOID:
             return None
-        r = fresh(callee.ret, f"{e.name}_result")
-        for d in domain(callee.ret, r):
+        r = self.vals.fresh(callee.ret, f"{e.name}_result")
+        for d in self.vals.domain(callee.ret, r):
             st.assume(d)
         renv = dict(cenv)
         renv["\0result"] = r
@@ -512,12 +534,13 @@ class FnVerifier:
 
 # ---------------------------------------------------------------- contract strength
 
-def params_state(fn: Fn):
+def params_state(fn: Fn, structs=None):
+    vals = Values(structs)
     env, assumptions = {}, []
     for p, t in fn.params:
-        v = fresh(t, p)
+        v = vals.fresh(t, p)
         env[p] = v
-        assumptions += domain(t, v)
+        assumptions += vals.domain(t, v)
     env["\0steps"] = z3.Int(fresh_name("steps"))
     return env, assumptions
 
@@ -525,7 +548,7 @@ def params_state(fn: Fn):
 def requires_satisfiable(prog: Program, fn: Fn, timeout_ms=5000):
     """A requires that no input meets makes every ensures hold vacuously."""
     v = FnVerifier(prog, fn, timeout_ms)
-    env, asm = params_state(fn)
+    env, asm = params_state(fn, prog.structs)
     s = z3.Solver()
     s.set("timeout", timeout_ms)
     s.add(*asm)
@@ -541,9 +564,9 @@ def ensures_is_trivial(prog: Program, fn: Fn, timeout_ms=5000):
     if fn.ret == VOID or not fn.ensures:
         return "n/a"
     v = FnVerifier(prog, fn, timeout_ms)
-    env, asm = params_state(fn)
-    r = fresh(fn.ret, "anything")
-    asm += domain(fn.ret, r)
+    env, asm = params_state(fn, prog.structs)
+    r = v.vals.fresh(fn.ret, "anything")
+    asm += v.vals.domain(fn.ret, r)
     env["\0result"] = r
     s = z3.Solver()
     s.set("timeout", timeout_ms)

@@ -4,9 +4,51 @@ from __future__ import annotations
 
 from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call,
                    Quant, ArrLit, ArrRepeat, Let, Assign, AssignIndex, If, While, Return, Assert,
-                   Print, ExprStmt, Panic, I64, YorError)
+                   Print, ExprStmt, Panic, I64, YorError, Field, StructLit, AssignPath, show_path)
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
+
+
+def vcopy(v):
+    """A copy of a value: arrays and records are values in yor, so every
+    binding, argument and store takes its own copy."""
+    if isinstance(v, list):
+        if not v or not isinstance(v[0], (list, dict)):
+            return list(v)
+        return [vcopy(x) for x in v]
+    if isinstance(v, dict):
+        return {k: vcopy(x) for k, x in v.items()}
+    return v
+
+
+def render(v):
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, list):
+        return "[" + ", ".join(render(x) for x in v) + "]"
+    if isinstance(v, dict):
+        return "{ " + ", ".join(f"{k}: {render(x)}" for k, x in v.items()) + " }"
+    return str(v)
+
+
+def store_path(fn, line, name, root, path_vals, v):
+    """Write v at root[path] in place (root is a local's own copy)."""
+    cur = root
+    for k, step in enumerate(path_vals):
+        last = k == len(path_vals) - 1
+        if isinstance(step, tuple):          # ("field", name)
+            if last:
+                cur[step[1]] = v
+            else:
+                cur = cur[step[1]]
+        else:
+            if not 0 <= step < len(cur):
+                raise Violation("index out of bounds", fn.name, line,
+                                f"index {step} with length {len(cur)} in {name}")
+            if last:
+                cur[step] = v
+            else:
+                cur = cur[step]
 
 
 class Violation(Exception):
@@ -56,7 +98,7 @@ class TreeInterp:
 
     def call(self, name: str, args: list):
         fn = self.prog.fns[name]
-        args = [list(a) if isinstance(a, list) else a for a in args]
+        args = [vcopy(a) for a in args]
         env = {p: a for (p, _), a in zip(fn.params, args)}
         if fn.status == "pure":
             return self.ev(fn.pure_body, env, fn)
@@ -116,14 +158,18 @@ class TreeInterp:
         self.tick()
         if isinstance(s, (Let, Assign)):
             v = self.ev(s.value, env, fn)
-            env[s.name] = list(v) if isinstance(v, list) else v
+            env[s.name] = vcopy(v)
         elif isinstance(s, AssignIndex):
             arr = env[s.name]
             i = self.ev(s.idx, env, fn)
             v = self.ev(s.value, env, fn)
             if not 0 <= i < len(arr):
                 raise Violation("index out of bounds", fn.name, s.line, f"{s.name}[{i}] with length {len(arr)}")
-            arr[i] = v
+            arr[i] = vcopy(v)
+        elif isinstance(s, AssignPath):
+            steps = [("field", p) if isinstance(p, str) else self.ev(p, env, fn) for p in s.path]
+            v = self.ev(s.value, env, fn)
+            store_path(fn, s.line, show_path(s.name, s.path), env[s.name], steps, vcopy(v))
         elif isinstance(s, If):
             c = self.ev(s.cond, env, fn)
             self.on_branch(s, c, env, fn)
@@ -163,11 +209,7 @@ class TreeInterp:
 
     @staticmethod
     def render(v):
-        if isinstance(v, bool):
-            return "true" if v else "false"
-        if isinstance(v, list):
-            return "[" + ", ".join(str(x) for x in v) + "]"
-        return str(v)
+        return render(v)
 
     def ev(self, e, env, fn):
         if isinstance(e, IntLit):
@@ -214,6 +256,11 @@ class TreeInterp:
             return arr[i]
         if isinstance(e, Len):
             return len(self.ev(e.arr, env, fn))
+        if isinstance(e, Field):
+            return self.ev(e.obj, env, fn)[e.name]
+        if isinstance(e, StructLit):
+            vals = {n: vcopy(self.ev(x, env, fn)) for n, x in zip(e.names, e.values)}
+            return {f: vals[f] for f, _ in self.prog.structs[e.sname].fields}
         if isinstance(e, Quant):
             lo, hi = self.ev(e.lo, env, fn), self.ev(e.hi, env, fn)
             inner = dict(env)
@@ -227,12 +274,15 @@ class TreeInterp:
                     return True
             return e.kind == "forall"
         if isinstance(e, ArrLit):
-            return [self.ev(x, env, fn) for x in e.elems]
+            return [vcopy(self.ev(x, env, fn)) for x in e.elems]
         if isinstance(e, ArrRepeat):
             n = self.ev(e.count, env, fn)
             if n < 0:
                 raise Violation("negative array length", fn.name, e.line, f"length {n}")
-            return [self.ev(e.value, env, fn)] * n
+            v = self.ev(e.value, env, fn)
+            if isinstance(v, (list, dict)):
+                return [vcopy(v) for _ in range(n)]
+            return [v] * n
         if isinstance(e, Call):
             return self.call(e.name, [self.ev(a, env, fn) for a in e.args])
         raise YorError(f"cannot evaluate {type(e).__name__}", e.line)
@@ -372,6 +422,17 @@ def _compile_expr(e):
     if isinstance(e, Len):
         ga = _cx(e.arr)
         return lambda it, env, fn: len(ga(it, env, fn))
+    if isinstance(e, Field):
+        go, fname = _cx(e.obj), e.name
+        return lambda it, env, fn: go(it, env, fn)[fname]
+    if isinstance(e, StructLit):
+        gs = {n: _cx(x) for n, x in zip(e.names, e.values)}
+        sname = e.sname
+
+        def mk(it, env, fn):
+            vals = {n: vcopy(g(it, env, fn)) for n, g in gs.items()}
+            return {f: vals[f] for f, _ in it.prog.structs[sname].fields}
+        return mk
     if isinstance(e, Quant):
         glo, ghi, body, var, forall = _cx(e.lo), _cx(e.hi), _cx(e.body), e.var, e.kind == "forall"
 
@@ -390,7 +451,7 @@ def _compile_expr(e):
         return q
     if isinstance(e, ArrLit):
         gs = [_cx(x) for x in e.elems]
-        return lambda it, env, fn: [g(it, env, fn) for g in gs]
+        return lambda it, env, fn: [vcopy(g(it, env, fn)) for g in gs]
     if isinstance(e, ArrRepeat):
         gc, gv = _cx(e.count), _cx(e.value)
 
@@ -398,7 +459,10 @@ def _compile_expr(e):
             n = gc(it, env, fn)
             if n < 0:
                 raise Violation("negative array length", fn.name, e.line, f"length {n}")
-            return [gv(it, env, fn)] * n
+            v = gv(it, env, fn)
+            if isinstance(v, (list, dict)):
+                return [vcopy(v) for _ in range(n)]
+            return [v] * n
         return rep
     if isinstance(e, Call):
         name, gs = e.name, [_cx(a) for a in e.args]
@@ -415,8 +479,7 @@ def _compile_stmt(s):
 
         def let(it, env, fn):
             _fuel(it)
-            v = gv(it, env, fn)
-            env[name] = list(v) if isinstance(v, list) else v
+            env[name] = vcopy(gv(it, env, fn))
         return let
     if isinstance(s, AssignIndex):
         name, gi, gv = s.name, _cx(s.idx), _cx(s.value)
@@ -428,8 +491,17 @@ def _compile_stmt(s):
             v = gv(it, env, fn)
             if not 0 <= i < len(arr):
                 raise Violation("index out of bounds", fn.name, s.line, f"{name}[{i}] with length {len(arr)}")
-            arr[i] = v
+            arr[i] = vcopy(v)
         return seti
+    if isinstance(s, AssignPath):
+        name, gv, text = s.name, _cx(s.value), show_path(s.name, s.path)
+        gp = [("field", p) if isinstance(p, str) else _cx(p) for p in s.path]
+
+        def setp(it, env, fn):
+            _fuel(it)
+            steps = [p if isinstance(p, tuple) else p(it, env, fn) for p in gp]
+            store_path(fn, s.line, text, env[name], steps, vcopy(gv(it, env, fn)))
+        return setp
     if isinstance(s, If):
         gc, then, els = _cx(s.cond), _cblock(s.then), _cblock(s.els)
 

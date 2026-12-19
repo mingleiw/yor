@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import random
 
-from .lang import Program, Fn, INT, I64, BOOL, ARR
+from .lang import Program, Fn, INT, I64, BOOL, ARR, is_arr, is_struct
 from .interp import Interp, Violation, OutOfFuel, I64_MIN, I64_MAX
 
 # runtime checks that stop the program: allowed where the effect row says panic
@@ -17,7 +17,39 @@ def allowed_stop(prog: Program, v: Violation) -> bool:
     return v.kind in ABORTS and f is not None and bool(f.panic)
 
 
-def gen_value(rng: random.Random, ty):
+TEXT = "abcdefghijklmnopqrstuvwxyz" * 3 + "AEIOUXYZ" + "0123456789" + " " * 6 + ".,!?-'"
+
+
+def uses_text(prog: Program) -> bool:
+    """Does the program write char or string literals? Then its [int]
+    inputs are often text, and tests try text-like ones too."""
+    return any(t.kind in ("char", "string") for t in _toks(prog.source))
+
+
+def _toks(src):
+    from .lang import lex
+    try:
+        return [t for t in lex(src) if t.kind in ("char", "string")
+                and not _is_message(src, t)]
+    except Exception:
+        return []
+
+
+def _is_message(src, t):
+    # panic("...") and trusted "..." reasons are not data
+    before = src[:t.pos].rstrip()
+    return before.endswith("panic(") or before.endswith("trusted")
+
+
+def gen_value(rng: random.Random, ty, structs=None, text=False):
+    if text and ty == ARR and rng.random() < 0.5:
+        n = rng.randint(0, 9)
+        return [ord(rng.choice(TEXT)) for _ in range(n)]
+    if is_arr(ty) and ty != ARR:
+        n = rng.randint(0, 6)
+        return [gen_value(rng, ty.elem, structs, text) for _ in range(n)]
+    if is_struct(ty):
+        return {f: gen_value(rng, t, structs, text) for f, t in structs[ty.sname].fields}
     if ty == BOOL:
         return rng.random() < 0.5
     if ty == INT:
@@ -48,9 +80,10 @@ def run_tests(prog: Program, fn: Fn, cases: int = 200, max_attempts: int = 5000,
     with the input and the violation."""
     rng = random.Random(f"{seed}:{fn.name}")
     passed = attempts = gave_up = stopped = 0
+    text = uses_text(prog)
     while passed < cases and attempts < max_attempts:
         attempts += 1
-        args = [gen_value(rng, t) for _, t in fn.params]
+        args = [gen_value(rng, t, prog.structs, text) for _, t in fn.params]
         it = Interp(prog, fuel=50_000)
         env = {p: a for (p, _), a in zip(fn.params, args)}
         try:

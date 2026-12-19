@@ -1,0 +1,48 @@
+test_build_needs_done (test_limits.Build.test_build_needs_done) ... ok
+test_full_build_runs_on_the_cpu (test_limits.Build.test_full_build_runs_on_the_cpu) ... ok
+test_catches_a_loop_that_runs_too_long (test_limits.Compiler.test_catches_a_loop_that_runs_too_long) ... ok
+test_catches_a_missing_overflow_check (test_limits.Compiler.test_catches_a_missing_overflow_check) ... ok
+test_catches_a_wrong_comparison (test_limits.Compiler.test_catches_a_wrong_comparison) ... ok
+test_machine_level_secret_branch (test_limits.Compiler.test_machine_level_secret_branch) ... ok
+test_validates_all_functions (test_limits.Compiler.test_validates_all_functions) ... ok
+test_branch_on_secret_rejected (test_limits.ConstantTime.test_branch_on_secret_rejected) ... ok
+test_constant_time_code_passes (test_limits.ConstantTime.test_constant_time_code_passes) ... ok
+test_secret_division_rejected (test_limits.ConstantTime.test_secret_division_rejected) ... ok
+test_secret_flows_through_lets (test_limits.ConstantTime.test_secret_flows_through_lets) ... ok
+test_secret_index_rejected (test_limits.ConstantTime.test_secret_index_rejected) ... ok
+test_contracts_must_be_well_defined (test_limits.Corners.test_contracts_must_be_well_defined) ... ok
+test_mutual_recursion_is_proved (test_limits.Corners.test_mutual_recursion_is_proved) ... ok
+test_mutual_recursion_needs_measures (test_limits.Corners.test_mutual_recursion_needs_measures) ... ok
+test_bounded_recheck_is_independent_and_can_fail (test_limits.CrossChecks.test_bounded_recheck_is_independent_and_can_fail) ... ok
+test_cvc5_agrees_on_every_obligation (test_limits.CrossChecks.test_cvc5_agrees_on_every_obligation) ... ok
+test_equivalent_mutant_is_recognized (test_limits.CrossChecks.test_equivalent_mutant_is_recognized) ... ok
+test_gap_comes_with_an_input (test_limits.CrossChecks.test_gap_comes_with_an_input) ... ok
+test_bounds_run_too (test_limits.Resources.test_bounds_run_too) ... ok
+test_steps_and_depth_bounds (test_limits.Resources.test_steps_and_depth_bounds) ... ok
+test_done_on_proved_program (test_yor.DoneGate.test_done_on_proved_program) ... ok
+test_refuses_broken_body_behind_patched_ledger (test_yor.DoneGate.test_refuses_broken_body_behind_patched_ledger) ... ok
+test_refuses_contracts_that_promise_nothing (test_yor.DoneGate.test_refuses_contracts_that_promise_nothing) ... ok
+test_refuses_drafts_and_tested (test_yor.DoneGate.test_refuses_drafts_and_tested) ... ok
+test_refuses_stale_ledger (test_yor.DoneGate.test_refuses_stale_ledger) ... ok
+test_refuses_tampered_verdict (test_yor.DoneGate.test_refuses_tampered_verdict) ... ok
+test_refuses_without_ledger (test_yor.DoneGate.test_refuses_without_ledger) ... ok
+test_plain_english (test_yor.Explain.test_plain_english) ... ok
+test_claim_cannot_outrank_callee (test_yor.FrontEnd.test_claim_cannot_outrank_callee) ... ok
+test_io_is_an_effect (test_yor.FrontEnd.test_io_is_an_effect) ... ok
+test_proved_loop_needs_decreases (test_yor.FrontEnd.test_proved_loop_needs_decreases) ... ok
+test_quantifiers_stay_out_of_code (test_yor.FrontEnd.test_quantifiers_stay_out_of_code) ... ok
+test_trusted_needs_a_reason (test_yor.FrontEnd.test_trusted_needs_a_reason) ... ok
+test_contracts_run (test_yor.Interpreter.test_contracts_run) ... ok
+test_runs_main (test_yor.Interpreter.test_runs_main) ... ok
+test_adoption_levels (test_yor.Verdicts.test_adoption_levels) ... ok
+test_loops_all_proved (test_yor.Verdicts.test_loops_all_proved) ... ok
+test_max (test_yor.Verdicts.test_max) ... ok
+test_misleading_contracts (test_yor.Verdicts.test_misleading_contracts) ... ok
+test_overflow_found_and_confirmed (test_yor.Verdicts.test_overflow_found_and_confirmed) ... ok
+test_refuted_assumption (test_yor.Verdicts.test_refuted_assumption) ... ok
+test_weak_invariant_is_not_reproduced (test_yor.Verdicts.test_weak_invariant_is_not_reproduced) ... ok
+
+----------------------------------------------------------------------
+Ran 43 tests in 78.318s
+
+OK

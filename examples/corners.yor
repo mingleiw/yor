@@ -1,0 +1,63 @@
+// Contracts are code too: they must not divide by zero or read out of
+// bounds, and pure definitions are checked wherever they are used.
+
+// The ensures divides by y, and nothing says y isn't 0.
+proved fn ratio_buggy(x: int, y: int) -> int
+  requires y != 0 || x == 0
+  ensures result == x / y
+{
+  if y == 0 { return 0; }
+  return x / y;
+}
+
+// The requires reads a[0], and nothing says a has an element.
+proved fn first_positive_buggy(a: [int]) -> int
+  requires a[0] > 0
+  ensures result > 0
+{
+  return a[0];
+}
+
+// The pure definition reads a[i] without a range; the use is checked.
+pure fn at(a: [int], i: int) -> int = a[i];
+
+proved fn uses_at_buggy(a: [int]) -> int
+  requires len(a) > 0
+  ensures result == at(a, len(a))
+{
+  return a[0];
+}
+
+// The fixed versions.
+proved fn ratio(x: int, y: int) -> int
+  requires y != 0
+  ensures result == x / y
+{
+  return x / y;
+}
+
+proved fn first_positive(a: [int]) -> int
+  requires len(a) > 0 && a[0] > 0
+  ensures result > 0
+{
+  return a[0];
+}
+
+// Mutual recursion, proved to stop: each call lowers the shared measure.
+proved fn is_even(n: int) -> bool
+  requires n >= 0
+  decreases n
+  ensures result == (n % 2 == 0)
+{
+  if n == 0 { return true; }
+  return is_odd(n - 1);
+}
+
+proved fn is_odd(n: int) -> bool
+  requires n >= 0
+  decreases n
+  ensures result == (n % 2 == 1)
+{
+  if n == 0 { return false; }
+  return is_even(n - 1);
+}

@@ -1,0 +1,40 @@
+// Incremental adoption: draft, tested, trusted and proved code side by side.
+// A claim is a keyword, and yor refuses claims that the evidence doesn't back.
+
+// Trusted: an assumption with a stated reason. Callers inherit it, and
+// `yor done` lists it. yor still spot-checks it with tests.
+trusted "integer square root from the platform library, checked by hand" fn isqrt(n: int) -> int
+  requires n >= 0
+  ensures result * result <= n && n < (result + 1) * (result + 1)
+{
+  let r: int = 0;
+  while (r + 1) * (r + 1) <= n { r = r + 1; }
+  return r;
+}
+
+// Proved, resting on the trusted isqrt: the smallest side of a square
+// that holds n unit tiles with room to spare.
+proved fn roomy_side(n: int) -> int
+  requires n >= 0
+  ensures n < result * result
+  ensures result >= 1
+{
+  let r: int = isqrt(n);
+  return r + 1;
+}
+
+// Tested: random inputs that meet requires, every contract checked at run time.
+tested fn clamp(x: int, lo: int, hi: int) -> int
+  requires lo <= hi
+  ensures lo <= result && result <= hi
+{
+  if x < lo { return lo; }
+  if x > hi { return hi; }
+  return x;
+}
+
+// Draft: no claim yet. It can call anything, and nothing can claim more
+// than it while relying on it.
+fn describe(x: int) -> int {
+  return clamp(x, 0, 100);
+}

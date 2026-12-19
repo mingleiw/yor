@@ -1,0 +1,130 @@
+$ yor run examples/loops.yor
+55
+9
+3
+-1
+[exit 0]
+
+$ yor run examples/resources.yor
+5050
+1024
+16
+
+$ yor explain examples/loops.yor
+triangle(n: int) is a definition used by contracts: triangle means (n * (n + 1)) / 2.
+
+sum_to(n: int) claims a machine-checked proof.
+  Callers must make sure that:
+    - n is at least 0
+  When it returns:
+    - the result equals triangle(n)
+
+is_max(a: [int], m: int) is a definition used by contracts: is_max means for every k from 0 up to but not including the length of a, a[k] is at most m, and for some k from 0 up to but not including the length of a, a[k] equals m.
+
+array_max(a: [int]) claims a machine-checked proof.
+  Callers must make sure that:
+    - the length of a is greater than 0
+  When it returns:
+    - is_max(a, the result) holds
+
+is_max_prefix(a: [int], n: int, m: int) is a definition used by contracts: is_max_prefix means for every k from 0 up to but not including n, a[k] is at most m, and for some k from 0 up to but not including n, a[k] equals m.
+
+sorted(a: [int]) is a definition used by contracts: sorted means for every i from 0 up to but not including the length of a, for every j from i up to but not including the length of a, a[i] is at most a[j].
+
+binary_search(a: [int], x: int) claims a machine-checked proof.
+  Callers must make sure that:
+    - sorted(a) holds
+  When it returns:
+    - the result is at least minus 1
+    - the result is less than the length of a
+    - if the result is at least 0, then a[result] equals x
+    - if the result equals minus 1, then for every k from 0 up to but not including the length of a, a[k] is not x
+
+main() claims a machine-checked proof.
+  It may print (io).
+  Anyone may call it with any arguments.
+  It promises nothing about its result beyond running safely and stopping.
+
+$ yor explain examples/adoption.yor
+isqrt(n: int) is assumed correct, because: integer square root from the platform library, checked by hand.
+  Callers must make sure that:
+    - n is at least 0
+  When it returns:
+    - the result * the result is at most n
+    - n is less than (the result + 1) * (the result + 1)
+
+roomy_side(n: int) claims a machine-checked proof.
+  Callers must make sure that:
+    - n is at least 0
+  When it returns:
+    - n is less than the result * the result
+    - the result is at least 1
+
+clamp(x: int, lo: int, hi: int) claims passing property tests.
+  Callers must make sure that:
+    - lo is at most hi
+  When it returns:
+    - lo is at most the result
+    - the result is at most hi
+
+describe(x: int) makes no claim yet (draft).
+  Anyone may call it with any arguments.
+  It promises nothing about its result.
+
+$ yor explain examples/resources.yor
+sum_to(n: int) claims a machine-checked proof.
+  Callers must make sure that:
+    - n is at least 0
+  When it returns:
+    - the result equals (n * (n + 1)) / 2
+  It takes at most n steps (loop iterations plus calls).
+
+pow2(n: int) claims a machine-checked proof.
+  Callers must make sure that:
+    - n is at least 0
+    - n is at most 62
+  When it returns:
+    - the result is at least 1
+  It takes at most n steps (loop iterations plus calls).
+  Its calls nest at most n + 1 frames deep.
+  Its recursion stops because n goes down on every call and never drops below 0.
+
+pairs_buggy(n: int) claims a machine-checked proof.
+  Callers must make sure that:
+    - n is at least 0
+  When it returns:
+    - the result equals n * n
+  It takes at most 2 * n steps (loop iterations plus calls).
+
+pairs(n: int) claims a machine-checked proof.
+  Callers must make sure that:
+    - n is at least 0
+  When it returns:
+    - the result equals n * n
+  It takes at most n * (n + 1) steps (loop iterations plus calls).
+
+main() claims a machine-checked proof.
+  It may print (io).
+  Anyone may call it with any arguments.
+  It promises nothing about its result beyond running safely and stopping.
+  Its calls nest at most 64 frames deep.
+
+$ yor explain examples/secret.yor
+ct_select(bit: i64, a: i64, b: i64) claims a machine-checked proof.
+  Callers must make sure that:
+    - bit equals 0, or bit equals 1
+    - a is at least minus 1000000
+    - a is at most 1000000
+    - b is at least minus 1000000
+    - b is at most 1000000
+  When it returns:
+    - if bit equals 1, then the result equals a
+    - if bit equals 0, then the result equals b
+  Its timing and memory accesses don't depend on: bit.
+
+ct_equal(x: i64, y: i64) claims a machine-checked proof.
+  Anyone may call it with any arguments.
+  When it returns:
+    - the result equals (x equals y)
+  Its timing and memory accesses don't depend on: x, y.
+

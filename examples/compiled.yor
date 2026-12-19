@@ -1,0 +1,79 @@
+// A scalar program that compiles to x86-64. `yor build` checks each
+// function's machine code against its source with Z3, and runs it.
+
+proved fn max(x: int, y: int) -> int
+  ensures result >= x && result >= y
+  ensures result == x || result == y
+{
+  if x < y { return y; }
+  return x;
+}
+
+proved fn clamp(x: int, lo: int, hi: int) -> int
+  requires lo <= hi
+  ensures lo <= result && result <= hi
+  ensures (lo <= x && x <= hi) ==> result == x
+{
+  if x < lo { return lo; }
+  if x > hi { return hi; }
+  return x;
+}
+
+// yor's % is Euclidean: the remainder is never negative.
+proved fn mod_pos(a: int, b: int) -> int
+  requires b > 0
+  ensures 0 <= result && result < b
+  ensures (a - result) % b == 0
+{
+  return a % b;
+}
+
+proved fn sum_to(n: i64) -> i64
+  requires n >= 0 && n <= 1000000
+  bound steps <= n
+  ensures result == n * (n + 1) / 2
+{
+  let s: i64 = 0;
+  let i: i64 = 0;
+  while i < n
+    invariant 0 <= i && i <= n
+    invariant s == i * (i + 1) / 2
+    invariant steps == i
+    decreases n - i
+  {
+    i = i + 1;
+    s = s + i;
+  }
+  return s;
+}
+
+proved fn is_even(n: int) -> bool
+  requires n >= 0
+  decreases n
+  bound depth <= n + 1
+  ensures result == (n % 2 == 0)
+{
+  if n == 0 { return true; }
+  return is_odd(n - 1);
+}
+
+proved fn is_odd(n: int) -> bool
+  requires n >= 0
+  decreases n
+  bound depth <= n + 1
+  ensures result == (n % 2 == 1)
+{
+  if n == 0 { return false; }
+  return is_even(n - 1);
+}
+
+proved fn main() io
+  bound depth <= 16
+{
+  print(max(3, 9));
+  print(clamp(150, 0, 100));
+  print(mod_pos(-7, 3));
+  print(sum_to(100));
+  print(is_even(10));
+  print(is_odd(7));
+}

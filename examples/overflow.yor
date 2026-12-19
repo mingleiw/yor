@@ -1,0 +1,20 @@
+// Machine integers: every i64 operation is a proof obligation.
+
+// Looks right, and passes most tests. The verifier finds the one input
+// where it breaks: negating the smallest i64 overflows.
+proved fn abs64_buggy(x: i64) -> i64
+  ensures result >= 0
+{
+  if x < 0 { return -x; }
+  return x;
+}
+
+// The fix states the limit in the contract, where callers can see it.
+proved fn abs64(x: i64) -> i64
+  requires x > -9223372036854775808
+  ensures result >= 0
+  ensures result == x || result == -x
+{
+  if x < 0 { return -x; }
+  return x;
+}

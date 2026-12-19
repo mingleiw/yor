@@ -1,0 +1,8 @@
+// The smallest proved function: the larger of two numbers.
+proved fn max(x: int, y: int) -> int
+  ensures result >= x && result >= y
+  ensures result == x || result == y
+{
+  if x < y { return y; }
+  return x;
+}

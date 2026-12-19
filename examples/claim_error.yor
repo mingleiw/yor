@@ -1,0 +1,8 @@
+// A proved function can't rest on a draft one.
+fn helper(x: int) -> int { return x + 1; }
+
+proved fn uses_helper(x: int) -> int
+  ensures result > x
+{
+  return helper(x);
+}

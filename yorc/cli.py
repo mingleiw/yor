@@ -1,0 +1,205 @@
+"""yor command line: check, run, test, explain, done."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+
+from .lang import parse, YorError
+from .interp import Interp, Violation, OutOfFuel
+from .testing import run_tests
+from .explain import explain
+from . import gates
+
+
+def load(path):
+    with open(path) as fh:
+        return parse(fh.read())
+
+
+def ledger_path(path):
+    return os.path.splitext(path)[0] + ".ledger.json"
+
+
+def fmt_inputs(d):
+    return ", ".join(f"{k} = {v}" for k, v in d.items()) or "(no inputs)"
+
+
+def print_check(report, out):
+    w = out.write
+    w(f"yor check {report['file']}  (z3 {report['tools']['z3']})\n\n")
+    for name, e in report["functions"].items():
+        claim, v = e["claim"], e["verdict"]
+        w(f"{name}  [{claim}] -> {v}\n")
+        if claim == "pure":
+            continue
+        for o in e.get("obligations", []):
+            if o["status"] != "proved":
+                w(f"   {o['status'].upper()}: {o['kind']} (line {o['line']}): {o['text']}\n")
+                if o.get("counterexample") is not None:
+                    w(f"      counterexample: {fmt_inputs(o['counterexample'])}\n")
+                    if o.get("state"):
+                        w(f"      at that point:  {fmt_inputs(o['state'])}\n")
+                    rp = o.get("replay", {})
+                    if rp.get("reproduced"):
+                        w(f"      confirmed by running it: {rp['kind']} in '{rp['fn']}' at line {rp['line']}\n")
+                    else:
+                        w("      not reproduced by running it: the inputs run fine, so a loop invariant or a "
+                          "callee's contract is probably too weak to prove this\n")
+        if "obligations" in e:
+            n = len(e["obligations"])
+            k = sum(o["status"] == "proved" for o in e["obligations"])
+            both = sum(o.get("cvc5") == "unsat" for o in e["obligations"])
+            w(f"   obligations: {k}/{n} proved by Z3, {both} of those also by cvc5\n")
+            for o in e["obligations"]:
+                if o["status"] == "proved" and o.get("cvc5") not in ("unsat", None):
+                    w(f"      cvc5 says {o['cvc5']}: {o['kind']} (line {o['line']}): {o['text']}\n")
+        s = e.get("strength")
+        if s:
+            if s["requires_satisfiable"] == "no":
+                w("   requires can never be met: every ensures holds vacuously\n")
+            if s["ensures_trivial"] == "yes":
+                w("   ensures holds for every possible result: it promises nothing\n")
+            if s.get("bounded_recheck"):
+                w(f"   independent bounded re-check (loops unrolled 4 times): {s['bounded_recheck']}\n")
+            muts = s.get("mutants")
+            if muts is not None:
+                k = sum(m["verdict"] == "killed" for m in muts)
+                kc = sum("ensures" in m["killed_by"] for m in muts)
+                w(f"   contract strength: {k}/{len(muts)} broken bodies rejected ({kc} by the ensures itself)\n")
+                for m in muts:
+                    if m["verdict"] != "killed":
+                        eq = m.get("equivalence")
+                        if eq == "equivalent":
+                            note = "harmless: same behavior on every input" + (
+                                " (runs of up to 4 loop iterations)" if m.get("equivalence_bounded") else "")
+                        elif eq == "different":
+                            note = "contract gap: behaves differently on " + fmt_inputs(m["differs_on"])
+                        else:
+                            note = "undecided whether the change matters"
+                        w(f"      {m['verdict']}: {m['mutant']}  [{note}]\n")
+        t = e.get("tests")
+        if t:
+            if t["failure"]:
+                f = t["failure"]
+                w(f"   test failed: {f['kind']} in '{f['fn']}' at line {f['line']} with {fmt_inputs(f['input'])}\n")
+                w(f"      {f['message']}\n")
+            else:
+                extra = f", {t['gave_up']} too slow to finish, not counted" if t.get("gave_up") else ""
+                w(f"   tests: {t['passed']} passed ({t['attempts']} inputs tried{extra})\n")
+        if e.get("constant_time_source"):
+            w("   secrets: no branch, index, division or print depends on a secret parameter (source level)\n")
+        if e.get("assumptions"):
+            w(f"   rests on trusted: {', '.join(e['assumptions'])}\n")
+        w("\n")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="yor", description="yor: a contract-checked language with evidence gates")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("check", help="collect evidence for every claim and write the ledger")
+    c.add_argument("file")
+    c.add_argument("--ledger-out")
+    c.add_argument("--quiet", action="store_true")
+    c.add_argument("--timeout-ms", type=int, default=5000)
+    c.add_argument("--cases", type=int, default=200)
+    c.add_argument("--no-mutants", action="store_true")
+    r = sub.add_parser("run", help="run main() with every contract checked")
+    r.add_argument("file")
+    t = sub.add_parser("test", help="property-test one function")
+    t.add_argument("file")
+    t.add_argument("fn")
+    t.add_argument("--cases", type=int, default=200)
+    e = sub.add_parser("explain", help="print every contract in plain English")
+    e.add_argument("file")
+    b = sub.add_parser("build", help="compile to x86-64, check the machine code against the source, and run it")
+    b.add_argument("file")
+    b.add_argument("--force", action="store_true", help="build without a current done certificate")
+    d = sub.add_parser("done", help="re-derive all evidence in a fresh process and gate on it")
+    d.add_argument("file")
+    d.add_argument("--allow-tested", action="store_true")
+    args = ap.parse_args(argv)
+
+    try:
+        prog = load(args.file)
+    except YorError as err:
+        print(f"{args.file}: {err}", file=sys.stderr)
+        return 2
+
+    if args.cmd == "check":
+        report = gates.check(prog, args.file, timeout_ms=args.timeout_ms, cases=args.cases,
+                             mutants=not args.no_mutants)
+        out = args.ledger_out or ledger_path(args.file)
+        with open(out, "w") as fh:
+            json.dump(report, fh, indent=2, sort_keys=True)
+        if not args.quiet:
+            print_check(report, sys.stdout)
+            print(f"ledger written to {out}")
+        bad = [n for n, e in report["functions"].items()
+               if e["verdict"] in ("FAILED", "UNKNOWN", "VACUOUS", "CONFLICT", "ASSUMPTION REFUTED")]
+        return 1 if bad else 0
+
+    if args.cmd == "run":
+        if "main" not in prog.fns:
+            print("no main() to run", file=sys.stderr)
+            return 2
+        it = Interp(prog, fuel=5_000_000)
+        try:
+            it.call("main", [])
+            print("\n".join(it.out))
+            return 0
+        except (Violation, OutOfFuel) as v:
+            print("\n".join(it.out))
+            print(f"stopped: {v}", file=sys.stderr)
+            return 1
+
+    if args.cmd == "test":
+        fn = prog.fns.get(args.fn)
+        if fn is None or fn.status == "pure":
+            print(f"no testable function '{args.fn}'", file=sys.stderr)
+            return 2
+        res = run_tests(prog, fn, cases=args.cases)
+        if res["failure"]:
+            f = res["failure"]
+            print(f"FAILED after {res['passed']} passing cases: {f['kind']} in '{f['fn']}' at line {f['line']} "
+                  f"with {fmt_inputs(f['input'])}\n  {f['message']}")
+            return 1
+        print(f"{res['passed']} cases passed ({res['attempts']} inputs tried)")
+        return 0
+
+    if args.cmd == "explain":
+        print(explain(prog))
+        return 0
+
+    if args.cmd == "build":
+        from .build import build
+        from .compile import Unsupported
+        try:
+            ok, lines, _ = build(prog, args.file, force=args.force)
+        except Unsupported as err:
+            print(f"not built: {err}", file=sys.stderr)
+            return 2
+        print("\n".join(lines))
+        return 0 if ok else 1
+
+    if args.cmd == "done":
+        lp = ledger_path(args.file)
+        ledger = None
+        if os.path.exists(lp):
+            with open(lp) as fh:
+                ledger = json.load(fh)
+        ok, lines, cert = gates.done(prog, args.file, ledger, allow_tested=args.allow_tested)
+        print("\n".join(lines))
+        if ok:
+            cp = os.path.splitext(args.file)[0] + ".done.json"
+            with open(cp, "w") as fh:
+                json.dump(cert, fh, indent=2, sort_keys=True)
+            print(f"\ncertificate written to {cp}")
+            return 0
+        return 1
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,7 @@
+// A trusted function whose contract is false. Trust is an assumption, but
+// yor still tests it, and here the tests catch the lie.
+trusted "fast path, reviewed in a hurry" fn halve(x: int) -> int
+  ensures result * 2 == x
+{
+  return x / 2;
+}

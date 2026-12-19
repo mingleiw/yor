@@ -1,0 +1,242 @@
+$ yor done examples/max.yor
+DONE
+
+Evidence (re-derived by a fresh process, not read from the ledger):
+  max                PROVED     4 obligations proved by Z3, 3/4 broken bodies rejected, 200 tests passed
+
+This does not prove:
+  - machine code: that is `yor build`'s job, and it checks loops only up to a bound
+  - time in CPU cycles, caches or speculative execution: bounds are in steps and stack frames
+  - that the contracts say what you meant: read them, or run `yor explain`
+  - that trusted functions meet their contracts: those are assumptions
+  - anything about draft and tested functions beyond the inputs their tests ran
+Trusted base:
+  - the yor parser and type checker (source to AST is not verified)
+  - Z3 and cvc5, which must agree on every proved obligation
+  - the verifier in verify.py and the bounded re-check in symexec.py, which must agree
+  - the interpreter in interp.py, which runs tests and replays counterexamples
+  - the Python runtime that runs all of the above
+
+certificate written to examples/max.done.json
+[exit 0]
+
+$ yor done examples/loops.yor
+DONE
+
+Evidence (re-derived by a fresh process, not read from the ledger):
+  array_max          PROVED     21 obligations proved by Z3, 9/10 broken bodies rejected, 200 tests passed
+  binary_search      PROVED     33 obligations proved by Z3, 13/14 broken bodies rejected, 200 tests passed
+  is_max             DEFINITION 
+  is_max_prefix      DEFINITION 
+  main               PROVED     4 obligations proved by Z3, no ensures to test for strength, 200 tests passed
+  sorted             DEFINITION 
+  sum_to             PROVED     10 obligations proved by Z3, 9/9 broken bodies rejected, 200 tests passed
+  triangle           DEFINITION 
+
+For a human to look at:
+  - binary_search: a changed body still passes its contract (line 62: `2` -> `3`), and Z3 could not decide whether the change matters.
+  - main has no ensures: it is proved safe and terminating, nothing more
+
+This does not prove:
+  - machine code: that is `yor build`'s job, and it checks loops only up to a bound
+  - time in CPU cycles, caches or speculative execution: bounds are in steps and stack frames
+  - that the contracts say what you meant: read them, or run `yor explain`
+  - that trusted functions meet their contracts: those are assumptions
+  - anything about draft and tested functions beyond the inputs their tests ran
+Trusted base:
+  - the yor parser and type checker (source to AST is not verified)
+  - Z3 and cvc5, which must agree on every proved obligation
+  - the verifier in verify.py and the bounded re-check in symexec.py, which must agree
+  - the interpreter in interp.py, which runs tests and replays counterexamples
+  - the Python runtime that runs all of the above
+
+certificate written to examples/loops.done.json
+[exit 0]
+
+$ yor done examples/adoption.yor
+NOT DONE
+
+Blocking:
+  - clamp is only tested; done requires proved (or pass --allow-tested)
+  - describe is a draft, with no evidence
+
+Evidence (re-derived by a fresh process, not read from the ledger):
+  clamp              TESTED     200 tests passed
+  describe           DRAFT      
+  isqrt              ASSUMED    assumed: integer square root from the platform library, checked by hand; 200 spot-check tests passed
+  roomy_side         PROVED     3 obligations proved by Z3, 2/3 broken bodies rejected, 200 tests passed
+
+Rests on these assumptions (trusted functions):
+  - isqrt: integer square root from the platform library, checked by hand
+
+For a human to look at:
+  - roomy_side: the contract accepts a changed body that behaves differently (line 23: `1` -> `2`; it differs on n = 0). The contract leaves this open.
+
+This does not prove:
+  - machine code: that is `yor build`'s job, and it checks loops only up to a bound
+  - time in CPU cycles, caches or speculative execution: bounds are in steps and stack frames
+  - that the contracts say what you meant: read them, or run `yor explain`
+  - that trusted functions meet their contracts: those are assumptions
+  - anything about draft and tested functions beyond the inputs their tests ran
+Trusted base:
+  - the yor parser and type checker (source to AST is not verified)
+  - Z3 and cvc5, which must agree on every proved obligation
+  - the verifier in verify.py and the bounded re-check in symexec.py, which must agree
+  - the interpreter in interp.py, which runs tests and replays counterexamples
+  - the Python runtime that runs all of the above
+[exit 1]
+
+$ yor done examples/misleading.yor
+NOT DONE
+
+Blocking:
+  - vacuous has a requires that no input can meet, so its proof means nothing
+  - double_weak: no broken version of the body ever failed its ensures, so the postcondition has not been shown to be able to fail
+  - says_nothing: its ensures holds for any result, so it promises nothing
+  - says_nothing: no broken version of the body ever failed its ensures, so the postcondition has not been shown to be able to fail
+
+Evidence (re-derived by a fresh process, not read from the ledger):
+  double_weak        PROVED     1 obligations proved by Z3, 0/2 broken bodies rejected, 200 tests passed
+  says_nothing       PROVED     1 obligations proved by Z3, 0/3 broken bodies rejected, 200 tests passed
+  vacuous            VACUOUS    
+
+For a human to look at:
+  - double_weak: the contract accepts a changed body that behaves differently (line 24: `return x + x` -> `return 0`; it differs on x = 1). The contract leaves this open.
+  - double_weak: the contract accepts a changed body that behaves differently (line 24: `+` -> `-` in `x + x`; it differs on x = 1). The contract leaves this open.
+  - says_nothing: the contract accepts a changed body that behaves differently (line 16: `return x * 2` -> `return 0`; it differs on x = 1). The contract leaves this open.
+  - says_nothing: the contract accepts a changed body that behaves differently (line 16: `*` -> `+` in `x * 2`; it differs on x = 3). The contract leaves this open.
+  - says_nothing: the contract accepts a changed body that behaves differently (line 16: `2` -> `3`; it differs on x = 1). The contract leaves this open.
+
+This does not prove:
+  - machine code: that is `yor build`'s job, and it checks loops only up to a bound
+  - time in CPU cycles, caches or speculative execution: bounds are in steps and stack frames
+  - that the contracts say what you meant: read them, or run `yor explain`
+  - that trusted functions meet their contracts: those are assumptions
+  - anything about draft and tested functions beyond the inputs their tests ran
+Trusted base:
+  - the yor parser and type checker (source to AST is not verified)
+  - Z3 and cvc5, which must agree on every proved obligation
+  - the verifier in verify.py and the bounded re-check in symexec.py, which must agree
+  - the interpreter in interp.py, which runs tests and replays counterexamples
+  - the Python runtime that runs all of the above
+[exit 1]
+
+$ yor done examples/corners.yor
+NOT DONE
+
+Blocking:
+  - first_positive_buggy has a claim that failed
+  - ratio_buggy has a claim that failed
+  - uses_at_buggy has a claim that failed
+
+Evidence (re-derived by a fresh process, not read from the ledger):
+  at                 DEFINITION 
+  first_positive     PROVED     3 obligations proved by Z3, 2/2 broken bodies rejected, 200 tests passed
+  first_positive_buggy FAILED     
+  is_even            PROVED     6 obligations proved by Z3, 5/5 broken bodies rejected, 200 tests passed
+  is_odd             PROVED     6 obligations proved by Z3, 5/5 broken bodies rejected, 200 tests passed
+  ratio              PROVED     3 obligations proved by Z3, 1/1 broken bodies rejected, 200 tests passed
+  ratio_buggy        FAILED     
+  uses_at_buggy      FAILED     
+
+This does not prove:
+  - machine code: that is `yor build`'s job, and it checks loops only up to a bound
+  - time in CPU cycles, caches or speculative execution: bounds are in steps and stack frames
+  - that the contracts say what you meant: read them, or run `yor explain`
+  - that trusted functions meet their contracts: those are assumptions
+  - anything about draft and tested functions beyond the inputs their tests ran
+Trusted base:
+  - the yor parser and type checker (source to AST is not verified)
+  - Z3 and cvc5, which must agree on every proved obligation
+  - the verifier in verify.py and the bounded re-check in symexec.py, which must agree
+  - the interpreter in interp.py, which runs tests and replays counterexamples
+  - the Python runtime that runs all of the above
+[exit 1]
+
+$ yor done examples/resources.yor
+NOT DONE
+
+Blocking:
+  - pairs_buggy has a claim that failed
+
+Evidence (re-derived by a fresh process, not read from the ledger):
+  main               PROVED     7 obligations proved by Z3, no ensures to test for strength, 200 tests passed
+  pairs              PROVED     18 obligations proved by Z3, 14/14 broken bodies rejected, 200 tests passed
+  pairs_buggy        FAILED     
+  pow2               PROVED     8 obligations proved by Z3, 7/10 broken bodies rejected, 200 tests passed
+  sum_to             PROVED     13 obligations proved by Z3, 9/9 broken bodies rejected, 200 tests passed
+
+For a human to look at:
+  - main has no ensures: it is proved safe and terminating, nothing more
+  - pow2: the contract accepts a changed body that behaves differently (line 31: `1` -> `2`; it differs on n = 0). The contract leaves this open.
+  - pow2: the contract accepts a changed body that behaves differently (line 32: `*` -> `+` in `2 * pow2(n - 1)`; it differs on n = 1). The contract leaves this open.
+  - pow2: the contract accepts a changed body that behaves differently (line 32: `2` -> `3`; it differs on n = 1). The contract leaves this open.
+
+This does not prove:
+  - machine code: that is `yor build`'s job, and it checks loops only up to a bound
+  - time in CPU cycles, caches or speculative execution: bounds are in steps and stack frames
+  - that the contracts say what you meant: read them, or run `yor explain`
+  - that trusted functions meet their contracts: those are assumptions
+  - anything about draft and tested functions beyond the inputs their tests ran
+Trusted base:
+  - the yor parser and type checker (source to AST is not verified)
+  - Z3 and cvc5, which must agree on every proved obligation
+  - the verifier in verify.py and the bounded re-check in symexec.py, which must agree
+  - the interpreter in interp.py, which runs tests and replays counterexamples
+  - the Python runtime that runs all of the above
+[exit 1]
+
+$ yor done examples/secret.yor
+DONE
+
+Evidence (re-derived by a fresh process, not read from the ledger):
+  ct_equal           PROVED     1 obligations proved by Z3, 1/1 broken bodies rejected, 200 tests passed
+  ct_select          PROVED     5 obligations proved by Z3, 4/4 broken bodies rejected, 200 tests passed
+
+This does not prove:
+  - machine code: that is `yor build`'s job, and it checks loops only up to a bound
+  - time in CPU cycles, caches or speculative execution: bounds are in steps and stack frames
+  - that the contracts say what you meant: read them, or run `yor explain`
+  - that trusted functions meet their contracts: those are assumptions
+  - anything about draft and tested functions beyond the inputs their tests ran
+Trusted base:
+  - the yor parser and type checker (source to AST is not verified)
+  - Z3 and cvc5, which must agree on every proved obligation
+  - the verifier in verify.py and the bounded re-check in symexec.py, which must agree
+  - the interpreter in interp.py, which runs tests and replays counterexamples
+  - the Python runtime that runs all of the above
+
+certificate written to examples/secret.done.json
+[exit 0]
+
+$ yor done examples/compiled.yor
+DONE
+
+Evidence (re-derived by a fresh process, not read from the ledger):
+  clamp              PROVED     6 obligations proved by Z3, 5/7 broken bodies rejected, 200 tests passed
+  is_even            PROVED     8 obligations proved by Z3, 5/5 broken bodies rejected, 200 tests passed
+  is_odd             PROVED     8 obligations proved by Z3, 5/5 broken bodies rejected, 200 tests passed
+  main               PROVED     12 obligations proved by Z3, no ensures to test for strength, 200 tests passed
+  max                PROVED     4 obligations proved by Z3, 3/4 broken bodies rejected, 200 tests passed
+  mod_pos            PROVED     4 obligations proved by Z3, 1/1 broken bodies rejected, 200 tests passed
+  sum_to             PROVED     15 obligations proved by Z3, 9/9 broken bodies rejected, 200 tests passed
+
+For a human to look at:
+  - main has no ensures: it is proved safe and terminating, nothing more
+
+This does not prove:
+  - machine code: that is `yor build`'s job, and it checks loops only up to a bound
+  - time in CPU cycles, caches or speculative execution: bounds are in steps and stack frames
+  - that the contracts say what you meant: read them, or run `yor explain`
+  - that trusted functions meet their contracts: those are assumptions
+  - anything about draft and tested functions beyond the inputs their tests ran
+Trusted base:
+  - the yor parser and type checker (source to AST is not verified)
+  - Z3 and cvc5, which must agree on every proved obligation
+  - the verifier in verify.py and the bounded re-check in symexec.py, which must agree
+  - the interpreter in interp.py, which runs tests and replays counterexamples
+  - the Python runtime that runs all of the above
+
+certificate written to examples/compiled.done.json
+[exit 0]
+

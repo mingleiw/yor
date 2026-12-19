@@ -1,0 +1,146 @@
+"""Contract strength: break the body in small ways and check that the
+function's own annotations reject each broken version. If no broken body
+is ever rejected, the contract has not been shown to constrain anything."""
+from __future__ import annotations
+
+import copy
+import random
+
+from .lang import (Fn, IntLit, BoolLit, Unary, Binary, Return, Assign, AssignIndex, Assert, If, While,
+                   Let, Print, ExprStmt, walk_stmts, walk_expr, BOOL, INT, show)
+from .verify import FnVerifier
+from .symexec import equivalent
+
+CMP = {"<": "<=", "<=": "<", ">": ">=", ">=": ">", "==": "!=", "!=": "=="}
+ARITH = {"+": "-", "-": "+", "*": "+"}
+
+
+def _code_exprs(stmt):
+    """Expressions that run, not invariants or asserts."""
+    if isinstance(stmt, (Let, Assign)):
+        return [stmt.value]
+    if isinstance(stmt, AssignIndex):
+        return [stmt.idx, stmt.value]
+    if isinstance(stmt, If):
+        return [stmt.cond]
+    if isinstance(stmt, While):
+        return [stmt.cond]
+    if isinstance(stmt, Return):
+        return [stmt.value] if stmt.value is not None else []
+    if isinstance(stmt, (Print, ExprStmt)):
+        return [getattr(stmt, "value", None) or getattr(stmt, "expr")]
+    return []
+
+
+def _sites(body):
+    """Deterministic list of (kind, locator) mutation sites."""
+    sites = []
+    stmts = list(walk_stmts(body))
+    for si, s in enumerate(stmts):
+        if isinstance(s, (Assign, AssignIndex)):
+            sites.append(("delete", si, None, f"line {s.line}: delete `{_stmt_text(s)}`"))
+        if isinstance(s, If):
+            sites.append(("negate-if", si, None, f"line {s.line}: negate `if {show(s.cond)}`"))
+        if isinstance(s, Return) and s.value is not None and not (isinstance(s.value, IntLit) and s.value.value == 0) \
+                and s.value.ty is not None and s.value.ty.name in ("int", "i64"):
+            sites.append(("return-0", si, None, f"line {s.line}: `return {show(s.value)}` -> `return 0`"))
+        ei = 0
+        for root in _code_exprs(s):
+            for e in walk_expr(root):
+                if isinstance(e, Binary) and e.op in CMP:
+                    sites.append(("op", si, ei, f"line {e.line}: `{e.op}` -> `{CMP[e.op]}` in `{show(e)}`"))
+                elif isinstance(e, Binary) and e.op in ARITH:
+                    sites.append(("op", si, ei, f"line {e.line}: `{e.op}` -> `{ARITH[e.op]}` in `{show(e)}`"))
+                elif isinstance(e, Binary) and e.op in ("&&", "||"):
+                    alt = "||" if e.op == "&&" else "&&"
+                    sites.append(("op", si, ei, f"line {e.line}: `{e.op}` -> `{alt}` in `{show(e)}`"))
+                elif isinstance(e, IntLit):
+                    sites.append(("lit", si, ei, f"line {e.line}: `{e.value}` -> `{e.value + 1}`"))
+                ei += 1
+    return sites
+
+
+def _stmt_text(s):
+    if isinstance(s, Assign):
+        return f"{s.name} = {show(s.value)};"
+    if isinstance(s, AssignIndex):
+        return f"{s.name}[{show(s.idx)}] = {show(s.value)};"
+    return type(s).__name__
+
+
+def _apply(body, site):
+    kind, si, ei, _ = site
+    body = copy.deepcopy(body)
+    stmts = list(walk_stmts(body))
+    s = stmts[si]
+    if kind == "delete":
+        noop = Assert(BoolLit(True, line=s.line), line=s.line)
+        _replace_stmt(body, s, noop)
+    elif kind == "negate-if":
+        s.cond = Unary("!", s.cond, line=s.line)
+        s.cond.ty = BOOL
+    elif kind == "return-0":
+        lit = IntLit(0, line=s.line)
+        lit.ty = s.value.ty
+        s.value = lit
+    else:
+        n = 0
+        for root in _code_exprs(s):
+            for e in walk_expr(root):
+                if n == ei:
+                    if kind == "lit":
+                        e.value += 1
+                    elif e.op in CMP:
+                        e.op = CMP[e.op]
+                    elif e.op in ARITH:
+                        e.op = ARITH[e.op]
+                    else:
+                        e.op = "||" if e.op == "&&" else "&&"
+                    return body
+                n += 1
+    return body
+
+
+def _replace_stmt(stmts, old, new):
+    for i, s in enumerate(stmts):
+        if s is old:
+            stmts[i] = new
+            return True
+        if isinstance(s, If) and (_replace_stmt(s.then, old, new) or _replace_stmt(s.els, old, new)):
+            return True
+        if isinstance(s, While) and _replace_stmt(s.body, old, new):
+            return True
+    return False
+
+
+def mutation_report(prog, fn: Fn, limit: int = 14, timeout_ms: int = 3000):
+    sites = _sites(fn.body)
+    if len(sites) > limit:
+        rng = random.Random(f"mut:{fn.name}")
+        sites = sorted(rng.sample(sites, limit), key=lambda x: (x[1], x[2] or 0, x[0]))
+    out = []
+    for site in sites:
+        body = _apply(fn.body, site)
+        obs = FnVerifier(prog, fn, timeout_ms, body=body).run()
+        failed = [o for o in obs if o.status == "failed"]
+        unknown = [o for o in obs if o.status == "unknown"]
+        if failed:
+            verdict = "killed"
+        elif unknown:
+            verdict = "undecided"
+        else:
+            verdict = "survived"
+        entry = {
+            "mutant": site[3],
+            "verdict": verdict,
+            "killed_by": sorted({o.kind for o in failed}),
+        }
+        if verdict != "killed":
+            # does the change matter at all? compare both bodies directly
+            eq, inputs = equivalent(prog, fn, fn.body, body, K=4, timeout_ms=timeout_ms)
+            entry["equivalence"] = eq          # equivalent / different / unknown
+            entry["equivalence_bounded"] = any(isinstance(x, While) for x in walk_stmts(fn.body))
+            if inputs is not None:
+                entry["differs_on"] = inputs
+        out.append(entry)
+    return out

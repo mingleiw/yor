@@ -1,0 +1,98 @@
+// Resource bounds are contracts. `steps` counts loop iterations and calls;
+// `depth` counts stack frames on the deepest call chain.
+
+proved fn sum_to(n: int) -> int
+  requires n >= 0
+  bound steps <= n
+  ensures result == n * (n + 1) / 2
+{
+  let s: int = 0;
+  let i: int = 0;
+  while i < n
+    invariant 0 <= i && i <= n
+    invariant s == i * (i + 1) / 2
+    invariant steps == i
+    decreases n - i
+  {
+    i = i + 1;
+    s = s + i;
+  }
+  return s;
+}
+
+// Recursion: depth grows with n, and the bound says by how much.
+proved fn pow2(n: int) -> int
+  requires n >= 0 && n <= 62
+  decreases n
+  bound depth <= n + 1
+  bound steps <= n
+  ensures result >= 1
+{
+  if n == 0 { return 1; }
+  return 2 * pow2(n - 1);
+}
+
+// Two nested loops: steps grow with the product, and the bound must say so.
+proved fn pairs_buggy(n: int) -> int
+  requires n >= 0
+  bound steps <= 2 * n
+  ensures result == n * n
+{
+  let c: int = 0;
+  let i: int = 0;
+  while i < n
+    invariant 0 <= i && i <= n
+    invariant c == i * n
+    invariant steps == i * (n + 1)
+    decreases n - i
+  {
+    let j: int = 0;
+    while j < n
+      invariant 0 <= j && j <= n
+      invariant steps == i * (n + 1) + 1 + j
+      invariant c == i * n + j
+      decreases n - j
+    {
+      j = j + 1;
+      c = c + 1;
+    }
+    i = i + 1;
+  }
+  return c;
+}
+
+proved fn pairs(n: int) -> int
+  requires n >= 0
+  bound steps <= n * (n + 1)
+  ensures result == n * n
+{
+  let c: int = 0;
+  let i: int = 0;
+  while i < n
+    invariant 0 <= i && i <= n
+    invariant c == i * n
+    invariant steps == i * (n + 1)
+    decreases n - i
+  {
+    let j: int = 0;
+    while j < n
+      invariant 0 <= j && j <= n
+      invariant steps == i * (n + 1) + 1 + j
+      invariant c == i * n + j
+      decreases n - j
+    {
+      j = j + 1;
+      c = c + 1;
+    }
+    i = i + 1;
+  }
+  return c;
+}
+
+proved fn main() io
+  bound depth <= 64
+{
+  print(sum_to(100));
+  print(pow2(10));
+  print(pairs(4));
+}

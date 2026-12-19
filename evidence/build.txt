@@ -1,0 +1,55 @@
+$ yor build examples/compiled.yor
+BUILT
+
+Machine code checked against the source (Z3, loops up to 4 iterations, 4.1s):
+  main           VALIDATED  1 return paths, 0 trap paths
+  sum_to         VALIDATED  6 return paths, 0 trap paths; ran 40/40 inputs on the CPU, same answers as the interpreter
+  mod_pos        VALIDATED  4 return paths, 2 trap paths; ran 40/40 inputs on the CPU, same answers as the interpreter
+  max            VALIDATED  2 return paths, 0 trap paths; ran 40/40 inputs on the CPU, same answers as the interpreter
+  is_odd         VALIDATED  2 return paths, 1 trap paths; ran 40/40 inputs on the CPU, same answers as the interpreter
+  is_even        VALIDATED  2 return paths, 1 trap paths; ran 40/40 inputs on the CPU, same answers as the interpreter
+  clamp          VALIDATED  3 return paths, 0 trap paths; ran 40/40 inputs on the CPU, same answers as the interpreter
+  main's binary printed 6 lines, the same as the interpreter
+Validator self-test: 31/34 changed machine-code variants rejected
+  passed validation, so it computes the same thing within the loop bound: sum_to: `jo yor_trap` -> `cmp rax, rax`
+  passed validation, so it computes the same thing within the loop bound: mod_pos: `sub rax, 1` -> `add rax, 1`
+  passed validation, so it computes the same thing within the loop bound: max: `setl al` -> `setle al`
+Stack:
+  main           at most 688 bytes of stack (proved depth bound 16)
+  sum_to         at most 40 bytes of stack (call depth 1, no recursion)
+  mod_pos        at most 40 bytes of stack (call depth 1, no recursion)
+  max            at most 40 bytes of stack (call depth 1, no recursion)
+  is_odd         at most (n + 1) x 40 + 0 bytes of stack (proved depth bound)
+  is_even        at most (n + 1) x 40 + 0 bytes of stack (proved depth bound)
+  clamp          at most 40 bytes of stack (call depth 1, no recursion)
+
+What this shows: on every input where the source finishes within the loop bound, each function's machine code either aborts (exit 70: 64-bit overflow or a division trap) or returns the source's answer and prints the source's output.
+Still trusted: the x86 instruction model in x86check.py (tested by running, not proved), the assembler and linker, the runtime print and trap routines, Linux and the CPU.
+[exit 0]
+
+$ yor build examples/secret.yor
+BUILT
+
+Machine code checked against the source (Z3, loops up to 4 iterations, 3.6s):
+  ct_select      VALIDATED  1 return paths, 3 trap paths, no secret-dependent branch or division; ran 40/40 inputs on the CPU, same answers as the interpreter
+  ct_equal       VALIDATED  1 return paths, 0 trap paths, no secret-dependent branch or division; ran 40/40 inputs on the CPU, same answers as the interpreter
+Validator self-test: 11/11 changed machine-code variants rejected
+Stack:
+  ct_select      at most 40 bytes of stack (call depth 1, no recursion)
+  ct_equal       at most 40 bytes of stack (call depth 1, no recursion)
+
+What this shows: on every input where the source finishes within the loop bound, each function's machine code either aborts (exit 70: 64-bit overflow or a division trap) or returns the source's answer and prints the source's output.
+Still trusted: the x86 instruction model in x86check.py (tested by running, not proved), the assembler and linker, the runtime print and trap routines, Linux and the CPU.
+[exit 0]
+
+$ yor build examples/loops.yor
+not built: can't compile 'main': it uses arrays or quantifiers in code
+[exit 2]
+$ ./examples/compiled.bin
+9
+100
+2
+5050
+true
+true
+[exit 0]

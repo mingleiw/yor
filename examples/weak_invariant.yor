@@ -1,0 +1,16 @@
+// The program is correct, but the loop invariant is too weak to prove it.
+// The solver's counterexample does not fail when yor runs it, which tells
+// you to strengthen the invariant rather than hunt for a bug.
+proved fn count_up(n: int) -> int
+  requires n >= 0
+  ensures result == n
+{
+  let i: int = 0;
+  while i < n
+    invariant i >= 0
+    decreases n - i
+  {
+    i = i + 1;
+  }
+  return i;
+}

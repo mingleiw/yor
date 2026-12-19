@@ -1,0 +1,350 @@
+$ yor check examples/max.yor
+yor check max.yor  (z3 5.5.0)
+
+max  [proved] -> PROVED
+   obligations: 4/4 proved by Z3, 4 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   contract strength: 3/4 broken bodies rejected (3 by the ensures itself)
+      survived: line 6: `<` -> `<=` in `x < y`  [harmless: same behavior on every input]
+   tests: 200 passed (200 inputs tried)
+
+ledger written to examples/max.ledger.json
+[exit 0]
+
+$ yor check examples/loops.yor
+yor check loops.yor  (z3 5.5.0)
+
+triangle  [pure] -> DEFINITION
+sum_to  [proved] -> PROVED
+   obligations: 10/10 proved by Z3, 10 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   contract strength: 9/9 broken bodies rejected (1 by the ensures itself)
+   tests: 200 passed (424 inputs tried, 18 too slow to finish, not counted)
+
+is_max  [pure] -> DEFINITION
+array_max  [proved] -> PROVED
+   obligations: 21/21 proved by Z3, 21 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   contract strength: 9/10 broken bodies rejected (1 by the ensures itself)
+      survived: line 36: `>` -> `>=` in `a[i] > best`  [harmless: same behavior on every input (runs of up to 4 loop iterations)]
+   tests: 200 passed (219 inputs tried)
+
+is_max_prefix  [pure] -> DEFINITION
+sorted  [pure] -> DEFINITION
+binary_search  [proved] -> PROVED
+   obligations: 33/33 proved by Z3, 33 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   contract strength: 13/14 broken bodies rejected (7 by the ensures itself)
+      survived: line 62: `2` -> `3`  [undecided whether the change matters]
+   tests: 200 passed (347 inputs tried)
+
+main  [proved] -> PROVED
+   obligations: 4/4 proved by Z3, 2 of those also by cvc5
+      cvc5 says unknown: precondition of 'binary_search' (line 77): sorted(a)
+      cvc5 says unknown: precondition of 'binary_search' (line 78): sorted(a)
+   independent bounded re-check (loops unrolled 4 times): holds
+   tests: 200 passed (200 inputs tried)
+
+ledger written to examples/loops.ledger.json
+[exit 0]
+
+$ yor check examples/overflow.yor
+yor check overflow.yor  (z3 5.5.0)
+
+abs64_buggy  [proved] -> FAILED
+   FAILED: no i64 overflow (line 8): -x
+      counterexample: x = -9223372036854775808
+      confirmed by running it: i64 overflow in 'abs64_buggy' at line 8
+   obligations: 2/3 proved by Z3, 2 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): fails
+   test failed: i64 overflow in 'abs64_buggy' at line 8 with x = -9223372036854775808
+      value 9223372036854775808 does not fit in i64
+
+abs64  [proved] -> PROVED
+   obligations: 5/5 proved by Z3, 5 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   contract strength: 3/5 broken bodies rejected (3 by the ensures itself)
+      survived: line 18: `<` -> `<=` in `x < 0`  [harmless: same behavior on every input]
+      survived: line 18: `0` -> `1`  [harmless: same behavior on every input]
+   tests: 200 passed (209 inputs tried)
+
+ledger written to examples/overflow.ledger.json
+[exit 1]
+
+$ yor check examples/weak_invariant.yor
+yor check weak_invariant.yor  (z3 5.5.0)
+
+count_up  [proved] -> FAILED
+   FAILED: ensures (line 6): result == n
+      counterexample: n = 0
+      at that point:  i = 1
+      not reproduced by running it: the inputs run fine, so a loop invariant or a callee's contract is probably too weak to prove this
+   obligations: 4/5 proved by Z3, 4 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   tests: 200 passed (408 inputs tried, 12 too slow to finish, not counted)
+
+ledger written to examples/weak_invariant.ledger.json
+[exit 1]
+
+$ yor check examples/misleading.yor
+yor check misleading.yor  (z3 5.5.0)
+
+vacuous  [proved] -> VACUOUS
+   obligations: 1/1 proved by Z3, 1 of those also by cvc5
+   requires can never be met: every ensures holds vacuously
+   ensures holds for every possible result: it promises nothing
+   independent bounded re-check (loops unrolled 4 times): holds
+   contract strength: 0/1 broken bodies rejected (0 by the ensures itself)
+      survived: line 9: `0` -> `1`  [harmless: same behavior on every input]
+   tests: 0 passed (5000 inputs tried)
+
+says_nothing  [proved] -> PROVED
+   obligations: 1/1 proved by Z3, 1 of those also by cvc5
+   ensures holds for every possible result: it promises nothing
+   independent bounded re-check (loops unrolled 4 times): holds
+   contract strength: 0/3 broken bodies rejected (0 by the ensures itself)
+      survived: line 16: `return x * 2` -> `return 0`  [contract gap: behaves differently on x = 1]
+      survived: line 16: `*` -> `+` in `x * 2`  [contract gap: behaves differently on x = 3]
+      survived: line 16: `2` -> `3`  [contract gap: behaves differently on x = 1]
+   tests: 200 passed (200 inputs tried)
+
+double_weak  [proved] -> PROVED
+   obligations: 1/1 proved by Z3, 1 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   contract strength: 0/2 broken bodies rejected (0 by the ensures itself)
+      survived: line 24: `return x + x` -> `return 0`  [contract gap: behaves differently on x = 1]
+      survived: line 24: `+` -> `-` in `x + x`  [contract gap: behaves differently on x = 1]
+   tests: 200 passed (367 inputs tried)
+
+ledger written to examples/misleading.ledger.json
+[exit 1]
+
+$ yor check examples/adoption.yor
+yor check adoption.yor  (z3 5.5.0)
+
+isqrt  [trusted] -> ASSUMED
+   tests: 200 passed (386 inputs tried, 8 too slow to finish, not counted)
+   rests on trusted: isqrt
+
+roomy_side  [proved] -> PROVED
+   obligations: 3/3 proved by Z3, 3 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   contract strength: 2/3 broken bodies rejected (2 by the ensures itself)
+      survived: line 23: `1` -> `2`  [contract gap: behaves differently on n = 0]
+   tests: 200 passed (425 inputs tried, 11 too slow to finish, not counted)
+   rests on trusted: isqrt
+
+clamp  [tested] -> TESTED
+   tests: 200 passed (387 inputs tried)
+
+describe  [draft] -> DRAFT
+   tests: 200 passed (200 inputs tried)
+
+ledger written to examples/adoption.ledger.json
+[exit 0]
+
+$ yor check examples/refuted_assumption.yor
+yor check refuted_assumption.yor  (z3 5.5.0)
+
+halve  [trusted] -> ASSUMPTION REFUTED
+   test failed: postcondition in 'halve' at line 4 with x = 7
+      ensures result * 2 == x is false for x = 7, result = 3
+   rests on trusted: halve
+
+ledger written to examples/refuted_assumption.ledger.json
+[exit 1]
+
+$ yor check examples/corners.yor
+yor check corners.yor  (z3 5.5.0)
+
+ratio_buggy  [proved] -> FAILED
+   FAILED: ensures is well-defined: no division by zero (line 7): y
+      counterexample: x = 0, y = 0
+      confirmed by running it: division by zero in 'ratio_buggy' at line 7
+   FAILED: ensures (line 7): result == x / y
+      counterexample: x = 0, y = 0
+      confirmed by running it: division by zero in 'ratio_buggy' at line 7
+   obligations: 3/5 proved by Z3, 3 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): fails
+   tests: 200 passed (206 inputs tried)
+
+first_positive_buggy  [proved] -> FAILED
+   FAILED: requires is well-defined: index in bounds (line 15): a[0]
+      counterexample: a = []
+      confirmed by running it: index out of bounds in 'first_positive_buggy' at line 15
+   FAILED: index in bounds (line 18): a[0]
+      counterexample: a = []
+      confirmed by running it: index out of bounds in 'first_positive_buggy' at line 15
+   obligations: 1/3 proved by Z3, 1 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): fails
+   tests: 200 passed (757 inputs tried)
+
+at  [pure] -> DEFINITION
+uses_at_buggy  [proved] -> FAILED
+   FAILED: ensures is well-defined: index in bounds (line 22): a[i]
+      counterexample: a = [0]
+      at that point:  i = 1
+      confirmed by running it: index out of bounds in 'at' at line 22
+   FAILED: ensures (line 26): result == at(a, len(a))
+      counterexample: a = [2]
+      confirmed by running it: index out of bounds in 'at' at line 22
+   obligations: 1/3 proved by Z3, 1 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): fails
+   test failed: index out of bounds in 'at' at line 22 with a = [-5]
+      index 1 with length 1
+
+ratio  [proved] -> PROVED
+   obligations: 3/3 proved by Z3, 3 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   contract strength: 1/1 broken bodies rejected (1 by the ensures itself)
+   tests: 200 passed (202 inputs tried)
+
+first_positive  [proved] -> PROVED
+   obligations: 3/3 proved by Z3, 3 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   contract strength: 2/2 broken bodies rejected (2 by the ensures itself)
+   tests: 200 passed (704 inputs tried)
+
+is_even  [proved] -> PROVED
+   obligations: 6/6 proved by Z3, 6 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   contract strength: 5/5 broken bodies rejected (4 by the ensures itself)
+   tests: 200 passed (545 inputs tried, 77 too slow to finish, not counted)
+
+is_odd  [proved] -> PROVED
+   obligations: 6/6 proved by Z3, 6 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   contract strength: 5/5 broken bodies rejected (4 by the ensures itself)
+   tests: 200 passed (526 inputs tried, 72 too slow to finish, not counted)
+
+ledger written to examples/corners.ledger.json
+[exit 1]
+
+$ yor check examples/resources.yor
+yor check resources.yor  (z3 5.5.0)
+
+sum_to  [proved] -> PROVED
+   obligations: 13/13 proved by Z3, 13 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   contract strength: 9/9 broken bodies rejected (1 by the ensures itself)
+   tests: 200 passed (424 inputs tried, 18 too slow to finish, not counted)
+
+pow2  [proved] -> PROVED
+   obligations: 8/8 proved by Z3, 8 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   contract strength: 7/10 broken bodies rejected (2 by the ensures itself)
+      survived: line 31: `1` -> `2`  [contract gap: behaves differently on n = 0]
+      survived: line 32: `*` -> `+` in `2 * pow2(n - 1)`  [contract gap: behaves differently on n = 1]
+      survived: line 32: `2` -> `3`  [contract gap: behaves differently on n = 1]
+   tests: 200 passed (550 inputs tried)
+
+pairs_buggy  [proved] -> FAILED
+   FAILED: steps bound (line 36): 2 * n
+      counterexample: n = 10
+      at that point:  c = 100, i = 10
+      confirmed by running it: steps bound in 'pairs_buggy' at line 36
+   obligations: 17/18 proved by Z3, 17 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   test failed: steps bound in 'pairs_buggy' at line 36 with n = 2
+      took 6 steps, bound is 4
+
+pairs  [proved] -> PROVED
+   obligations: 18/18 proved by Z3, 18 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   contract strength: 14/14 broken bodies rejected (1 by the ensures itself)
+   tests: 200 passed (454 inputs tried, 64 too slow to finish, not counted)
+
+main  [proved] -> PROVED
+   obligations: 7/7 proved by Z3, 7 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   tests: 200 passed (200 inputs tried)
+
+ledger written to examples/resources.ledger.json
+[exit 1]
+
+$ yor check examples/secret.yor
+yor check secret.yor  (z3 5.5.0)
+
+ct_select  [proved] -> PROVED
+   obligations: 5/5 proved by Z3, 5 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   contract strength: 4/4 broken bodies rejected (4 by the ensures itself)
+   tests: 200 passed (3086 inputs tried)
+   secrets: no branch, index, division or print depends on a secret parameter (source level)
+
+ct_equal  [proved] -> PROVED
+   obligations: 1/1 proved by Z3, 1 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   contract strength: 1/1 broken bodies rejected (1 by the ensures itself)
+   tests: 200 passed (200 inputs tried)
+   secrets: no branch, index, division or print depends on a secret parameter (source level)
+
+ledger written to examples/secret.ledger.json
+[exit 0]
+
+$ yor check examples/compiled.yor
+yor check compiled.yor  (z3 5.5.0)
+
+max  [proved] -> PROVED
+   obligations: 4/4 proved by Z3, 4 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   contract strength: 3/4 broken bodies rejected (3 by the ensures itself)
+      survived: line 8: `<` -> `<=` in `x < y`  [harmless: same behavior on every input]
+   tests: 200 passed (200 inputs tried)
+
+clamp  [proved] -> PROVED
+   obligations: 6/6 proved by Z3, 6 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   contract strength: 5/7 broken bodies rejected (5 by the ensures itself)
+      survived: line 17: `<` -> `<=` in `x < lo`  [harmless: same behavior on every input]
+      survived: line 18: `>` -> `>=` in `x > hi`  [harmless: same behavior on every input]
+   tests: 200 passed (387 inputs tried)
+
+mod_pos  [proved] -> PROVED
+   obligations: 4/4 proved by Z3, 4 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   contract strength: 1/1 broken bodies rejected (1 by the ensures itself)
+   tests: 200 passed (390 inputs tried)
+
+sum_to  [proved] -> PROVED
+   obligations: 15/15 proved by Z3, 15 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   contract strength: 9/9 broken bodies rejected (1 by the ensures itself)
+   tests: 200 passed (570 inputs tried, 66 too slow to finish, not counted)
+
+is_even  [proved] -> PROVED
+   obligations: 8/8 proved by Z3, 8 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   contract strength: 5/5 broken bodies rejected (4 by the ensures itself)
+   tests: 200 passed (545 inputs tried, 77 too slow to finish, not counted)
+
+is_odd  [proved] -> PROVED
+   obligations: 8/8 proved by Z3, 8 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   contract strength: 5/5 broken bodies rejected (4 by the ensures itself)
+   tests: 200 passed (526 inputs tried, 72 too slow to finish, not counted)
+
+main  [proved] -> PROVED
+   obligations: 12/12 proved by Z3, 12 of those also by cvc5
+   independent bounded re-check (loops unrolled 4 times): holds
+   tests: 200 passed (200 inputs tried)
+
+ledger written to examples/compiled.ledger.json
+[exit 0]
+
+$ yor check examples/claim_error.yor
+examples/claim_error.yor: line 4: proved fn 'uses_helper' calls draft fn 'helper'. A claim can't be stronger than what it rests on: upgrade 'helper' or downgrade 'uses_helper'.
+[exit 2]
+
+$ yor check examples/effect_error.yor
+examples/effect_error.yor: line 6: 'quiet' calls io function 'log' but isn't marked io
+[exit 2]
+
+$ yor check examples/secret_error.yor
+examples/secret_error.yor: line 3: 'leaky_select' branches on a secret value; that leaks it through timing
+[exit 2]
+
+$ yor check examples/secret_error2.yor
+examples/secret_error2.yor: line 6: 'leaky_lookup' indexes an array with a secret value; that leaks it through memory access
+[exit 2]
+

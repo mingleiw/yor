@@ -1,0 +1,8 @@
+// Printing is an effect. A function that prints must say so with io,
+// and a function without io can't call one that has it.
+fn log(x: int) io { print(x); }
+
+fn quiet(x: int) -> int {
+  log(x);
+  return x;
+}

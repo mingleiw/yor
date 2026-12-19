@@ -1,0 +1,462 @@
+"""Bounded symbolic execution of yor source, written apart from verify.py.
+
+verify.py proves functions for all inputs, using invariants. This module
+runs a function body with loops unrolled K times and no invariants, merging
+paths into one formula per output. It is a second, independent encoding of
+yor's semantics, used three ways:
+
+  * a bounded re-check of every proved function (it must find no
+    counterexample among runs of at most K loop iterations),
+  * telling equivalent mutants (harmless) from contract gaps,
+  * the source side of the compiler's translation validation.
+
+Calls are uninterpreted functions of their arguments (so two versions of
+a body that make the same calls compare equal), constrained by the
+callee's contract when asked."""
+from __future__ import annotations
+
+import itertools
+
+import z3
+
+from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call,
+                   Quant, ArrLit, ArrRepeat, Let, Assign, AssignIndex, If, While, Return, Assert,
+                   Print, ExprStmt, INT, I64, BOOL, ARR, VOID, YorError)
+
+I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
+_ids = itertools.count()
+OUT = z3.SeqSort(z3.IntSort())
+OUTBV = z3.SeqSort(z3.BitVecSort(64))
+MINBV = z3.BitVecVal(-(2 ** 63), 64)
+
+
+def _n(base):
+    return f"sx_{base}_{next(_ids)}"
+
+
+def sym(ty, name):
+    if ty in (INT, I64):
+        return z3.Int(name)
+    if ty == BOOL:
+        return z3.Bool(name)
+    if ty == ARR:
+        return (z3.Array(name, z3.IntSort(), z3.IntSort()), z3.Int(name + "_len"))
+    raise YorError(f"no symbol for {ty}")
+
+
+def default(ty):
+    if ty == BOOL:
+        return z3.BoolVal(False)
+    if ty == ARR:
+        return (z3.K(z3.IntSort(), z3.IntVal(0)), z3.IntVal(0))
+    return z3.IntVal(0)
+
+
+def ite(c, a, b):
+    if isinstance(a, tuple):
+        return (z3.If(c, a[0], b[0]), z3.If(c, a[1], b[1]))
+    return z3.If(c, a, b)
+
+
+def flat(v):
+    return list(v) if isinstance(v, tuple) else [v]
+
+
+def sorts(ty):
+    if ty == ARR:
+        return [z3.ArraySort(z3.IntSort(), z3.IntSort()), z3.IntSort()]
+    return [z3.BoolSort() if ty == BOOL else z3.IntSort()]
+
+
+class S:
+    __slots__ = ("env", "active", "returned", "ret", "err", "oob", "pre", "out", "steps", "ovf")
+
+    def copy(self):
+        n = S()
+        for k in S.__slots__:
+            setattr(n, k, getattr(self, k))
+        n.env = dict(self.env)
+        return n
+
+
+def merge(c, a: S, b: S) -> S:
+    m = S()
+    m.env = {}
+    for k in set(a.env) | set(b.env):
+        if k in a.env and k in b.env:
+            m.env[k] = ite(c, a.env[k], b.env[k])
+        else:
+            m.env[k] = a.env.get(k, b.env.get(k))
+    for k in ("active", "returned", "err", "oob", "pre", "out", "steps", "ovf"):
+        m.__setattr__(k, z3.If(c, getattr(a, k), getattr(b, k)))
+    m.ret = ite(c, a.ret, b.ret)
+    return m
+
+
+class SX:
+    def __init__(self, prog: Program, fn: Fn, K: int = 4, body=None, params=None, contracts=True,
+                 bv: bool = False):
+        """bv=True runs integers as 64-bit words, with `ovf` set whenever a
+        step's mathematical result would not fit. Whenever ovf stays false,
+        every word equals the mathematical integer, so this is the source
+        semantics restricted to runs that fit in 64 bits: exactly what the
+        compiled code can promise."""
+        self.prog, self.fn, self.K = prog, fn, K
+        self.bv = bv
+        self.body = fn.body if body is None else body
+        self.contracts = contracts
+        self.facts = []
+        self.params = params or {p: sym(t, _n(p)) for p, t in fn.params}
+
+    def srt(self, ty):
+        if self.bv and ty in (INT, I64):
+            return [z3.BitVecSort(64)]
+        return sorts(ty)
+
+    def uf(self, callee: Fn, suffix: str, ret_sort):
+        dom = [s for _, t in callee.params for s in self.srt(t)]
+        return z3.Function(f"call_{callee.name}_{suffix}", *dom, ret_sort)
+
+    def run(self):
+        st = S()
+        st.env = dict(self.params)
+        st.active, st.returned, st.err, st.oob, st.pre = (z3.BoolVal(True), z3.BoolVal(False),
+                                                          z3.BoolVal(False), z3.BoolVal(False), z3.BoolVal(False))
+        st.ret = default(self.fn.ret) if self.fn.ret != VOID else z3.IntVal(0)
+        if self.bv and self.fn.ret in (INT, I64):
+            st.ret = z3.BitVecVal(0, 64)
+        st.out = z3.Empty(OUTBV if self.bv else OUT)
+        st.steps = z3.IntVal(0)
+        st.ovf = z3.BoolVal(False)
+        st = self.block(self.body, st)
+        if self.fn.ret == VOID:
+            st.returned = z3.Or(st.returned, st.active)
+        else:
+            st.err = z3.Or(st.err, st.active)          # fell off the end
+        st.active = z3.BoolVal(False)
+        return st
+
+    def requires(self):
+        return [self.spec(c.expr, dict(self.params)) for c in self.fn.requires]
+
+    def ensures(self, ret):
+        env = dict(self.params)
+        env["\0result"] = ret
+        return [self.spec(c.expr, env) for c in self.fn.ensures]
+
+    def domain(self):
+        out = []
+        for (p, t) in self.fn.params:
+            v = self.params[p]
+            if t == I64:
+                out += [v >= I64_MIN, v <= I64_MAX]
+            if t == ARR:
+                out.append(v[1] >= 0)
+        return out
+
+    # ---- statements
+    def block(self, stmts, st):
+        for s in stmts:
+            st = self.stmt(s, st)
+        return st
+
+    def stmt(self, s, st: S) -> S:
+        if isinstance(s, (Let, Assign)):
+            v = self.ev(s.value, st, st.active)
+            old = st.env.get(s.name)
+            st.env[s.name] = v if old is None else ite(st.active, v, old)
+        elif isinstance(s, AssignIndex):
+            arr, n = st.env[s.name]
+            i = self.ev(s.idx, st, st.active)
+            self.error(st, st.active, z3.Not(z3.And(i >= 0, i < n)))
+            v = self.ev(s.value, st, st.active)
+            st.env[s.name] = (z3.If(st.active, z3.Store(arr, i, v), arr), n)
+        elif isinstance(s, If):
+            c = self.ev(s.cond, st, st.active)
+            a, b = st.copy(), st.copy()
+            a.active = z3.And(st.active, c)
+            b.active = z3.And(st.active, z3.Not(c))
+            a = self.block(s.then, a)
+            b = self.block(s.els, b)
+            st = merge(c, a, b)
+        elif isinstance(s, While):
+            for _ in range(self.K):
+                c = self.ev(s.cond, st, st.active)
+                a = st.copy()
+                a.active = z3.And(st.active, c)
+                a.steps = z3.If(a.active, a.steps + 1, a.steps)
+                a = self.block(s.body, a)
+                b = st.copy()
+                b.active = z3.And(st.active, z3.Not(c))
+                st = merge(c, a, b)
+            c = self.ev(s.cond, st, st.active)
+            st.oob = z3.Or(st.oob, z3.And(st.active, c))
+            st.active = z3.And(st.active, z3.Not(c))
+        elif isinstance(s, Return):
+            v = self.ev(s.value, st, st.active) if s.value is not None else st.ret
+            st.ret = ite(st.active, v, st.ret)
+            st.returned = z3.Or(st.returned, st.active)
+            st.active = z3.BoolVal(False)
+        elif isinstance(s, Assert):
+            c = self.spec(s.cond, st.env)
+            st.err = z3.Or(st.err, z3.And(st.active, z3.Not(c)))
+        elif isinstance(s, Print):
+            v = self.ev(s.value, st, st.active)
+            one, zero = (z3.BitVecVal(1, 64), z3.BitVecVal(0, 64)) if self.bv else (z3.IntVal(1), z3.IntVal(0))
+            item = z3.If(v, one, zero) if z3.is_bool(v) else v
+            st.out = z3.If(st.active, z3.Concat(st.out, z3.Unit(item)), st.out)
+        elif isinstance(s, ExprStmt):
+            self.ev(s.expr, st, st.active)
+        else:
+            raise YorError(f"symexec: unsupported {type(s).__name__}", s.line)
+        return st
+
+    def error(self, st, guard, cond):
+        st.err = z3.Or(st.err, z3.And(guard, cond))
+
+    # ---- expressions (code); guard = the condition under which this runs
+    def ev(self, e, st: S, g):
+        sub = lambda x, gg=g: self.ev(x, st, gg)
+        if isinstance(e, IntLit):
+            if self.bv:
+                if not I64_MIN <= e.value <= I64_MAX:
+                    raise YorError("literal does not fit in 64 bits", e.line)
+                return z3.BitVecVal(e.value, 64)
+            return z3.IntVal(e.value)
+        if isinstance(e, BoolLit):
+            return z3.BoolVal(e.value)
+        if isinstance(e, Var):
+            return st.env[e.name]
+        if isinstance(e, Unary):
+            if self.bv and e.op == "-" and isinstance(e.arg, IntLit):
+                return z3.BitVecVal(-e.arg.value, 64)
+            v = sub(e.arg)
+            if e.op == "!":
+                return z3.Not(v)
+            if self.bv:
+                st.ovf = z3.Or(st.ovf, z3.And(g, v == MINBV))
+                return -v
+            return self.rng(-v, e, st, g)
+        if isinstance(e, Binary):
+            op = e.op
+            if op == "&&":
+                a = sub(e.left)
+                return z3.And(a, sub(e.right, z3.And(g, a)))
+            if op == "||":
+                a = sub(e.left)
+                return z3.Or(a, sub(e.right, z3.And(g, z3.Not(a))))
+            a, b = sub(e.left), sub(e.right)
+            if op == "==": return a == b
+            if op == "!=": return a != b
+            if op == "<": return a < b
+            if op == "<=": return a <= b
+            if op == ">": return a > b
+            if op == ">=": return a >= b
+            if self.bv:
+                return self.bv_arith(op, a, b, st, g)
+            if op in ("/", "%"):
+                self.error(st, g, b == 0)
+                return self.rng(a / b if op == "/" else a % b, e, st, g)
+            if op == "+": return self.rng(a + b, e, st, g)
+            if op == "-": return self.rng(a - b, e, st, g)
+            if op == "*": return self.rng(a * b, e, st, g)
+        if isinstance(e, Index):
+            arr, n = sub(e.arr)
+            i = sub(e.idx)
+            self.error(st, g, z3.Not(z3.And(i >= 0, i < n)))
+            return z3.Select(arr, i)
+        if isinstance(e, Len):
+            return sub(e.arr)[1]
+        if isinstance(e, ArrLit):
+            arr = z3.K(z3.IntSort(), z3.IntVal(0))
+            for i, x in enumerate(e.elems):
+                arr = z3.Store(arr, i, sub(x))
+            return (arr, z3.IntVal(len(e.elems)))
+        if isinstance(e, ArrRepeat):
+            v, n = sub(e.value), sub(e.count)
+            self.error(st, g, n < 0)
+            return (z3.K(z3.IntSort(), v), n)
+        if isinstance(e, Call):
+            return self.call(e, st, g)
+        raise YorError(f"symexec: unsupported {type(e).__name__}", e.line)
+
+    def bv_arith(self, op, a, b, st, g):
+        if op == "+":
+            r = a + b
+            st.ovf = z3.Or(st.ovf, z3.And(g, (a < 0) == (b < 0), (r < 0) != (a < 0)))
+            return r
+        if op == "-":
+            r = a - b
+            st.ovf = z3.Or(st.ovf, z3.And(g, (a < 0) != (b < 0), (r < 0) != (a < 0)))
+            return r
+        if op == "*":
+            r = a * b
+            st.ovf = z3.Or(st.ovf, z3.And(g, z3.Not(z3.BVMulNoOverflow(a, b, signed=True))))
+            return r
+        # Euclidean division on words: truncated quotient, then fix a negative remainder
+        self.error(st, g, b == 0)
+        st.ovf = z3.Or(st.ovf, z3.And(g, a == MINBV, b == -1))
+        q, r = a / b, z3.SRem(a, b)
+        neg = r < 0
+        q2 = z3.If(neg, z3.If(b > 0, q - 1, q + 1), q)
+        r2 = z3.If(neg, z3.If(b > 0, r + b, r - b), r)
+        return q2 if op == "/" else r2
+
+    def rng(self, v, e, st, g):
+        if e.ty == I64:
+            self.error(st, g, z3.Or(v < I64_MIN, v > I64_MAX))
+        return v
+
+    def call(self, e: Call, st: S, g):
+        callee = self.prog.fns[e.name]
+        args = [self.ev(a, st, g) for a in e.args]
+        if callee.status == "pure":
+            env = {p: a for (p, _), a in zip(callee.params, args)}
+            return self.spec(callee.pure_body, env)
+        flat_args = [x for a in args for x in flat(a)]
+        cenv = {p: a for (p, _), a in zip(callee.params, args)}
+        if self.contracts:
+            req = [self.spec(c.expr, cenv) for c in callee.requires]
+            if req:
+                st.pre = z3.Or(st.pre, z3.And(g, z3.Not(z3.And(*req))))
+        outs = OUTBV if self.bv else OUT
+        if callee.io:
+            eff = self.uf(callee, "out", outs)(*flat_args) if flat_args else z3.Const(f"call_{callee.name}_out", outs)
+            st.out = z3.If(g, z3.Concat(st.out, eff), st.out)
+        if not self.bv:
+            cost = self.uf(callee, "steps", z3.IntSort())(*flat_args) if flat_args else z3.Int(f"call_{callee.name}_steps")
+            st.steps = z3.If(g, st.steps + 1 + cost, st.steps)
+        if callee.ret == VOID:
+            return None
+        if callee.ret == ARR:
+            fa = self.uf(callee, "ret", sorts(ARR)[0])
+            fl = self.uf(callee, "retlen", z3.IntSort())
+            r = (fa(*flat_args), fl(*flat_args)) if flat_args else (z3.Const(f"call_{callee.name}_ret", sorts(ARR)[0]),
+                                                                    z3.Int(f"call_{callee.name}_retlen"))
+        else:
+            srt = self.srt(callee.ret)[0]
+            r = self.uf(callee, "ret", srt)(*flat_args) if flat_args else z3.Const(f"call_{callee.name}_ret", srt)
+        if self.contracts:
+            renv = dict(cenv)
+            renv["\0result"] = r
+            ens = [self.spec(c.expr, renv) for c in callee.ensures]
+            req = [self.spec(c.expr, cenv) for c in callee.requires]
+            if callee.ret == I64:
+                ens += [r >= I64_MIN, r <= I64_MAX]
+            if ens:
+                self.facts.append(z3.Implies(z3.And(*req) if req else z3.BoolVal(True), z3.And(*ens)))
+        return r
+
+    # ---- contracts (no error tracking; well-definedness is verify.py's job)
+    def spec(self, e, env):
+        sub = lambda x: self.spec(x, env)
+        if isinstance(e, IntLit):
+            return z3.IntVal(e.value)
+        if isinstance(e, BoolLit):
+            return z3.BoolVal(e.value)
+        if isinstance(e, Var):
+            return env[e.name]
+        if isinstance(e, Result):
+            return env["\0result"]
+        if isinstance(e, Steps):
+            return env.get("\0steps", z3.IntVal(0))
+        if isinstance(e, Unary):
+            v = sub(e.arg)
+            return z3.Not(v) if e.op == "!" else -v
+        if isinstance(e, Binary):
+            a, b = sub(e.left), sub(e.right)
+            return {"&&": lambda: z3.And(a, b), "||": lambda: z3.Or(a, b), "==>": lambda: z3.Implies(a, b),
+                    "==": lambda: a == b, "!=": lambda: a != b, "<": lambda: a < b, "<=": lambda: a <= b,
+                    ">": lambda: a > b, ">=": lambda: a >= b, "+": lambda: a + b, "-": lambda: a - b,
+                    "*": lambda: a * b, "/": lambda: a / b, "%": lambda: a % b}[e.op]()
+        if isinstance(e, Index):
+            return z3.Select(sub(e.arr)[0], sub(e.idx))
+        if isinstance(e, Len):
+            return sub(e.arr)[1]
+        if isinstance(e, Quant):
+            k = z3.Int(_n(e.var))
+            inner = dict(env)
+            inner[e.var] = k
+            lo, hi = sub(e.lo), sub(e.hi)
+            body = self.spec(e.body, inner)
+            rng = z3.And(lo <= k, k < hi)
+            return z3.ForAll([k], z3.Implies(rng, body)) if e.kind == "forall" else z3.Exists([k], z3.And(rng, body))
+        if isinstance(e, Call):
+            callee = self.prog.fns[e.name]
+            cenv = {p: sub(a) for (p, _), a in zip(callee.params, e.args)}
+            return self.spec(callee.pure_body, cenv)
+        if isinstance(e, ArrLit):
+            arr = z3.K(z3.IntSort(), z3.IntVal(0))
+            for i, x in enumerate(e.elems):
+                arr = z3.Store(arr, i, sub(x))
+            return (arr, z3.IntVal(len(e.elems)))
+        raise YorError(f"symexec: unsupported in contract {type(e).__name__}", e.line)
+
+
+def same_value(ty, a, b):
+    if ty == ARR:
+        k = z3.Int(_n("k"))
+        return z3.And(a[1] == b[1], z3.ForAll([k], z3.Implies(z3.And(0 <= k, k < a[1]),
+                                                               z3.Select(a[0], k) == z3.Select(b[0], k))))
+    return a == b
+
+
+def model_inputs(m, fn, params):
+    out = {}
+    for p, t in fn.params:
+        v = params[p]
+        if t == ARR:
+            n = max(0, min(m.eval(v[1], model_completion=True).as_long(), 24))
+            out[p] = [m.eval(z3.Select(v[0], i), model_completion=True).as_long() for i in range(n)]
+        else:
+            r = m.eval(v, model_completion=True)
+            out[p] = z3.is_true(r) if z3.is_bool(r) else r.as_long()
+    return out
+
+
+def bounded_check(prog: Program, fn: Fn, K: int = 4, timeout_ms: int = 10000):
+    """Independent bounded re-check of a proved function: among runs with at
+    most K iterations of each loop, no error, no broken call precondition,
+    and the ensures holds. Returns (status, counterexample)."""
+    sx = SX(prog, fn, K)
+    st = sx.run()
+    s = z3.Solver()
+    s.set("timeout", timeout_ms)
+    s.add(*sx.domain(), *sx.requires(), *sx.facts)
+    s.add(z3.Not(st.oob))
+    bad = [st.err, st.pre]
+    if fn.ensures:
+        bad.append(z3.And(st.returned, z3.Not(z3.And(*sx.ensures(st.ret)))))
+    s.add(z3.Or(*bad))
+    r = s.check()
+    if r == z3.unsat:
+        return "holds", None
+    if r == z3.sat:
+        return "fails", model_inputs(s.model(), fn, sx.params)
+    return "unknown", None
+
+
+def equivalent(prog: Program, fn: Fn, body_a, body_b, K: int = 4, timeout_ms: int = 5000):
+    """Do two bodies behave the same on every input that meets requires,
+    for runs of at most K loop iterations? Returns ('equivalent', None),
+    ('different', inputs) or ('unknown', None)."""
+    a = SX(prog, fn, K, body=body_a, contracts=True)
+    sa = a.run()
+    b = SX(prog, fn, K, body=body_b, params=a.params, contracts=True)
+    sb = b.run()
+    s = z3.Solver()
+    s.set("timeout", timeout_ms)
+    s.add(*a.domain(), *a.requires(), *a.facts, *b.facts)
+    s.add(z3.Not(sa.oob), z3.Not(sb.oob), z3.Not(sa.err), z3.Not(sa.pre))
+    differ = [sb.err, sb.pre, sa.returned != sb.returned, sa.out != sb.out]
+    if fn.ret != VOID:
+        differ.append(z3.Not(same_value(fn.ret, sa.ret, sb.ret)))
+    s.add(z3.Or(*differ))
+    r = s.check()
+    if r == z3.unsat:
+        return "equivalent", None
+    if r == z3.sat:
+        m = s.model()
+        inputs = model_inputs(m, fn, a.params)
+        return "different", inputs
+    return "unknown", None

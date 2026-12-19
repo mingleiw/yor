@@ -1,0 +1,6 @@
+__pycache__/
+*.ledger.json
+*.done.json
+*.build.json
+examples/*.s
+examples/*.bin

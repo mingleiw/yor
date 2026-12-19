@@ -1,0 +1,4 @@
+#!/bin/sh
+# yor launcher: runs the yorc package that sits next to this script
+here="$(cd "$(dirname "$0")" && pwd)"
+exec python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from yorc.cli import main; sys.exit(main(sys.argv[2:]))' "$here" "$@"

@@ -1,0 +1,25 @@
+// Three contracts that look fine and promise little. yor flags each.
+
+// The requires can never be met, so every caller is impossible
+// and the ensures holds vacuously.
+proved fn vacuous(x: int) -> int
+  requires x > 10 && x < 5
+  ensures result == 42
+{
+  return 0;
+}
+
+// The ensures is true whatever the function returns.
+proved fn says_nothing(x: int) -> int
+  ensures result == result || x > 0
+{
+  return x * 2;
+}
+
+// The ensures is real but weak: wrong bodies still meet it.
+proved fn double_weak(x: int) -> int
+  requires x >= 0
+  ensures result >= 0
+{
+  return x + x;
+}

@@ -27,7 +27,7 @@ TRUSTED_BASE = [
 ]
 
 NOT_PROVED = [
-    "machine code: that is `yor build`'s job, and it checks loops only up to a bound",
+    "machine code: that is `yor build`'s job (it checks every compiled function for loops of any length)",
     "time in CPU cycles, caches or speculative execution: bounds are in steps and stack frames",
     "that the contracts say what you meant: read them, or run `yor explain`",
     "that trusted functions meet their contracts: those are assumptions",

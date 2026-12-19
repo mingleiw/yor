@@ -1,3 +1,17 @@
+$ python3 -m unittest discover -s tests -v
+test_assembler_output_matches_and_tampering_is_caught (test_compiler_unbounded.Binary.test_assembler_output_matches_and_tampering_is_caught) ... /mnt/attach/project-files/yor-swarm/compiler/tests/test_compiler_unbounded.py:193: ResourceWarning: unclosed file <_io.BufferedReader name='/tmp/tmpzydwliw9/a.bin'>
+  data = bytearray(open(exe, "rb").read())
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_binaries_agree_with_the_interpreter_on_arrays (test_compiler_unbounded.Binary.test_binaries_agree_with_the_interpreter_on_arrays) ... ok
+test_abort_where_the_source_does_not_fail_is_caught (test_compiler_unbounded.Unbounded.test_abort_where_the_source_does_not_fail_is_caught) ... ok
+test_arrays_and_nested_loops_validate (test_compiler_unbounded.Unbounded.test_arrays_and_nested_loops_validate) ... ok
+test_bug_after_many_iterations_is_caught (test_compiler_unbounded.Unbounded.test_bug_after_many_iterations_is_caught) ... ok
+test_loops_example_validates (test_compiler_unbounded.Unbounded.test_loops_example_validates) ... ok
+test_missing_bounds_check_is_caught (test_compiler_unbounded.Unbounded.test_missing_bounds_check_is_caught) ... ok
+test_missing_copy_is_caught (test_compiler_unbounded.Unbounded.test_missing_copy_is_caught) ... ok
+test_returning_a_parameter_copies_it (test_compiler_unbounded.Unbounded.test_returning_a_parameter_copies_it) ... ok
+test_secret_check_in_a_loop (test_compiler_unbounded.Unbounded.test_secret_check_in_a_loop) ... ok
 test_build_needs_done (test_limits.Build.test_build_needs_done) ... ok
 test_full_build_runs_on_the_cpu (test_limits.Build.test_full_build_runs_on_the_cpu) ... ok
 test_catches_a_loop_that_runs_too_long (test_limits.Compiler.test_catches_a_loop_that_runs_too_long) ... ok
@@ -43,6 +57,6 @@ test_refuted_assumption (test_yor.Verdicts.test_refuted_assumption) ... ok
 test_weak_invariant_is_not_reproduced (test_yor.Verdicts.test_weak_invariant_is_not_reproduced) ... ok
 
 ----------------------------------------------------------------------
-Ran 43 tests in 78.318s
+Ran 53 tests in 90.830s
 
 OK

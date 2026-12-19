@@ -28,7 +28,10 @@ wrong or runs the `done` gate. It prints one JSON object:
 | `DONE` | finished; certificate written | `for_human`, `contract_gaps`, `assumptions` |
 
 Every answer has `next`: one sentence saying what to edit now. Exit code is
-0 only for DONE. Add `--text` for a human-readable version.
+0 only for DONE. Add `--text` for a human-readable version, and `--fix` to
+let it insert checked invariants itself. While a verdict fails, `next` skips
+mutation testing and the proof certificate, so a fix round is quick; the
+full gate runs once everything proves.
 
 The other commands, for when you need one part:
 
@@ -51,8 +54,9 @@ heap is full, and 72 at `panic("...")`.
    with loop invariants. Write the invariants you already know a proof needs
    (bounds on the loop variable, what the scanned part satisfies, `len` of
    arrays you build) before the first run: it saves a round trip.
-2. `next F.yor`. Do what `next` says. If `problems[0]` has `suggested_fix`,
-   it was verified by re-running the proof before it was offered: apply it.
+2. `next F.yor --fix`. With `--fix`, yor inserts any loop invariant it found
+   and checked (it re-ran the proof with it) into your file and runs again;
+   `applied_fixes` says what it added. Then do what `next` says.
 3. Repeat 2 until `status` is `DONE`. Then read `for_human` and
    `contract_gaps` (see "Before you report").
 

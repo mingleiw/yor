@@ -1605,8 +1605,8 @@ def sha256(text):
 
 CVC5_SCRIPT = r"""
 import sys, json, cvc5
-def ask(text, exp):
-    tm = cvc5.TermManager(); s = cvc5.Solver(tm); s.setOption("tlimit-per", sys.argv[1])
+def ask(text, exp, limit):
+    tm = cvc5.TermManager(); s = cvc5.Solver(tm); s.setOption("tlimit-per", str(limit))
     if exp:
         s.setOption("arrays-exp", "true")       # needed for constant arrays, slower elsewhere
     sm = cvc5.SymbolManager(tm); ip = cvc5.InputParser(s, sm)
@@ -1620,9 +1620,14 @@ def ask(text, exp):
         elif o and o[0] == "(error": return "error"
 for text in json.load(sys.stdin):
     ans = "error"
-    for exp in (False, True):
+    # constant arrays need the extended array solver; other array VCs sometimes too.
+    # Without arrays at all it only slows things down, so it isn't tried there.
+    first = "as const" in text or "lambda" in text
+    full = int(sys.argv[1])
+    # the retry with the other array solver gets a short limit: when it helps, it helps fast
+    for exp, limit in (((first, full),) if "Array" not in text else ((first, full), (not first, min(full, 3000)))):
         try:
-            ans = ask(text, exp)
+            ans = ask(text, exp, limit)
         except Exception:
             ans = "error"
         if ans in ("sat", "unsat"):
@@ -1648,16 +1653,64 @@ def z3_answer(text, timeout_ms):
     return words[-1] if words and words[-1] in ("sat", "unsat", "unknown") else "error"
 
 
+_Z3_ANSWER = z3_answer
+
+
+def z3_answers(texts, timeout_ms):
+    """z3's answer on each text, a few z3 processes at a time."""
+    z3 = shutil.which("z3")
+    if not z3:
+        return ["missing"] * len(texts)
+    k = max(1, min(4, os.cpu_count() or 1))
+    out = [None] * len(texts)
+    for j in range(0, len(texts), k):
+        batch = []
+        for i in range(j, min(j + k, len(texts))):
+            p = subprocess.Popen([z3, "-in", "-smt2", f"-t:{timeout_ms}"], stdin=subprocess.PIPE,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            p.stdin.write(texts[i])
+            p.stdin.close()
+            batch.append((i, p))
+        for i, p in batch:
+            try:
+                p.wait(timeout=60)
+                words = p.stdout.read().split()
+            except subprocess.TimeoutExpired:
+                p.kill()
+                words = []
+            out[i] = words[-1] if words and words[-1] in ("sat", "unsat", "unknown") else "error"
+    return out
+
+
 def cvc5_answers(texts, timeout_ms):
-    """cvc5's answer on each text, from one separate Python process."""
+    """cvc5's answer on each text, from a few separate Python processes run at
+    once (the answers are independent)."""
     if not texts:
         return []
-    code, out, err = run([sys.executable, "-I", "-c", CVC5_SCRIPT, str(timeout_ms)], json.dumps(texts),
-                         timeout=60 + len(texts) * timeout_ms // 1000)
-    words = out.split()
-    if code != 0 or len(words) != len(texts):
-        return ["missing" if "No module named" in err else "error"] * len(texts)
-    return words
+    k = max(1, min(4, os.cpu_count() or 1, len(texts)))
+    chunks = [list(range(j, len(texts), k)) for j in range(k)]
+    procs = []
+    for c in chunks:
+        p = subprocess.Popen([sys.executable, "-I", "-c", CVC5_SCRIPT, str(timeout_ms)], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        p.stdin.write(json.dumps([texts[i] for i in c]))     # every process gets its work before any is awaited
+        p.stdin.close()
+        procs.append((c, p))
+    out = [None] * len(texts)
+    for c, p in procs:
+        err = ""
+        try:
+            p.wait(timeout=60 + len(c) * 2 * timeout_ms // 1000)
+            o = p.stdout.read()
+        except subprocess.TimeoutExpired:
+            p.kill()
+            o = ""
+        words = o.split()
+        if p.returncode != 0 or len(words) != len(c):
+            words = ["missing" if "No module named" in err else "error"] * len(c)
+        for i, a in zip(c, words):
+            out[i] = a
+    return out
 
 
 def carcara_path():
@@ -1702,9 +1755,15 @@ def close_all(vcs, given, carcara, timeout_ms):
         out.append(d)
         if d.get("proof") != "valid":
             need.append(len(out) - 1)
+    # schedule only: VCs the certificate says cvc5 found hard go first, so cvc5_answers
+    # spreads them evenly over its processes (the answers themselves are re-derived here)
+    hard = [i for i in need if (given.get(vcs[i]["sha256"]) or {}).get("cvc5") not in ("sat", "unsat")]
+    need = hard + [i for i in need if i not in hard]
     answers = cvc5_answers([vcs[i]["smt"] for i in need], timeout_ms)
-    for i, a in zip(need, answers):
-        out[i]["z3"], out[i]["cvc5"] = z3_answer(vcs[i]["smt"], timeout_ms), a
+    zs = z3_answers([vcs[i]["smt"] for i in need], timeout_ms) if z3_answer is _Z3_ANSWER else \
+        [z3_answer(vcs[i]["smt"], timeout_ms) for i in need]
+    for i, a, z in zip(need, answers, zs):
+        out[i]["z3"], out[i]["cvc5"] = z, a
     # z3 proved it and cvc5 could not decide (it did not find a counterexample):
     # closed, but reported, so yor done lists it for a human to look at
     return [("proof" if d.get("proof") == "valid" else

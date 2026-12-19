@@ -191,6 +191,8 @@ def main(argv=None):
                                      "with status ERROR / FIX / NOT_DONE / DONE and the next edit")
     nx.add_argument("file")
     nx.add_argument("--text", action="store_true", help="print for people instead of JSON")
+    nx.add_argument("--fix", action="store_true",
+                    help="insert checked invariant fixes into the file and run again (up to 3 times)")
     nx.add_argument("--timeout-ms", type=int, default=5000)
     nx.add_argument("--cases", type=int, default=200)
     nx.add_argument("--no-cache", action="store_true")

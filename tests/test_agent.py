@@ -206,5 +206,79 @@ proved fn last(a: [int]) -> int
         self.assertTrue(any("more than one result" in h for h in out["for_human"]))
 
 
+COUNT_NO_INV = """
+pure fn count(a: [int], x: int, n: int) -> int
+  requires 0 <= n && n <= len(a)
+  decreases n
+  = if n <= 0 then 0 else count(a, x, n - 1) + (if a[n - 1] == x then 1 else 0);
+
+proved fn count_eq(a: [int], x: int) -> int
+  ensures result == count(a, x, len(a))
+{
+  let c: int = 0;
+  for i in 0..len(a) {
+    if a[i] == x { c = c + 1; }
+  }
+  return c;
+}
+"""
+
+MAX_NO_INV = """
+proved fn max_of(a: [int]) -> int
+  requires len(a) > 0
+  ensures exists k in 0..len(a): result == a[k]
+  ensures forall k in 0..len(a): a[k] <= result
+{
+  let best: int = a[0];
+  let w: int = 0;
+  let i: int = 1;
+  while i < len(a)
+    invariant 1 <= i && i <= len(a)
+    invariant 0 <= w && w < i && best == a[w]
+    decreases len(a) - i
+  {
+    if a[i] > best { best = a[i]; w = i; }
+    i = i + 1;
+  }
+  return best;
+}
+"""
+
+
+class Suggestions(unittest.TestCase):
+    def test_fold_invariant_is_suggested(self):
+        prog = parse(COUNT_NO_INV)
+        rep = gates.check(prog, "c.yor", cases=40, mutants=False)
+        probs = [p for f in report(prog, rep)["functions"] for p in f["problems"]]
+        fixes = [p["suggested_fix"]["invariants"] for p in probs if p.get("suggested_fix")]
+        self.assertIn(["c == count(a, x, i)"], fixes)
+
+    def test_generalized_ensures_is_suggested(self):
+        prog = parse(MAX_NO_INV)
+        rep = gates.check(prog, "m.yor", cases=40, mutants=False)
+        probs = [p for f in report(prog, rep)["functions"] for p in f["problems"]]
+        fixes = [p["suggested_fix"]["invariants"] for p in probs if p.get("suggested_fix")]
+        self.assertTrue(any("forall k in 0..i: a[k] <= best" in f for f in fixes), probs)
+
+    def test_next_fix_inserts_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = write(d, "p.yor", COUNT_NO_INV)
+            r = yor("next", "p.yor", "--fix", "--jobs", "1", cwd=d)
+            out = json.loads(r.stdout)
+            self.assertEqual(out["status"], "DONE", out)
+            self.assertEqual(out["applied_fixes"][0]["invariants"], ["c == count(a, x, i)"])
+            with open(path) as fh:
+                self.assertIn("invariant c == count(a, x, i)", fh.read())
+
+
+class MutantsByRunning(unittest.TestCase):
+    def test_most_mutants_die_by_running(self):
+        prog = parse(MIDPOINT)
+        rep = gates.check(prog, "m.yor", cases=40)
+        muts = rep["functions"]["midpoint"]["strength"]["mutants"]
+        self.assertTrue(any(m.get("by_running") for m in muts), muts)
+        self.assertTrue(any("ensures" in m["killed_by"] for m in muts))
+
+
 if __name__ == "__main__":
     unittest.main()

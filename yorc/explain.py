@@ -407,6 +407,14 @@ def diagnose_obligation(prog: Program, fn: Fn, ob: dict, suggest=True) -> dict:
         p["summary"] = (f"{fn.name}: the solver could not decide `{ob['text']}` ({ob['kind']}, line {ob['line']}) "
                         f"within its time limit.")
         nl = nonlinear_terms(fn)
+        if suggest and fn.body is not None:
+            sug = dg.suggest_invariants(prog, fn, ob, None, None)
+            if sug:
+                s0 = sug[0]
+                p["suggested_fix"] = {"kind": "add_invariant", "loop_line": s0["loop_line"],
+                                      "invariants": s0["add"], "checked": True}
+                p["next_step"] = ("Add the suggested invariant: with it every obligation proves (checked).")
+                return p
         if nl:
             p["nonlinear"] = nl[:4]
             terms = ", ".join(f"`{t}` (line {ln})" for t, ln in nl[:3])

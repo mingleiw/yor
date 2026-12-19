@@ -315,6 +315,96 @@ def _quants(fn: Fn):
     return out
 
 
+def _subst(e, find: str, repl):
+    """Copy of e with every subexpression whose text is `find` replaced by repl."""
+    from .lang import Expr
+    if show(e) == find:
+        return copy.deepcopy(repl)
+    e = copy.copy(e)
+    for k, v in list(vars(e).items()):
+        if isinstance(v, Expr):
+            setattr(e, k, _subst(v, find, repl))
+        elif isinstance(v, list):
+            setattr(e, k, [_subst(x, find, repl) if isinstance(x, Expr) else x for x in v])
+    return e
+
+
+def _subst_quant(e, old: str, new: str):
+    """Rename a quantified variable everywhere it is bound and used."""
+    from .lang import Expr
+    e = copy.copy(e)
+    if isinstance(e, Quant) and e.var == old:
+        e.var = new
+    if isinstance(e, Var) and e.name == old:
+        e.name = new
+        return e
+    for k, v in list(vars(e).items()):
+        if isinstance(v, Expr):
+            setattr(e, k, _subst_quant(v, old, new))
+        elif isinstance(v, list):
+            setattr(e, k, [_subst_quant(x, old, new) if isinstance(x, Expr) else x for x in v])
+    return e
+
+
+def _conj(e):
+    if isinstance(e, Binary) and e.op == "&&":
+        return _conj(e.left) + _conj(e.right)
+    return [e]
+
+
+def generalized_ensures(fn: Fn, loop: While, terms):
+    """The ensures, rewritten as facts about the part of the work the loop has
+    done: `result` becomes an accumulator and a bound the loop runs to (len(a),
+    n) becomes the loop variable. `result == count(a, x, len(a))` gives
+    `c == count(a, x, i)`; `forall k in 0..len(a): a[k] <= result` gives
+    `forall k in 0..i: a[k] <= best`. These are the invariants most proofs
+    of a scanning loop need, so they are tried first."""
+    from .lang import is_arr, modified_vars
+    names = {t.name for t, _ in terms if isinstance(t, Var) and "__" not in t.name}
+    index = sorted({x.name for x in walk_expr(loop.cond) if isinstance(x, Var)} & names)
+    if getattr(loop, "for_var", None) in names:
+        index = [loop.for_var]
+    changed = modified_vars(loop.body) if hasattr(loop, "body") else set()
+    accs = sorted((names & set(changed)) - set(index))
+    bounds = [show(Len(Var(p))) for p, t in fn.params if is_arr(t)] + \
+             [p for p, t in fn.params if t in (INT, I64)]
+    out, seen = [], set()
+
+    def add(c):
+        t = show(c)
+        if t not in seen:
+            seen.add(t)
+            out.append(c)
+    taken = names | {p for p, _ in fn.params}
+
+    def rename_bound(c):
+        # quantified names that clash with a variable get a fresh name (no capture)
+        for q in [x for x in walk_expr(c) if isinstance(x, Quant)]:
+            if q.var in taken:
+                n = 2
+                while f"{q.var}{n}" in taken:
+                    n += 1
+                new = f"{q.var}{n}"
+                c = _subst_quant(c, q.var, new)
+        return c
+    for clause in fn.ensures:
+        for c in _conj(clause.expr):
+            c = rename_bound(c)
+            bound_names = {x.var for x in walk_expr(c) if isinstance(x, Quant)}
+            has_result = any(isinstance(x, Result) for x in walk_expr(c))
+            versions = [_subst(c, "result", Var(w)) for w in accs if w not in bound_names] if has_result else [c]
+            for c1 in versions:
+                txt = show(c1)
+                for b in bounds:
+                    if b in txt:
+                        for v in index:
+                            if v != b and v not in bound_names:
+                                add(_subst(c1, b, Var(v)))
+                if has_result:
+                    add(c1)
+    return out
+
+
 def candidates(prog: Program, fn: Fn, loop: While, samples, bad_env):
     """Simple facts that held at this loop's head on every sampled run and
     are false in the state the prover complained about."""
@@ -335,9 +425,15 @@ def candidates(prog: Program, fn: Fn, loop: While, samples, bad_env):
             return
         cands.append((expr, holds))
 
+    interp0 = Interp(prog, fuel=20_000, check_contracts=False)
+
+    def ev0(c, e):
+        interp0.fuel = 20_000          # per evaluation: one shared budget ran out after a few candidates
+        return bool(interp0.ev(c, dict(e), fn))
+    for g in generalized_ensures(fn, loop, terms):
+        add(g, lambda e, c=g: ev0(c, e))
     # the ensures' quantifiers with one bound replaced by a loop variable:
     # "what the loop has established about the part it has scanned so far"
-    interp0 = Interp(prog, fuel=20_000, check_contracts=False)
     for q in _quants(fn):
         for v, _ in terms:
             if not isinstance(v, Var) or v.name == q.var:
@@ -345,7 +441,7 @@ def candidates(prog: Program, fn: Fn, loop: While, samples, bad_env):
             for cand in (dataclasses.replace(q, lo=Var(v.name)), dataclasses.replace(q, hi=Var(v.name))):
                 if any(isinstance(x, Result) for x in walk_expr(cand)):
                     continue
-                add(cand, lambda e, c=cand: bool(interp0.ev(c, dict(e), fn)))
+                add(cand, lambda e, c=cand: ev0(c, e))
     for i, (a, fa) in enumerate(terms):
         add(Binary(">=", a, IntLit(0)), lambda e, fa=fa: fa(e) >= 0)
         for j, (b, fb) in enumerate(terms):
@@ -365,7 +461,8 @@ def candidates(prog: Program, fn: Fn, loop: While, samples, bad_env):
                 if isinstance(a, Var) and isinstance(b, Var) and a.name != b.name:
                     call = Call(pf.name, [b])
                     add(Binary("==", a, call),
-                        lambda e, fa=fa, fb=fb, pf=pf: fa(e) == interp.call(pf.name, [fb(e)]))
+                        lambda e, fa=fa, fb=fb, pf=pf: (setattr(interp, "fuel", 10_000) or
+                                                         fa(e) == interp.call(pf.name, [fb(e)])))
     return [c for c, _ in cands]
 
 

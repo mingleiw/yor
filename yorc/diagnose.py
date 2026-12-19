@@ -541,7 +541,7 @@ def _failures(prog, fn, body, timeout_ms=3000):
 
 
 def suggest_invariants(prog: Program, fn: Fn, ob: dict, state: dict | None, inputs: dict | None,
-                       max_checks=24):
+                       max_checks=24, budget_s=45.0, check_ms=3000):
     """Look for loop invariants that make every obligation of `fn` prove.
     Returns a list of {loop_line, add: [text], checked: True} (possibly empty)."""
     loops = [s for s in walk_stmts(fn.body) if isinstance(s, While)]
@@ -549,6 +549,8 @@ def suggest_invariants(prog: Program, fn: Fn, ob: dict, state: dict | None, inpu
         return []
     if ob["kind"].startswith("loop") and any(l.line == ob["line"] for l in loops):
         loops = [l for l in loops if l.line == ob["line"]]
+    import time as _time
+    deadline = _time.monotonic() + budget_s     # a search must not hold up the answer for long
     samples = loop_samples(prog, fn)
     bad = None
     if state is not None and inputs is not None:
@@ -565,23 +567,23 @@ def suggest_invariants(prog: Program, fn: Fn, ob: dict, state: dict | None, inpu
         cands = cands[:14]
         # one at a time first: the smallest fix is the most readable
         for c in cands:
-            if checks >= max_checks:
+            if checks >= max_checks or _time.monotonic() > deadline:
                 break
             checks += 1
-            if not _failures(prog, fn, _with_invariants(fn.body, loop.line, [c])):
+            if not _failures(prog, fn, _with_invariants(fn.body, loop.line, [c]), check_ms):
                 out.append({"loop_line": loop.line, "add": [show(c)], "checked": True})
                 return out
         # then all of them together, trimmed to what is needed
-        if cands and checks < max_checks:
+        if cands and checks < max_checks and _time.monotonic() < deadline:
             checks += 1
-            if not _failures(prog, fn, _with_invariants(fn.body, loop.line, cands)):
+            if not _failures(prog, fn, _with_invariants(fn.body, loop.line, cands), check_ms):
                 keep = list(cands)
                 for c in list(cands):
-                    if checks >= max_checks:
+                    if checks >= max_checks or _time.monotonic() > deadline:
                         break
                     trial = [x for x in keep if x is not c]
                     checks += 1
-                    if not _failures(prog, fn, _with_invariants(fn.body, loop.line, trial)):
+                    if not _failures(prog, fn, _with_invariants(fn.body, loop.line, trial), check_ms):
                         keep = trial
                 out.append({"loop_line": loop.line, "add": [show(c) for c in keep], "checked": True})
                 return out

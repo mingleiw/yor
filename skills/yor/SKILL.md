@@ -198,9 +198,20 @@ proved fn occurrences(a: [int], x: int) -> int
   `return true`) comes back `UNKNOWN`: state such promises with
   `exists k in 0..len(a): a[k] == x` instead, and keep the recursive form
   for accumulators.
-- If the proof needs induction the prover can't find (e.g. Kadane against a
-  max over all ranges), make the function `tested fn` with the same
-  `ensures`: every test still checks the result against the reference.
+- For an `exists` in the ensures ("some slice sums to the result"), keep a
+  ghost witness instead of an `exists` invariant: extra variables that record
+  where the witness is (`cl`, the start of the current slice), with a plain
+  equality invariant (`rs(a, cl, i) == cur`). The solver proves equalities;
+  it rarely finds an existential's witness by itself.
+- Where a step needs a recursive definition unfolded once, say it:
+  `assert rs(a, cl, i + 1) == cur + a[i];` just before the step. With ghost
+  witnesses and such asserts, Kadane against a max over all slices proves
+  as a `proved fn`. Use `tested fn` (same `ensures`, every test checks the
+  result) only when the task allows a tested result.
+- Induction: a recursive `proved fn` with
+  `decreases` whose ensures states the fact is a proof by induction
+  (`sq_lemma(x, k)` proving `pow(x, 2 * k) == pow(x * x, k)`); call it where
+  the fact is needed.
 - Tests run up to 5,000,000 steps per input (`--fuel N` on `check`, `test`
   and `run`); a run that allocates more than 10 million array elements is
   counted as too large, not as a failure. Simple bounds in `requires`

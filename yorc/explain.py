@@ -407,8 +407,16 @@ def diagnose_obligation(prog: Program, fn: Fn, ob: dict, suggest=True) -> dict:
         p["summary"] = (f"{fn.name}: the solver could not decide `{ob['text']}` ({ob['kind']}, line {ob['line']}) "
                         f"within its time limit.")
         nl = nonlinear_terms(fn)
+        if "exists" in ob["text"] and ("invariant" in ob["kind"] or ob["kind"] == "ensures"):
+            p["next_step"] = ("Solvers rarely find the witness of an `exists` by themselves. Keep a ghost "
+                              "witness instead: variables that record where it is (e.g. `cl`, the start of the "
+                              "current slice), with a plain equality invariant such as `rs(a, cl, i) == cur`; "
+                              "set them where the value is set. Then the ensures' `exists` follows from the "
+                              "witness at the end.")
+            return p
         if suggest and fn.body is not None:
-            sug = dg.suggest_invariants(prog, fn, ob, None, None)
+            # an undecided function is slow to re-check, so the search gets a short budget
+            sug = dg.suggest_invariants(prog, fn, ob, None, None, max_checks=6, budget_s=20.0, check_ms=1500)
             if sug:
                 s0 = sug[0]
                 p["suggested_fix"] = {"kind": "add_invariant", "loop_line": s0["loop_line"],
@@ -632,6 +640,7 @@ def report(prog: Program, evidence: dict | None = None, only: str | None = None,
     if evidence is None:
         evidence = light_check(prog)
     fns_out = []
+    searches = [0]
     for name, fn in prog.fns.items():
         if only and name != only:
             continue
@@ -644,7 +653,8 @@ def report(prog: Program, evidence: dict | None = None, only: str | None = None,
             if ob["status"] == "proved" or key in seen:
                 continue
             seen.add(key)
-            p = diagnose_obligation(prog, fn, ob, suggest=suggest)
+            p = diagnose_obligation(prog, fn, ob, suggest=suggest and searches[0] < 2)
+            searches[0] += 1        # invariant searches are slow; two per report is plenty
             cause = p.get("what_happens") if p.get("reproduced") else None
             if cause and cause in causes:
                 # same input, same crash: one root cause, reported once

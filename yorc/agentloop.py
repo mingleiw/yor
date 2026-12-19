@@ -41,6 +41,9 @@ HINTS = [
     (r"needs 'decreases' between its signature",
      "A recursive pure fn needs a measure: `pure fn f(a: [int], n: int) -> int requires 0 <= n && n <= len(a) "
      "decreases n = if n <= 0 then 0 else f(a, n - 1) + a[n - 1];`"),
+    (r"pure function '.*' is recursive|recursive.*decreases",
+     "A recursive pure fn needs `decreases` (and usually a `requires` such as `0 <= n && n <= len(a)`), "
+     "written between its signature and `=`; see Executable specs in the skill."),
     (r"mixing int and i64",
      "In code, int and i64 don't mix. Integer literals and literal-only expressions (`-1`, "
      "`0 - 9223372036854775807 - 1`) adapt to i64; anything else needs both sides of the same type. "
@@ -122,16 +125,57 @@ def _blocking_advice(b: str) -> str:
     return "Fix the blocking reason above, then run `yor next` again."
 
 
+def insert_invariants(src: str, loop_line: int, invs: list) -> str | None:
+    """Source with `invariant X` lines added to the loop that starts on
+    loop_line, just before its opening brace; None if the brace isn't found."""
+    lines = src.split("\n")
+    if not 0 < loop_line <= len(lines):
+        return None
+    head = lines[loop_line - 1]
+    indent = head[:len(head) - len(head.lstrip())]
+    for k in range(loop_line - 1, min(len(lines), loop_line + 12)):
+        ln = lines[k]
+        pos = ln.find("{")
+        if pos < 0:
+            continue
+        before, after = ln[:pos].rstrip(), ln[pos:]
+        new = ([before] if before.strip() else []) + [f"{indent}  invariant {i}" for i in invs] + [indent + after]
+        return "\n".join(lines[:k] + new + lines[k + 1:])
+    return None
+
+
 def run(args) -> int:
+    applied = []
+    for _ in range(3 if getattr(args, "fix", False) else 1):
+        code, out = _run_once(args)
+        fx = (out.get("problems") or [{}])[0].get("suggested_fix") if out.get("status") == "FIX" else None
+        if not getattr(args, "fix", False) or not fx:
+            break
+        with open(args.file) as fh:
+            src = fh.read()
+        new = insert_invariants(src, fx["loop_line"], fx["invariants"])
+        if new is None:
+            break
+        with open(args.file, "w") as fh:
+            fh.write(new)
+        applied.append({"loop_line": fx["loop_line"], "invariants": fx["invariants"]})
+    if applied:
+        out["applied_fixes"] = applied
+        out["next"] = (f"I added {sum(len(a['invariants']) for a in applied)} checked invariant(s) to {args.file} "
+                       f"(see applied_fixes). " + out.get("next", ""))
+    if getattr(args, "text", False):
+        print(render(out))
+    else:
+        print(json.dumps(out, indent=2, default=str))
+    return code
+
+
+def _run_once(args):
     path = args.file
     out = {"file": path}
 
     def emit(code):
-        if getattr(args, "text", False):
-            print(render(out))
-        else:
-            print(json.dumps(out, indent=2, default=str))
-        return code
+        return code, out
 
     if not os.path.exists(path):
         out.update(status="ERROR", error=f"no such file: {path}", next=f"Create {path} first.")
@@ -151,10 +195,18 @@ def run(args) -> int:
         return emit(2)
 
     from .cli import make_cache
-    cache = None if args.no_cache else make_cache(args)
+
+    def run_check(full):
+        # fast pass first: proofs and tests only. Mutants and the proof certificate
+        # matter only once the code proves, so a FIX round skips them.
+        args.no_mutants = not full
+        cache = None if args.no_cache else make_cache(args)
+        return gates.check(prog, path, timeout_ms=args.timeout_ms, cases=args.cases, mutants=full,
+                           proofs=full, cache=cache, jobs=args.jobs, fuel=args.fuel)
     try:
-        report = gates.check(prog, path, timeout_ms=args.timeout_ms, cases=args.cases, mutants=True,
-                             proofs=True, cache=cache, jobs=args.jobs, fuel=getattr(args, "fuel", None) or DEFAULT_FUEL)
+        report = run_check(False)
+        if not any(e["verdict"] in BAD for e in report["functions"].values()):
+            report = run_check(True)
     except Exception as ex:
         if type(ex).__name__ != "BrokenProcessPool":
             raise
@@ -224,6 +276,11 @@ def run(args) -> int:
                           for n in weak}
     out["status"] = "NOT_DONE"
     out["next"] = _blocking_advice(out["blocking"][0]) if out["blocking"] else "See blocking."
+    undecided = [m for ms in (out.get("mutants") or {}).values() for m in ms if m["verdict"] == "undecided"]
+    if weak and undecided:
+        out["next"] = ("Most broken bodies were undecided (the solver timed out on them; no test input exposed "
+                       "them), which is not proof of a weak ensures. Check `mutants`: if your ensures already pins "
+                       "the result down, re-run with `--timeout-ms 10000`.")
     return emit(1)
 
 
@@ -245,5 +302,7 @@ def render(o: dict) -> str:
         w.append(f"  blocking: {b}")
     for h in o.get("for_human", []):
         w.append(f"  for a human: {h}")
+    for a in o.get("applied_fixes", []):
+        w.append(f"  applied: loop at line {a['loop_line']}: " + "; ".join("invariant " + i for i in a["invariants"]))
     w.append(f"next: {o.get('next')}")
     return "\n".join(w)

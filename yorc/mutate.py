@@ -145,6 +145,37 @@ def _replace_stmt(stmts, old, new):
     return False
 
 
+RUN_KINDS = {"postcondition": "ensures", "loop invariant": "loop invariant", "termination": "decreases",
+             "precondition": "callee precondition"}
+
+
+def _run_mutant(prog, fn: Fn, body, cases: int = 60):
+    """Property-test the changed body (inputs that meet requires, every
+    contract checked). Returns the kind of obligation a real run breaks, or
+    None. Running first decides most mutants in milliseconds; the solver is
+    asked only about the ones no test input exposes (and on hard specs it
+    often times out on those, which used to leave them undecided)."""
+    import dataclasses
+    from .testing import run_tests
+    try:
+        mfn = dataclasses.replace(fn, body=body)
+        mprog = copy.copy(prog)
+        mprog.fns = dict(prog.fns)
+        mprog.fns[fn.name] = mfn
+        res = run_tests(mprog, mfn, cases=cases, max_attempts=cases * 10, fuel=200_000)
+    except Exception:
+        return None
+    f = res.get("failure")
+    if not f:
+        return None
+    k = f["kind"]
+    if k == "postcondition" and f["fn"] != fn.name:
+        return "callee ensures"
+    if k == "precondition" and f["fn"] == fn.name:
+        return None          # the input generator's fault, not the mutant's
+    return RUN_KINDS.get(k, k)
+
+
 def mutation_report(prog, fn: Fn, limit: int = 14, timeout_ms: int = 3000):
     sites = _sites(fn.body)
     if len(sites) > limit:
@@ -153,6 +184,11 @@ def mutation_report(prog, fn: Fn, limit: int = 14, timeout_ms: int = 3000):
     out = []
     for site in sites:
         body = _apply(fn.body, site)
+        hit = _run_mutant(prog, fn, body)
+        if hit:
+            # a real run of the changed body breaks a contract: rejected, no solver needed
+            out.append({"mutant": site[3], "verdict": "killed", "killed_by": [hit], "by_running": True})
+            continue
         obs = FnVerifier(prog, fn, timeout_ms, body=body).run()
         failed = [o for o in obs if o.status == "failed"]
         unknown = [o for o in obs if o.status == "unknown"]

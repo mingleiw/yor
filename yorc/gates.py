@@ -143,7 +143,7 @@ def check(prog: Program, path: str, timeout_ms: int = 5000, cases: int = 200, mu
         report["functions"][name] = assemble(prog, name, proof, tests, cases)
     if proofs:
         from .certify import make
-        report["proof_certificate"] = make(prog.source, path, timeout_ms=max(timeout_ms, 10000), cache=cache)
+        report["proof_certificate"] = make(prog.source, path, timeout_ms=max(timeout_ms, 10000), cache=cache, jobs=jobs)
     report["incremental"] = {
         "functions_checked": len(todo),
         "functions_reused": sum(1 for n in halves if n not in todo),

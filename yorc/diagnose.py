@@ -323,6 +323,143 @@ def _quants(fn: Fn):
     return out
 
 
+def _subst(e, find: str, repl):
+    """Copy of e with every subexpression whose text is `find` replaced by repl."""
+    from .lang import Expr
+    if show(e) == find:
+        return copy.deepcopy(repl)
+    e = copy.copy(e)
+    for k, v in list(vars(e).items()):
+        if isinstance(v, Expr):
+            setattr(e, k, _subst(v, find, repl))
+        elif isinstance(v, list):
+            setattr(e, k, [_subst(x, find, repl) if isinstance(x, Expr) else x for x in v])
+    return e
+
+
+def _subst_quant(e, old: str, new: str):
+    """Rename a quantified variable everywhere it is bound and used."""
+    from .lang import Expr
+    e = copy.copy(e)
+    if isinstance(e, Quant) and e.var == old:
+        e.var = new
+    if isinstance(e, Var) and e.name == old:
+        e.name = new
+        return e
+    for k, v in list(vars(e).items()):
+        if isinstance(v, Expr):
+            setattr(e, k, _subst_quant(v, old, new))
+        elif isinstance(v, list):
+            setattr(e, k, [_subst_quant(x, old, new) if isinstance(x, Expr) else x for x in v])
+    return e
+
+
+def _subst_bounds(e, find: str, repl):
+    """Copy of e where `find` is replaced only as the upper bound of a quantifier."""
+    from .lang import Expr
+    e = copy.copy(e)
+    if isinstance(e, Quant) and show(e.hi) == find:
+        e.hi = copy.deepcopy(repl)
+    for k, v in list(vars(e).items()):
+        if isinstance(v, Expr):
+            setattr(e, k, _subst_bounds(v, find, repl))
+    return e
+
+
+def _conj(e):
+    if isinstance(e, Binary) and e.op == "&&":
+        return _conj(e.left) + _conj(e.right)
+    return [e]
+
+
+def generalized_ensures(fn: Fn, loop: While, terms, prog_fns=None, sample_names=None):
+    """The ensures, rewritten as facts about the part of the work the loop has
+    done: `result` becomes an accumulator and a bound the loop runs to (len(a),
+    n) becomes the loop variable. `result == count(a, x, len(a))` gives
+    `c == count(a, x, i)`; `forall k in 0..len(a): a[k] <= result` gives
+    `forall k in 0..i: a[k] <= best`. These are the invariants most proofs
+    of a scanning loop need, so they are tried first."""
+    from .lang import is_arr, modified_vars
+    prog_fns = prog_fns or {}
+    names = {t.name for t, _ in terms if isinstance(t, Var) and "__" not in t.name}
+    all_names = names | {n for n in (sample_names or ()) if "__" not in n}   # arrays too
+    index = sorted({x.name for x in walk_expr(loop.cond) if isinstance(x, Var)} & names)
+    if getattr(loop, "for_var", None) in names:
+        index = [loop.for_var]
+    changed = modified_vars(loop.body) if hasattr(loop, "body") else set()
+    accs = sorted((all_names & set(changed)) - set(index))
+    bounds = [show(Len(Var(p))) for p, t in fn.params if is_arr(t)] + \
+             [p for p, t in fn.params if t in (INT, I64)]
+    out, seen = [], set()
+
+    def add(c):
+        t = show(c)
+        if t not in seen:
+            seen.add(t)
+            out.append(c)
+    taken = names | {p for p, _ in fn.params}
+
+    def rename_bound(c):
+        # quantified names that clash with a variable get a fresh name (no capture)
+        for q in [x for x in walk_expr(c) if isinstance(x, Quant)]:
+            if q.var in taken:
+                n = 2
+                while f"{q.var}{n}" in taken:
+                    n += 1
+                new = f"{q.var}{n}"
+                c = _subst_quant(c, q.var, new)
+        return c
+    for clause in fn.ensures:
+        for c in _conj(clause.expr):
+            c = rename_bound(c)
+            bound_names = {x.var for x in walk_expr(c) if isinstance(x, Quant)}
+            has_result = any(isinstance(x, Result) for x in walk_expr(c))
+            versions = [_subst(c, "result", Var(w)) for w in accs if w not in bound_names] if has_result else [c]
+            for c1 in versions:
+                txt = show(c1)
+                for b in bounds:
+                    if b in txt:
+                        for v in index:
+                            if v != b and v not in bound_names:
+                                add(_subst_bounds(c1, b, Var(v)))   # only where it bounds a quantifier
+                                add(_subst(c1, b, Var(v)))
+                if has_result:
+                    add(c1)
+    # helper folds: every call of a pure definition reachable from the ensures, with its
+    # counting argument set to the loop index (or one past it): `b == fibr(i + 1)`,
+    # `cur == run_at(a, i)` where the ensures only mentions best(a, len(a))
+    from .lang import Call as _Call
+    params = {p for p, _ in fn.params}
+    calls, seen_fns, stack = [], set(), [c.expr for c in fn.ensures]
+    while stack:
+        e = stack.pop()
+        for x in walk_expr(e):
+            if isinstance(x, _Call) and x.name in prog_fns and prog_fns[x.name].status == "pure":
+                calls.append(x)
+                if x.name not in seen_fns and prog_fns[x.name].pure_body is not None:
+                    seen_fns.add(x.name)
+                    stack.append(prog_fns[x.name].pure_body)
+    done_calls = set()
+    for call in calls:
+        callee = prog_fns[call.name]
+        for pos, arg in enumerate(call.args):
+            if pos >= len(callee.params) or callee.params[pos][1] not in (INT, I64):
+                continue
+            others = [a for k, a in enumerate(call.args) if k != pos]
+            if any(isinstance(x, Var) and x.name not in params for o in others for x in walk_expr(o)):
+                continue
+            for v in index:
+                for idx in (Var(v), Binary("+", Var(v), IntLit(1))):
+                    nc = _Call(call.name, [idx if k == pos else copy.deepcopy(a) for k, a in enumerate(call.args)])
+                    key = show(nc)
+                    if key in done_calls:
+                        continue
+                    done_calls.add(key)
+                    for w in accs:
+                        add(Binary("==", Var(w), nc))
+    return out
+
+
 def candidates(prog: Program, fn: Fn, loop: While, samples, bad_env):
     """Simple facts that held at this loop's head on every sampled run and
     are false in the state the prover complained about."""
@@ -343,9 +480,18 @@ def candidates(prog: Program, fn: Fn, loop: While, samples, bad_env):
             return
         cands.append((expr, holds))
 
+    interp0 = Interp(prog, fuel=20_000, check_contracts=False)
+
+    def ev0(c, e):
+        interp0.fuel = 20_000          # per evaluation: one shared budget ran out after a few candidates
+        return bool(interp0.ev(c, dict(e), fn))
+    common = set(samples[0]) if samples else set()
+    for smp in samples[1:]:
+        common &= set(smp)
+    for g in generalized_ensures(fn, loop, terms, prog.fns, common):
+        add(g, lambda e, c=g: ev0(c, e))
     # the ensures' quantifiers with one bound replaced by a loop variable:
     # "what the loop has established about the part it has scanned so far"
-    interp0 = Interp(prog, fuel=20_000, check_contracts=False)
     for q in _quants(fn):
         for v, _ in terms:
             if not isinstance(v, Var) or v.name == q.var:
@@ -353,7 +499,18 @@ def candidates(prog: Program, fn: Fn, loop: While, samples, bad_env):
             for cand in (dataclasses.replace(q, lo=Var(v.name)), dataclasses.replace(q, hi=Var(v.name))):
                 if any(isinstance(x, Result) for x in walk_expr(cand)):
                     continue
-                add(cand, lambda e, c=cand: bool(interp0.ev(c, dict(e), fn)))
+                add(cand, lambda e, c=cand: ev0(c, e))
+    # two pointers moving toward each other: i + j == len(a) - 1, or == len(a)
+    vterms = [(t, f) for t, f in terms if isinstance(t, Var) and "__" not in t.name]
+    lterms = [(t, f) for t, f in terms if not isinstance(t, Var)] + \
+             [(Var(p), (lambda e, p=p: e[p])) for p, t in fn.params if t in (INT, I64)]
+    for i, (a, fa) in enumerate(vterms):
+        for b, fb in vterms[i + 1:]:
+            for t, ft in lterms:
+                for k in (1, 0):
+                    rhs = Binary("-", t, IntLit(k)) if k else t
+                    add(Binary("==", a, Binary("-", rhs, b)),
+                        lambda e, fa=fa, fb=fb, ft=ft, k=k: fa(e) == ft(e) - k - fb(e))
     for i, (a, fa) in enumerate(terms):
         add(Binary(">=", a, IntLit(0)), lambda e, fa=fa: fa(e) >= 0)
         for j, (b, fb) in enumerate(terms):
@@ -373,7 +530,8 @@ def candidates(prog: Program, fn: Fn, loop: While, samples, bad_env):
                 if isinstance(a, Var) and isinstance(b, Var) and a.name != b.name:
                     call = Call(pf.name, [b])
                     add(Binary("==", a, call),
-                        lambda e, fa=fa, fb=fb, pf=pf: fa(e) == interp.call(pf.name, [fb(e)]))
+                        lambda e, fa=fa, fb=fb, pf=pf: (setattr(interp, "fuel", 10_000) or
+                                                         fa(e) == interp.call(pf.name, [fb(e)])))
     return [c for c, _ in cands]
 
 
@@ -391,7 +549,7 @@ def _failures(prog, fn, body, timeout_ms=3000):
 
 
 def suggest_invariants(prog: Program, fn: Fn, ob: dict, state: dict | None, inputs: dict | None,
-                       max_checks=24):
+                       max_checks=24, budget_s=45.0, check_ms=3000):
     """Look for loop invariants that make every obligation of `fn` prove.
     Returns a list of {loop_line, add: [text], checked: True} (possibly empty)."""
     loops = [s for s in walk_stmts(fn.body) if isinstance(s, While)]
@@ -399,6 +557,8 @@ def suggest_invariants(prog: Program, fn: Fn, ob: dict, state: dict | None, inpu
         return []
     if ob["kind"].startswith("loop") and any(l.line == ob["line"] for l in loops):
         loops = [l for l in loops if l.line == ob["line"]]
+    import time as _time
+    deadline = _time.monotonic() + budget_s     # a search must not hold up the answer for long
     samples = loop_samples(prog, fn)
     bad = None
     if state is not None and inputs is not None:
@@ -415,23 +575,23 @@ def suggest_invariants(prog: Program, fn: Fn, ob: dict, state: dict | None, inpu
         cands = cands[:14]
         # one at a time first: the smallest fix is the most readable
         for c in cands:
-            if checks >= max_checks:
+            if checks >= max_checks or _time.monotonic() > deadline:
                 break
             checks += 1
-            if not _failures(prog, fn, _with_invariants(fn.body, loop.line, [c])):
+            if not _failures(prog, fn, _with_invariants(fn.body, loop.line, [c]), check_ms):
                 out.append({"loop_line": loop.line, "add": [show(c)], "checked": True})
                 return out
         # then all of them together, trimmed to what is needed
-        if cands and checks < max_checks:
+        if cands and checks < max_checks and _time.monotonic() < deadline:
             checks += 1
-            if not _failures(prog, fn, _with_invariants(fn.body, loop.line, cands)):
+            if not _failures(prog, fn, _with_invariants(fn.body, loop.line, cands), check_ms):
                 keep = list(cands)
                 for c in list(cands):
-                    if checks >= max_checks:
+                    if checks >= max_checks or _time.monotonic() > deadline:
                         break
                     trial = [x for x in keep if x is not c]
                     checks += 1
-                    if not _failures(prog, fn, _with_invariants(fn.body, loop.line, trial)):
+                    if not _failures(prog, fn, _with_invariants(fn.body, loop.line, trial), check_ms):
                         keep = trial
                 out.append({"loop_line": loop.line, "add": [show(c) for c in keep], "checked": True})
                 return out

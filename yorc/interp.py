@@ -6,8 +6,7 @@ import sys
 
 from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call,
                    Quant, ArrLit, ArrRepeat, Let, Assign, AssignIndex, If, While, Return, Assert,
-                   Print, ExprStmt, Panic, I64, YorError, Field, StructLit, AssignPath, show_path, Cond,
-                   Expr, SetLit, MapLit, CollOp, is_map)
+                   Print, ExprStmt, Panic, I64, YorError, Field, StructLit, AssignPath, show_path, Cond, Expr, Stmt, SetLit, MapLit, CollOp, is_map)
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
 
@@ -241,16 +240,17 @@ def _mark_expr(e):
 
 def _mark_stmts(stmts):
     for s in stmts or ():
+        if not isinstance(s, Stmt):
+            continue
         if isinstance(s, Assert):
             _mark_expr(s.cond)
-        elif isinstance(s, While):
-            for inv in s.invariants:
-                _mark_expr(inv.expr if hasattr(inv, "expr") else inv)
+        for inv in getattr(s, "invariants", None) or ():
+            _mark_expr(inv.expr if hasattr(inv, "expr") else inv)
+        if hasattr(s, "decreases"):
             _mark_expr(s.decreases)
-            _mark_stmts(s.body)
-        elif isinstance(s, If):
-            _mark_stmts(s.then)
-            _mark_stmts(s.els)
+        for v in vars(s).values():          # bodies of if / while / for
+            if isinstance(v, list) and v and isinstance(v[0], Stmt):
+                _mark_stmts(v)
 
 
 _UNMARKED = object()

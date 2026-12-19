@@ -35,8 +35,12 @@ proof is hard"), `--fuel N` (steps per test run, default 5,000,000).
    body with the invariants you already know a proof needs (bounds on the
    loop variable, what the scanned part satisfies, what the accumulator
    equals so far). It saves a round trip.
-2. `next F.yor`. If `problems[0]` has `suggested_fix`, it was verified by
-   re-running the proof before it was offered: apply it.
+2. `next F.yor --fix`. With `--fix`, yor inserts any loop invariant it found
+   and checked (it re-ran the proof with it) into your file and runs again;
+   `applied_fixes` says what it added. Otherwise, if `problems[0]` has
+   `suggested_fix`, it was verified by re-running the proof: apply it. While a
+   verdict fails, `next` skips mutation testing and the proof certificate, so
+   a fix round is quick.
 3. Repeat until `DONE`, then read `for_human` and `contract_gaps`.
 
 Never weaken a contract just to make a proof pass without saying so, and
@@ -191,6 +195,11 @@ proved fn occurrences(a: [int], x: int) -> int
   against the reference) and finish with `next --allow-tested`.
 - Simple bounds in `requires` (`0 <= n && n <= 100`, `len(a) == len(b)`)
   are used to draw test inputs; write them that way to avoid `WEAK`.
+- For an `exists` in the ensures ("some slice sums to the result"), keep a
+  ghost witness instead of an `exists` invariant: extra variables that record
+  where the witness is, with a plain equality invariant (`rs(a, cl, i) == cur`).
+  Where a step needs a recursive definition unfolded once, say it:
+  `assert rs(a, cl, i + 1) == cur + a[i];` just before the step.
 
 ### Effects
 

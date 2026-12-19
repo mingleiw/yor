@@ -17,3 +17,20 @@ Measured Dec 19, 2026 (one agent per task, same prompt both times):
 count_eq can't be stated (contracts have no fold yet), in both. gcd's last
 two steps (quantified facts over `%` by a variable) are proved by Z3 but not
 by cvc5.
+
+## Round 2: harder tasks, speed and proof success (Dec 19, 2026)
+
+Ten harder specs (`h*.md`: folds, Kadane, two pointers, fast power, a two-function
+ledger). Baseline is the merged branch before this round (69d4b74); after is 11f8d9b
+plus the search budget.
+
+- Pilot agents, baseline: all 10 reached DONE, 9 in one `next`; max_subarray took 6 runs
+  and over an hour (each run 9 to 18 minutes, mostly undecided mutant checks).
+  After: max_subarray DONE in 3 runs; its slow first run (an `exists` invariant the
+  solver can't witness) now answers in 44 s instead of about 18 minutes, with advice
+  to keep a ghost witness.
+- Time to verdict (`speed.py`: every final pilot solution, 22 files, one cold `next`
+  each, run one after another): 1596 s -> 310 s in total, median 5.0 s -> 2.3 s.
+  max_subarray 1079 s -> 90 s, longest_run 182 s -> 4 s; gcd now reaches DONE.
+- Invariants recovered (`synth.py`: remove one non-trivial loop invariant from a
+  final solution, ask for a checked fix): 6 of 41 -> 29 of 41.

@@ -1069,7 +1069,7 @@ class VCGen:
             v, n = self.val(e[2], st, mode, el, extra), self.sc(self.ev(e[3], st, mode, None, extra), line)
             self.safe(st, mode, f"(<= 0 {n})", "array length is non-negative", line)
             pv = self.pack(v, el, line)
-            if el == "int" or all(x in CONST or x.isdigit() or x.removeprefix("mk_") in self.dts
+            if (el == "int" and re.fullmatch(r"\(- [0-9]+\)|[0-9]+", pv)) or all(x in CONST or x.isdigit() or x.removeprefix("mk_") in self.dts
                                   for x in re.findall(r"[^\s()]+", pv)):
                 return Arr(f"((as const (Array Int {self.sort(el)})) {pv})", n, el)
             # a constant array needs a constant element, so name the data and say what it holds

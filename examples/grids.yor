@@ -40,32 +40,38 @@ proved fn scaled(a: [i64], m: i64) -> [i64]
   return out;
 }
 
-// An n by n grid with ones on the diagonal and zeros elsewhere, built a
-// row at a time. g[i][j] = v writes one cell of a grid in place.
-proved fn identity(n: int) -> [[int]]
-  requires n >= 0
+// An n by m grid with every cell set to v.
+proved fn grid(n: int, m: int, v: int) -> [[int]]
+  requires n >= 0 && m >= 0
   ensures len(result) == n
-  ensures forall r in 0..n: len(result[r]) == n
-  ensures forall r in 0..n: result[r][r] == 1
-  ensures forall r in 0..n: forall c in 0..n: r != c ==> result[r][c] == 0
+  ensures forall r in 0..n: len(result[r]) == m
+  ensures forall r in 0..n: forall c in 0..m: result[r][c] == v
 {
-  let g: [[int]] = [[]; n];
-  let i: int = 0;
-  while i < n
-    invariant 0 <= i && i <= n
-    invariant len(g) == n
-    invariant forall r in 0..i: len(g[r]) == n && g[r][r] == 1
-    invariant forall r in 0..i: forall c in 0..n: r != c ==> g[r][c] == 0
-    decreases n - i
-  {
-    let row: [int] = [0; n];
-    row[i] = 1;
-    g[i] = row;
-    i = i + 1;
-  }
-  return g;
+  return [[v; m]; n];
 }
 
+// Column c of a grid whose rows are all long enough.
+proved fn column(g: [[int]], c: int) -> [int]
+  requires c >= 0
+  requires forall r in 0..len(g): c < len(g[r])
+  ensures len(result) == len(g)
+  ensures forall r in 0..len(g): result[r] == g[r][c]
+{
+  let out: [int] = [0; len(g)];
+  let i: int = 0;
+  while i < len(g)
+    invariant 0 <= i && i <= len(g)
+    invariant len(out) == len(g)
+    invariant forall r in 0..i: out[r] == g[r][c]
+    decreases len(g) - i
+  {
+    out[i] = g[i][c];
+    i = i + 1;
+  }
+  return out;
+}
+
+// g[r][c] = e writes one cell of a grid in place.
 proved fn bump(g: [[int]], r: int, c: int) -> [[int]]
   requires 0 <= r && r < len(g) && 0 <= c && c < len(g[r])
   ensures len(result) == len(g) && len(result[r]) == len(g[r])
@@ -79,6 +85,6 @@ proved fn bump(g: [[int]], r: int, c: int) -> [[int]]
 proved fn main() io {
   print(negatives([3, -1, 0, -7]));
   print(scaled([5, -2, 40], 3));
-  print(identity(3));
-  print(bump(identity(2), 0, 1));
+  print(column([[1, 2], [3, 4], [5, 6]], 1));
+  print(bump(grid(2, 3, 0), 1, 2));
 }

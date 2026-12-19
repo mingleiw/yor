@@ -493,7 +493,7 @@ class FnVerifier:
             v, n = sub(e.value), sub(e.count)
             self.safety(st, mode, n >= 0, "array length is non-negative", e.line, show(e.count))
             pv = self.vals.pack(e.ty.elem, v)
-            if e.ty != ARR and not st.binders and not z3.is_int_value(pv) and not z3.is_true(pv) \
+            if not st.binders and not z3.is_int_value(pv) and not z3.is_true(pv) \
                     and not z3.is_false(pv) and mode != PURE:
                 # cvc5 takes constant arrays of constants only: name the array instead
                 data = z3.Const(fresh_name("rep"), z3.ArraySort(z3.IntSort(), pv.sort()))
@@ -506,6 +506,8 @@ class FnVerifier:
         raise YorError(f"cannot verify expression {type(e).__name__}", e.line)
 
     def ranged(self, v, e, st, mode):
+        if isinstance(e, Unary) and isinstance(e.arg, IntLit) and I64_MIN <= -e.arg.value <= I64_MAX:
+            return v        # a negative literal: nothing is computed
         if mode == CODE and e.ty == I64:
             self.may_abort(st, z3.And(v >= I64_MIN, v <= I64_MAX), "no i64 overflow", e.line, show(e))
         return v

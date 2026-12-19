@@ -11,6 +11,7 @@ from .interp import Interp, Violation, OutOfFuel
 from .testing import run_tests, DEFAULT_FUEL
 from .explain import explain, report as explain_report, render as explain_render
 from . import gates
+from .interp import jsonable as _jsonable
 
 
 def load(path):
@@ -199,7 +200,7 @@ def main(argv=None):
                              jobs=args.jobs, fuel=args.fuel)
         out = args.ledger_out or ledger_path(args.file)
         with open(out, "w") as fh:
-            json.dump(report, fh, indent=2, sort_keys=True)
+            json.dump(report, fh, indent=2, sort_keys=True, default=_jsonable)
         if not args.quiet:
             print_check(report, sys.stdout)
             inc = report["incremental"]
@@ -288,7 +289,7 @@ def main(argv=None):
         if ok:
             cp = os.path.splitext(args.file)[0] + ".done.json"
             with open(cp, "w") as fh:
-                json.dump(cert, fh, indent=2, sort_keys=True)
+                json.dump(cert, fh, indent=2, sort_keys=True, default=_jsonable)
             print(f"\ncertificate written to {cp}")
             return 0
         return 1

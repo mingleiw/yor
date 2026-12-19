@@ -19,6 +19,7 @@ from .testing import run_tests, replay, DEFAULT_FUEL
 from .mutate import mutation_report
 from .symexec import bounded_check
 from .effects import summary as effects_summary
+from .interp import jsonable as _jsonable
 
 TRUSTED_BASE = [
     "yorcert/yorcert.py, the separate checker: it parses the source and derives every verification condition "
@@ -447,7 +448,7 @@ def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_
         cert = {
             "file": os.path.basename(path),
             "source_sha256": src_sha,
-            "fresh_ledger_sha256": sha(json.dumps(fresh, sort_keys=True)),
+            "fresh_ledger_sha256": sha(json.dumps(fresh, sort_keys=True, default=_jsonable)),
             "tools": tool_versions(),
             "verdicts": {n: f["verdict"] for n, f in fresh["functions"].items()},
             "assumptions": {a: fns[a].trust_reason for a in assumptions},

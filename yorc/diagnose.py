@@ -11,7 +11,7 @@ import random
 import z3
 
 from .lang import (Program, Fn, Var, IntLit, Binary, Call, Len, While, If, Quant, Result, Print, INT, I64, BOOL,
-                   ARR, show, walk_stmts, walk_expr)
+                   ARR, show, walk_stmts, walk_expr, Let)
 from .interp import Interp, TreeInterp, Violation, OutOfFuel, _Return, vcopy
 from .testing import gen_value, allowed_stop
 from .verify import FnVerifier, ARR as VARR
@@ -225,7 +225,7 @@ class _Tracer(TreeInterp):
                 snap = {k: vcopy(v) for k, v in env.items() if not k.startswith("\0")}
                 self.samples.setdefault(s.line, []).append(snap)
             shown = ", ".join(f"{k} = {Interp.render(v)}" for k, v in env.items()
-                              if not k.startswith("\0") and k not in dict(fn.params))
+                              if not k.startswith("\0") and k not in dict(fn.params) and not _hidden(k))
             self.events.append((s.line, self.code(s.line), f"loop check{': ' + shown if shown else ''}"))
 
     def stmt(self, s, env, fn):
@@ -241,8 +241,11 @@ class _Tracer(TreeInterp):
         except Violation as v:
             self.events.append((s.line, self.code(s.line), f"stops here: {v.kind}"))
             raise
+        if getattr(s, "generated", False) and not isinstance(s, Let) or (
+                isinstance(s, Let) and _hidden(s.name)):
+            return                      # the bookkeeping of a for loop is not shown
         changed = [f"{k} = {Interp.render(env[k])}" for k in env
-                   if not k.startswith("\0") and (k not in before or before[k] != env[k])]
+                   if not k.startswith("\0") and not _hidden(k) and (k not in before or before[k] != env[k])]
         if isinstance(s, Print):
             changed.append(f"prints {self.out[-1] if self.out else ''}")
         self.events.append((s.line, self.code(s.line), ", ".join(changed)))
@@ -266,6 +269,11 @@ def trace(prog: Program, fn: Fn, inputs: dict, limit=14):
 
 
 # ---------------------------------------------------------------- invariant suggestions
+
+
+def _hidden(name):
+    """The read-once bounds of a for loop (i__lo, i__hi)."""
+    return name.endswith("__lo") or name.endswith("__hi")
 
 
 def loop_samples(prog: Program, fn: Fn, runs=40, seed=3):

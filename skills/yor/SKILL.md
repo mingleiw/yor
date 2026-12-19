@@ -122,10 +122,19 @@ means: for some index k of a, a[k] equals x".
   (an n by m grid), `[]` (takes the type it is used at), `len(a)`, `a[i]`.
   To build a grid row by row, fill a `let row: [int] = [0; m];` and store it
   with `g[i] = row;`: the solvers handle that more easily than nested writes.
-- **Not in yor (yet):** maps, sets, floats, `break`, induction proofs (see
+- **Maps and sets:** `{K: V}` and `{K}` with K = int, i64 or bool, V anything.
+  `{}` (empty, takes its type from where it is used), `{1: 10, 2: 20}`,
+  `{1, 2}`, `k in c`, `m[k]` (needs `k in m`, checked like an array index),
+  `m[k] = v;` (insert or overwrite), `add(s, x)`, `remove(c, k)`, `len(c)`.
+  They are values like arrays. Quantifiers range over integers, not keys, so
+  state facts about the keys you will look up:
+  `invariant forall k in 0..len(a): a[k] in m ==> m[a[k]] >= 1`, or for
+  two-sum, about `target - a[k]` for the k still to come. A map parameter's
+  `len` is only known to be >= 0; maps you build have exact sizes.
+- **Not in yor (yet):** iterating over a map's keys, floats, `break`, induction proofs (see
   "Executable specs"). Say what a contract can't state instead of faking it.
   `yor build` compiles only int, i64, bool and `[int]` (strings included),
-  without if-expressions or calls to recursive pure fns at run time; other
+  without if-expressions, maps or sets, or calls to recursive pure fns at run time; other
   programs stop at `done`.
 - **Rules that trip people up:** no shadowing (each `let` name is new in the
   function); parameters are read-only (copy into a `let`); `==>`, `forall`

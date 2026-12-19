@@ -16,7 +16,7 @@ from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Bina
                    Quant, ArrLit, ArrRepeat, Let, Assign, AssignIndex, If, While, Return, Assert,
                    Print, ExprStmt, Panic, Stmt, INT, I64, BOOL, ARR, VOID, modified_vars, show, YorError,
                    code_calls_of, same_scc, Checker, walk_stmts, Field, StructLit, AssignPath, is_arr,
-                   is_struct, show_path, Cond)
+                   is_struct, show_path, Cond, is_map, is_set, is_coll, SetLit, MapLit, CollOp)
 from .values import Values
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
@@ -196,7 +196,7 @@ class FnVerifier:
                     continue
                 try:
                     t = self.var_types().get(k)
-                    if t is not None and (is_arr(t) or is_struct(t)):
+                    if t is not None and (is_arr(t) or is_struct(t) or is_coll(t)):
                         ob.state[k] = self.value(m, t, v)
                     elif isinstance(v, tuple):
                         ob.state[k] = self.value(m, ARR, v)
@@ -417,6 +417,10 @@ class FnVerifier:
     def simple(self, s, st: St):
         if isinstance(s, (Let, Assign)):
             st.env[s.name] = self.code(s.value, st)
+        elif isinstance(s, AssignIndex) and is_map(self.var_types()[s.name]):
+            k = self.code(s.idx, st)
+            v = self.code(s.value, st)
+            st.env[s.name] = self.vals.insert(self.var_types()[s.name], st.env[s.name], k, v)
         elif isinstance(s, AssignIndex):
             arr, n = st.env[s.name]
             i = self.code(s.idx, st)
@@ -451,6 +455,13 @@ class FnVerifier:
             out = dict(cur)
             out[step] = self.update(ft, cur[step], path, v, st, s, k + 1)
             return out
+        if is_map(ty):
+            key = self.code(step, st)
+            if k == len(path) - 1:
+                return self.vals.insert(ty, cur, key, v)
+            self.may_abort(st, z3.Select(cur[0], key), "key in map", s.line, show_path(s.name, path[:k + 1]))
+            new = self.update(ty.elem, self.vals.lookup(ty, cur, key), path, v, st, s, k + 1)
+            return self.vals.insert(ty, cur, key, new)
         arr, n = cur
         i = self.code(step, st)
         self.oblige(st, z3.And(i >= 0, i < n), "index in bounds", s.line, show_path(s.name, path[:k + 1]))
@@ -520,6 +531,8 @@ class FnVerifier:
                     st.guards.pop()
                 return {"&&": z3.And, "||": z3.Or, "==>": z3.Implies}[op](a, b)
             a, b = sub(e.left), sub(e.right)
+            if op == "in":
+                return z3.Select(b[0], a)
             if op in ("==", "!=") and is_struct(e.left.ty):
                 same = self.vals.eq(e.left.ty, a, b)
                 return same if op == "==" else z3.Not(same)
@@ -535,6 +548,22 @@ class FnVerifier:
             if op == "+": return self.ranged(a + b, e, st, mode)
             if op == "-": return self.ranged(a - b, e, st, mode)
             if op == "*": return self.ranged(a * b, e, st, mode)
+        if isinstance(e, Index) and is_map(e.arr.ty):
+            c, key = sub(e.arr), sub(e.idx)
+            self.safety(st, mode, z3.Select(c[0], key), "key in map", e.line, show(e))
+            return self.vals.lookup(e.arr.ty, c, key)
+        if isinstance(e, SetLit) or isinstance(e, MapLit):
+            out = self.vals.default(e.ty)
+            if isinstance(e, SetLit):
+                for x in e.elems:
+                    out = self.vals.insert(e.ty, out, sub(x))
+            else:
+                for k, x in zip(e.keys, e.values):
+                    out = self.vals.insert(e.ty, out, sub(k), sub(x))
+            return out
+        if isinstance(e, CollOp):
+            c, key = sub(e.coll), sub(e.key)
+            return self.vals.insert(e.ty, c, key) if e.op == "add" else self.vals.remove(e.ty, c, key)
         if isinstance(e, Index):
             arr, n = sub(e.arr)
             i = sub(e.idx)

@@ -16,6 +16,7 @@ import time
 from .lang import parse, YorError
 from .cache import Cache
 from . import gates
+from .interp import jsonable as _jsonable
 
 BAD = ("FAILED", "UNKNOWN", "VACUOUS", "CONFLICT", "ASSUMPTION REFUTED")
 
@@ -64,7 +65,7 @@ def _run_once(args, cache, pool, ledger, mtime, prev, out):
                          mutants=not args.no_mutants, proofs=False, cache=cache, executor=pool,
                          fuel=getattr(args, "fuel", gates.DEFAULT_FUEL))
     with open(ledger, "w") as fh:
-        json.dump(report, fh, indent=2, sort_keys=True)
+        json.dump(report, fh, indent=2, sort_keys=True, default=_jsonable)
     since_save = time.time() - mtime / 1e9
     verdicts = {n: e["verdict"] for n, e in report["functions"].items()}
     inc = report["incremental"]

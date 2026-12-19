@@ -65,6 +65,8 @@ proved fn binary_search(a: [int], x: int) -> int
 
 - Types: `int` (mathematical), `i64` (machine; every operation is an overflow obligation), `bool`, `[T]` for any type T (`[int]`, `[bool]`, `[i64]`, `[[int]]`, `[Point]`), and records declared with `struct`. Arrays and records are values: assigning, passing or storing one copies it.
 - Records: `struct Point { x: int, y: int }` at top level; `Point { x: 1, y: 2 }` builds one, `p.x` reads a field, and `p.x = e;`, `ps[i].x = e;`, `g[i][j] = e;` write through a path. `==` compares records of scalar fields. A function returns several results as a record.
+- Maps and sets: `{int: V}` and `{int}` (keys int, i64 or bool) with `{}`, `{k: v}`, `{x, y}`, `k in c`, `m[k]` (proved to be present, like an array index), `m[k] = v;`, `add(s, x)`, `remove(c, k)` and `len(c)`. Checked, run, tested and certified; `yor build` refuses them.
+- `for i in lo..hi invariant P { ... }` loops (bounds read once, the bound invariant and the measure added for you) and `print_text(s)` to print a `str` as text.
 - Text: `"abc"` is the `[int]` of its character codes, `'a'` is the integer 97, and `str` is another name for `[int]`. Strings compile, since they are `[int]`; records and other element types are checked, run, tested and certified, and `yor build` refuses them with a message rather than compiling them.
 - Contracts are written in the same expression language as code, plus `forall`, `exists`, `==>` and `result`. Contracts are executable, so the same text is proved by Z3 and checked at run time.
 - `pure fn` names a definition that contracts can use. It may recurse, with `decreases` (and a `requires` saying where it may be used); yor proves it terminates and is well-defined.
@@ -180,6 +182,7 @@ What the row leaves out is checked at the level of the function's claim: proved 
 | `examples/secret.yor`, `examples/secret_error*.yor` | constant-time code accepted and built; leaky code rejected |
 | `examples/strings.yor` | text as `[int]`: string and char literals, palindromes, prefixes, upper-casing; passes `done` and `build` |
 | `examples/records.yor` | records: two results from one function, an array of points updated field by field |
+| `examples/maps.yor` | maps and sets: exact frequencies (with a recursive `count`), duplicates with a set, two-sum with a map |
 | `examples/grids.yor` | `[bool]`, `[i64]` with overflow obligations, and `[[int]]` grids written cell by cell |
 | `examples/compiled.yor` | a program that passes `done` and `build`: machine code validated, run on the CPU |
 | `examples/arrays.yor` | arrays compiled and validated: binary search, a reversed copy, value semantics |

@@ -73,13 +73,18 @@ def lex(src: str) -> list[Tok]:
 
 @dataclass(frozen=True)
 class Type:
-    name: str                      # int, i64, bool, arr, struct, void
-    elem: Optional["Type"] = None  # element type of an array
+    name: str                      # int, i64, bool, arr, struct, map, set, void
+    elem: Optional["Type"] = None  # element type of an array, value type of a map
     sname: Optional[str] = None    # name of a struct
+    key: Optional["Type"] = None   # key type of a map or set
 
     def __str__(self):
         if self.name == "arr":
             return f"[{self.elem}]"
+        if self.name == "map":
+            return f"{{{self.key}: {self.elem}}}"
+        if self.name == "set":
+            return f"{{{self.key}}}"
         if self.name == "struct":
             return self.sname
         return self.name
@@ -107,6 +112,27 @@ def is_struct(t) -> bool:
 
 def is_scalar(t) -> bool:
     return t is not None and t.name in ("int", "i64", "bool")
+
+
+def map_of(key: Type, val: Type) -> Type:
+    return Type("map", elem=val, key=key)
+
+
+def set_of(key: Type) -> Type:
+    return Type("set", key=key)
+
+
+def is_map(t) -> bool:
+    return t is not None and t.name == "map"
+
+
+def is_set(t) -> bool:
+    return t is not None and t.name == "set"
+
+
+def is_coll(t) -> bool:
+    """A map or a set: something with keys."""
+    return t is not None and t.name in ("map", "set")
 
 
 def is_core(t) -> bool:
@@ -212,6 +238,25 @@ class Cond(Expr):
     cond: Expr
     then: Expr
     els: Expr
+
+
+@dataclass(eq=False)
+class MapLit(Expr):
+    keys: list
+    values: list
+
+
+@dataclass(eq=False)
+class SetLit(Expr):
+    elems: list         # {} is an empty SetLit, which adapts to any map or set type
+
+
+@dataclass(eq=False)
+class CollOp(Expr):
+    """add(s, x) and remove(c, k): a set with x added, a map or set without k."""
+    op: str
+    coll: Expr
+    key: Expr
 
 
 @dataclass(eq=False)
@@ -379,6 +424,8 @@ class Parser:
         self.struct_names = {self.toks[k + 1].text for k in range(len(self.toks) - 1)
                              if self.toks[k].kind == "kw" and self.toks[k].text == "struct"
                              and self.toks[k + 1].kind == "name"}
+        self.fn_names = {self.toks[k + 1].text for k in range(len(self.toks) - 1)
+                         if self.toks[k].kind == "kw" and self.toks[k].text == "fn"}
 
     # helpers
     def peek(self, k=0) -> Tok:
@@ -604,10 +651,23 @@ class Parser:
             elem = self.type()
             self.eat("]")
             return arr_of(elem)
+        if self.at("{"):
+            self.i += 1
+            k = self.type()
+            if k not in (INT, I64, BOOL):
+                raise YorError(f"map and set keys are int, i64 or bool, not {k}", t.line)
+            if self.at(":"):
+                self.i += 1
+                v = self.type()
+                self.eat("}")
+                return map_of(k, v)
+            self.eat("}")
+            return set_of(k)
         if t.kind == "name" and t.text in self.struct_names:
             self.i += 1
             return struct_t(t.text)
-        raise YorError(f"expected a type (int, i64, bool, str, [T] or a struct name) but found '{t.text}'", t.line)
+        raise YorError(f"expected a type (int, i64, bool, str, [T], {{K: V}}, {{K}} or a struct name) "
+                       f"but found '{t.text}'", t.line)
 
     # statements
     def block_with_end(self):
@@ -765,6 +825,7 @@ class Parser:
             dec = Binary("-", var(nhi), var(v), line=ln)
         step = Assign(v, Binary("+", var(v), IntLit(1, line=ln), line=ln), line=ln)
         step.generated = True
+        step.for_step = True
         loop = While(Binary("<", var(v), var(nhi), line=ln), [auto] + invs, dec, body + [step], line=ln)
         loop.for_var = v
         return head + [loop]
@@ -825,11 +886,11 @@ class Parser:
 
     def comparison(self):
         e = self.additive()
-        if any(self.at(op) for op in ("==", "!=", "<", "<=", ">", ">=")):
+        if any(self.at(op) for op in ("==", "!=", "<", "<=", ">", ">=", "in")):
             t = self.peek()
             self.i += 1
             e = Binary(t.text, e, self.additive(), line=t.line)
-            if any(self.at(op) for op in ("==", "!=", "<", "<=", ">", ">=")):
+            if any(self.at(op) for op in ("==", "!=", "<", "<=", ">", ">=", "in")):
                 raise YorError("chained comparisons like a < b < c are ambiguous; write a < b && b < c", t.line)
         return e
 
@@ -940,6 +1001,36 @@ class Parser:
                 elems.append(self.expr())
             self.eat("]")
             return ArrLit(elems, line=t.line)
+        if self.at("{"):
+            self.i += 1
+            if self.at("}"):
+                self.i += 1
+                return SetLit([], line=t.line)
+            first = self.expr()
+            if self.at(":"):
+                keys, vals = [first], []
+                self.i += 1
+                vals.append(self.expr())
+                while self.at(","):
+                    self.i += 1
+                    keys.append(self.expr())
+                    self.eat(":")
+                    vals.append(self.expr())
+                self.eat("}")
+                return MapLit(keys, vals, line=t.line)
+            elems = [first]
+            while self.at(","):
+                self.i += 1
+                elems.append(self.expr())
+            self.eat("}")
+            return SetLit(elems, line=t.line)
+        if t.kind == "name" and t.text in ("add", "remove") and t.text not in self.fn_names and self.at("(", 1):
+            self.i += 2
+            c = self.expr()
+            self.eat(",")
+            k = self.expr()
+            self.eat(")")
+            return CollOp(t.text, c, k, line=t.line)
         if t.kind == "name" and t.text in self.struct_names and self.at("{", 1):
             self.i += 2
             names, values = [], []
@@ -1064,7 +1155,7 @@ class Checker:
                     raise YorError(f"field '{f}' can't be void", sd.line)
         # a struct may not contain itself, directly or through arrays or other structs
         def inside(t):
-            if is_arr(t):
+            if is_arr(t) or is_map(t):
                 return inside(t.elem)
             if is_struct(t):
                 return {t.sname}
@@ -1157,11 +1248,14 @@ class Checker:
             t = self.expr(s.value, env, fn)
             self.unify_lit(s.value, t, env[s.name], s.line, f"'{s.name}'")
         elif isinstance(s, AssignIndex):
-            if s.name not in env or not is_arr(env[s.name]):
-                raise YorError(f"'{s.name}' is not an array", s.line)
+            if s.name not in env or not (is_arr(env[s.name]) or is_map(env[s.name])):
+                raise YorError(f"'{s.name}' is not an array or a map", s.line)
             if s.name in dict(fn.params):
                 raise YorError(f"parameters are read-only; copy '{s.name}' into a let first", s.line)
-            self.expect_num(self.expr(s.idx, env, fn), s.line, "an index")
+            if is_map(env[s.name]):
+                self.key_of(s.idx, env[s.name], env, fn, s.line)
+            else:
+                self.expect_num(self.expr(s.idx, env, fn), s.line, "an index")
             self.store(s.value, env[s.name].elem, env, fn, s.line)
         elif isinstance(s, AssignPath):
             if s.name not in env:
@@ -1172,9 +1266,13 @@ class Checker:
             for step in s.path:
                 if isinstance(step, str):
                     t = self.field_type(t, step, s.line)
+                elif is_map(t):
+                    self.key_of(step, t, env, fn, s.line)
+                    t = t.elem
                 else:
                     if not is_arr(t):
-                        raise YorError(f"only arrays can be indexed, and this part of '{s.name}' is a {t}", s.line)
+                        raise YorError(f"only arrays and maps can be indexed, and this part of '{s.name}' is a {t}",
+                                       s.line)
                     self.expect_num(self.expr(step, env, fn), s.line, "an index")
                     t = t.elem
             self.store(s.value, t, env, fn, s.line)
@@ -1222,6 +1320,18 @@ class Checker:
                 raise YorError(f"'{fn.name}' calls panic but its effects don't include panic; "
                                f"add 'effects {{ panic }}'", s.line)
 
+    def key_of(self, k, coll, env, fn, line, spec=False, allow_result=False):
+        """A key used with a map or set must have its key type."""
+        t = self.expr(k, env, fn, spec, allow_result)
+        if coll.key in (INT, I64) and t in (INT, I64):
+            if t != coll.key:
+                if coll.key == I64:
+                    self.unify_lit(k, t, I64, line, "a key")
+                elif not spec:
+                    raise YorError(f"a key of type {t} for a map or set with {coll.key} keys", line)
+            return
+        self.expect(t, coll.key, line, "a key")
+
     def store(self, value, elem, env, fn, line):
         """A value written into an array element or a field."""
         t = self.expr(value, env, fn)
@@ -1242,6 +1352,18 @@ class Checker:
             return I64
         # an empty array literal takes the array type it is used at; a literal
         # array or [v; n] of integer literals adapts to [i64]
+        if is_coll(want) and got != want and isinstance(e, SetLit) and not e.elems:
+            e.ty = want
+            return want
+        if is_coll(want) and got != want and isinstance(e, (SetLit, MapLit)) and got.name == want.name:
+            for x in (e.elems if isinstance(e, SetLit) else e.keys):
+                if want.key == I64 and x.ty == INT:
+                    self.unify_lit(x, INT, I64, line, "a key")
+            if isinstance(e, MapLit):
+                for x in e.values:
+                    self.unify_lit(x, x.ty, want.elem, line, "a map value")
+            e.ty = want
+            return want
         if is_arr(want) and is_arr(got) and got != want:
             if want == ARR and got == arr_of(I64) and isinstance(e, (ArrLit, ArrRepeat)):
                 e.ty = ARR          # i64 values fit in an [int] literal, as before element types existed
@@ -1301,6 +1423,13 @@ class Checker:
                 self.expect(a, BOOL, e.line, f"the left side of {e.op}")
                 self.expect(b, BOOL, e.line, f"the right side of {e.op}")
                 return BOOL
+            if e.op == "in":
+                if not is_coll(b):
+                    raise YorError(f"'in' tests membership in a map or set, not a {b}", e.line)
+                self.key_of(e.left, b, env, fn, e.line, spec, allow_result)
+                return BOOL
+            if e.op in ("==", "!=") and (is_coll(a) or is_coll(b)):
+                raise YorError("compare maps and sets key by key with 'in' and indexing", e.line)
             if e.op in ("==", "!="):
                 if a == BOOL or b == BOOL:
                     self.expect(a, b, e.line, f"the left side of {e.op}")
@@ -1320,14 +1449,58 @@ class Checker:
             return self.num_pair(e, a, b, spec)
         if isinstance(e, Index):
             ta = sub(e.arr)
+            if is_map(ta):
+                self.key_of(e.idx, ta, env, fn, e.line, spec, allow_result)
+                return ta.elem
+            if is_set(ta):
+                raise YorError("a set has no values to read; test membership with 'x in s'", e.line)
             if not is_arr(ta):
-                raise YorError("only arrays can be indexed", e.line)
+                raise YorError("only arrays and maps can be indexed", e.line)
             self.expect_num(sub(e.idx), e.line, "an index")
             return ta.elem
         if isinstance(e, Len):
-            if not is_arr(sub(e.arr)):
-                raise YorError("len() takes an array", e.line)
+            if not (is_arr(sub(e.arr)) or is_coll(e.arr.ty)):
+                raise YorError("len() takes an array, a map or a set", e.line)
             return INT
+        if isinstance(e, SetLit):
+            if not e.elems:
+                return set_of(INT)      # adapts to the map or set type it is used at (unify_lit)
+            ts = [sub(x) for x in e.elems]
+            kt = I64 if I64 in ts else ts[0]
+            if kt not in (INT, I64, BOOL):
+                raise YorError(f"set elements are int, i64 or bool, not {kt}", e.line)
+            for x, t in zip(e.elems, ts):
+                if kt == I64 and t == INT:
+                    self.unify_lit(x, t, I64, e.line, "a set element")
+                else:
+                    self.expect(t, kt, e.line, "a set element")
+            return set_of(kt)
+        if isinstance(e, MapLit):
+            kts = [sub(x) for x in e.keys]
+            vts = [sub(x) for x in e.values]
+            kt = I64 if I64 in kts else kts[0]
+            if kt not in (INT, I64, BOOL):
+                raise YorError(f"map keys are int, i64 or bool, not {kt}", e.line)
+            for x, t in zip(e.keys, kts):
+                if kt == I64 and t == INT:
+                    self.unify_lit(x, t, I64, e.line, "a map key")
+                else:
+                    self.expect(t, kt, e.line, "a map key")
+            vt = vts[0]
+            if all(t.name in ("int", "i64") for t in vts) and I64 in vts:
+                vt = I64
+            for x, t in zip(e.values, vts):
+                if t != vt:
+                    self.unify_lit(x, t, vt, e.line, "a map value")
+            return map_of(kt, vt)
+        if isinstance(e, CollOp):
+            ct = sub(e.coll)
+            if e.op == "add" and not is_set(ct):
+                raise YorError(f"add(s, x) takes a set, not a {ct}; write m[k] = v for a map", e.line)
+            if e.op == "remove" and not is_coll(ct):
+                raise YorError(f"remove(c, k) takes a map or a set, not a {ct}", e.line)
+            self.key_of(e.key, ct, env, fn, e.line, spec, allow_result)
+            return ct
         if isinstance(e, Field):
             return self.field_type(sub(e.obj), e.name, e.line)
         if isinstance(e, Cond):
@@ -1519,6 +1692,12 @@ def show(e) -> str:
         return f"{show_atom(e.left)} {e.op} {show_atom(e.right)}"
     if isinstance(e, Index):
         return f"{show_atom(e.arr)}[{show(e.idx)}]"
+    if isinstance(e, SetLit):
+        return "{" + ", ".join(show(x) for x in e.elems) + "}"
+    if isinstance(e, MapLit):
+        return "{" + ", ".join(f"{show(k)}: {show(v)}" for k, v in zip(e.keys, e.values)) + "}"
+    if isinstance(e, CollOp):
+        return f"{e.op}({show(e.coll)}, {show(e.key)})"
     if isinstance(e, Len):
         return f"len({show(e.arr)})"
     if isinstance(e, Call):
@@ -1602,6 +1781,9 @@ def check_secrets(prog: Program, fn: Fn):
                     raise YorError(f"'{fn.name}' divides a secret value; division time depends on its operands", e.line)
                 if isinstance(e, Binary) and e.op in ("&&", "||") and _tainted(e.left, tainted, prog):
                     raise YorError(f"'{fn.name}' uses a secret on the left of {e.op}, which is a branch", e.line)
+                if (isinstance(e, Binary) and e.op == "in" and _tainted(e.left, tainted, prog)) or \
+                        (isinstance(e, CollOp) and _tainted(e.key, tainted, prog)):
+                    raise YorError(f"'{fn.name}' looks up a secret key; that leaks it through memory access", e.line)
                 if isinstance(e, Cond) and _tainted(e.cond, tainted, prog):
                     raise YorError(f"'{fn.name}' picks a value by a secret condition, which is a branch", e.line)
                 if isinstance(e, Call) and prog.fns[e.name].status == "pure":

@@ -16,7 +16,7 @@ from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Bina
                    Quant, ArrLit, ArrRepeat, Let, Assign, AssignIndex, If, While, Return, Assert,
                    Print, ExprStmt, Panic, Stmt, INT, I64, BOOL, ARR, VOID, modified_vars, show, YorError,
                    code_calls_of, same_scc, Checker, walk_stmts, Field, StructLit, AssignPath, is_arr,
-                   is_struct, show_path)
+                   is_struct, show_path, Cond)
 from .values import Values
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
@@ -460,6 +460,19 @@ class FnVerifier:
             return sub(e.arr)[1]
         if isinstance(e, Field):
             return sub(e.obj)[e.name]
+        if isinstance(e, Cond):
+            c = sub(e.cond)
+            st.guards.append(c)
+            try:
+                a = sub(e.then)
+            finally:
+                st.guards.pop()
+            st.guards.append(z3.Not(c))
+            try:
+                b = sub(e.els)
+            finally:
+                st.guards.pop()
+            return self.vals.ite(c, a, b)
         if isinstance(e, StructLit):
             vals = {n: sub(x) for n, x in zip(e.names, e.values)}
             return {f: vals[f] for f, _ in self.vals.fields(e.ty)}

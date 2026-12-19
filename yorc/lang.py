@@ -20,7 +20,7 @@ KEYWORDS = {
     "decreases", "invariant", "let", "if", "else", "while", "return",
     "assert", "print", "true", "false", "forall", "exists", "in", "len",
     "io", "int", "i64", "bool", "result", "bound", "steps", "depth", "secret",
-    "effects", "panic", "struct", "str",
+    "effects", "panic", "struct", "str", "then",
 }
 
 TOKEN_RE = re.compile(r"""
@@ -199,6 +199,14 @@ class Quant(Expr):
 class ArrLit(Expr):
     elems: list
     text: Optional[str] = field(default=None, kw_only=True)   # set for a "string" literal
+
+
+@dataclass(eq=False)
+class Cond(Expr):
+    """if c then a else b: an expression that picks one of two values."""
+    cond: Expr
+    then: Expr
+    els: Expr
 
 
 @dataclass(eq=False)
@@ -761,8 +769,20 @@ class Parser:
             e = Index(e, idx, line=t.line)
         return e
 
+    def cond_expr(self):
+        t = self.eat("if")
+        c = self.expr()
+        self.eat("then")
+        a = self.expr()
+        if not self.at("else"):
+            raise YorError("an if-expression needs an else: if c then a else b", t.line)
+        self.i += 1
+        return Cond(c, a, self.expr(), line=t.line)
+
     def primary(self):
         t = self.peek()
+        if self.at("if"):
+            return self.cond_expr()
         if t.kind == "int":
             self.i += 1
             return IntLit(int(t.text), line=t.line)
@@ -1177,6 +1197,27 @@ class Checker:
             return INT
         if isinstance(e, Field):
             return self.field_type(sub(e.obj), e.name, e.line)
+        if isinstance(e, Cond):
+            self.expect(sub(e.cond), BOOL, e.line, "the condition of an if-expression")
+            a, b = sub(e.then), sub(e.els)
+            if a == VOID or b == VOID:
+                raise YorError("both branches of an if-expression need a value", e.line)
+            if a != b:
+                if a.name in ("int", "i64") and b.name in ("int", "i64"):
+                    if a == I64:
+                        self.unify_lit(e.els, b, I64, e.line, "the else branch")
+                        return I64
+                    if b == I64:
+                        self.unify_lit(e.then, a, I64, e.line, "the then branch")
+                        return I64
+                if is_arr(a) and is_arr(b):
+                    if isinstance(e.then, ArrLit) and not e.then.elems:
+                        self.unify_lit(e.then, a, b, e.line, "the then branch")
+                        return b
+                    self.unify_lit(e.els, b, a, e.line, "the else branch")
+                    return a
+                raise YorError(f"the branches of an if-expression have types {a} and {b}", e.line)
+            return a
         if isinstance(e, StructLit):
             sd = self.prog.structs[e.sname]
             want = dict(sd.fields)
@@ -1344,6 +1385,8 @@ def show(e) -> str:
         return f"[{show(e.value)}; {show(e.count)}]"
     if isinstance(e, Field):
         return f"{show_atom(e.obj)}.{e.name}"
+    if isinstance(e, Cond):
+        return f"if {show(e.cond)} then {show(e.then)} else {show(e.els)}"
     if isinstance(e, StructLit):
         return f"{e.sname} {{ " + ", ".join(f"{n}: {show(v)}" for n, v in zip(e.names, e.values)) + " }"
     return "?"
@@ -1355,7 +1398,7 @@ def show_path(name, path) -> str:
 
 def show_atom(e) -> str:
     s = show(e)
-    return f"({s})" if isinstance(e, (Binary, Quant)) else s
+    return f"({s})" if isinstance(e, (Binary, Quant, Cond)) else s
 
 
 def same_scc(prog: Program, a: str, b: str) -> bool:
@@ -1409,6 +1452,8 @@ def check_secrets(prog: Program, fn: Fn):
                     raise YorError(f"'{fn.name}' divides a secret value; division time depends on its operands", e.line)
                 if isinstance(e, Binary) and e.op in ("&&", "||") and _tainted(e.left, tainted, prog):
                     raise YorError(f"'{fn.name}' uses a secret on the left of {e.op}, which is a branch", e.line)
+                if isinstance(e, Cond) and _tainted(e.cond, tainted, prog):
+                    raise YorError(f"'{fn.name}' picks a value by a secret condition, which is a branch", e.line)
                 if isinstance(e, Call) and prog.fns[e.name].status == "pure":
                     callee = prog.fns[e.name]
                     inner = {p for arg, (p, _) in zip(e.args, callee.params) if _tainted(arg, tainted, prog)}
@@ -1416,7 +1461,8 @@ def check_secrets(prog: Program, fn: Fn):
                         if isinstance(x, Index) and _tainted(x.idx, inner, prog) or \
                                 isinstance(x, Binary) and x.op in ("/", "%") and (
                                     _tainted(x.left, inner, prog) or _tainted(x.right, inner, prog)) or \
-                                isinstance(x, Binary) and x.op in ("&&", "||") and _tainted(x.left, inner, prog):
+                                isinstance(x, Binary) and x.op in ("&&", "||") and _tainted(x.left, inner, prog) or \
+                                isinstance(x, Cond) and _tainted(x.cond, inner, prog):
                             raise YorError(f"'{fn.name}' passes a secret to pure '{e.name}', which branches, "
                                            f"divides or indexes on it", e.line)
                 if isinstance(e, Call):

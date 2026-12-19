@@ -39,7 +39,7 @@ TOKENS = re.compile(r"""(?P<sp>[ \t\r]+)|(?P<nl>\n)|(?P<cm>//[^\n]*)|(?P<num>[0-
   |(?P<op>==>|==|!=|<=|>=|&&|\|\||->|\.\.|[-(){}\[\],;:=<>+*/%!.])""", re.X)
 WORDS = set("fn pure proved tested trusted requires ensures decreases invariant let if else while return "
             "assert print true false forall exists in len io int i64 bool result bound steps depth secret effects "
-            "panic struct str".split())
+            "panic struct str then".split())
 ESCAPES = {"n": 10, "t": 9, "0": 0}
 
 
@@ -447,6 +447,13 @@ class Parse:
 
     def atom(self):
         k, t, line = self.peek()
+        if self.is_("if"):
+            self.i += 1
+            c = self.expr()
+            self.take("then")
+            a = self.expr()
+            self.take("else")
+            return ("cond", line, c, a, self.expr())
         if k == "num":
             self.i += 1
             return ("num", line, int(t))
@@ -828,6 +835,17 @@ class VCGen:
             return self.field_ty(self.ty(e[2], t, extra), e[3], e[1])
         if tag == "slit":
             return ("st", e[2])
+        if tag == "cond":
+            a, b = self.ty(e[3], t, extra), self.ty(e[4], t, extra)
+            if a == "lit":
+                return b
+            if b == "lit" or a == b:
+                return a
+            if "i64" in (a, b) and {a, b} <= {"i64", "int"}:
+                return "i64"
+            if is_arr(a) and is_arr(b):
+                return b if e[3][0] == "arr" and not e[3][2] else a
+            raise Reject(f"line {e[1]}: the branches of an if-expression differ in type")
         if tag == "un":
             return self.ty(e[3], t, extra)
         if tag == "bin":
@@ -1056,6 +1074,15 @@ class VCGen:
         self.go(rest, out)
 
     # expressions
+    def ite(self, c, a, b, line):
+        if isinstance(a, Arr) and isinstance(b, Arr):
+            return Arr(f"(ite {c} {a[0]} {b[0]})", f"(ite {c} {a[1]} {b[1]})", a.elem)
+        if isinstance(a, Rec) and isinstance(b, Rec):
+            return Rec(a.name, [(f, self.ite(c, a[f], b[f], line)) for f in a])
+        if isinstance(a, str) and isinstance(b, str):
+            return f"(ite {c} {a} {b})"
+        raise Reject(f"line {line}: the branches of an if-expression differ in shape")
+
     def val(self, e, st, mode, ty, extra=None):
         """Evaluate e where a value of type ty is expected: an array literal
         takes its element type from ty, so [] and [1, 2] fit any array type."""
@@ -1146,6 +1173,20 @@ class VCGen:
             i = self.sc(i, line)
             self.safe(st, mode, f"(and (<= 0 {i}) (< {i} {a[1]}))", "index in bounds", line)
             return self.unpack(f"(select {a[0]} {i})", a.elem)
+        if tag == "cond":
+            ty = self.ty(e, st.types, extra)
+            c = self.sc(sub(e[2]), line)
+            st.guards.append(c)
+            try:
+                a = self.val(e[3], st, mode, ty, extra)
+            finally:
+                st.guards.pop()
+            st.guards.append(f"(not {c})")
+            try:
+                b = self.val(e[4], st, mode, ty, extra)
+            finally:
+                st.guards.pop()
+            return self.ite(c, a, b, line)
         if tag == "fld":
             r = sub(e[2])
             if not isinstance(r, Rec) or e[3] not in r:

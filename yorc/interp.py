@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call,
                    Quant, ArrLit, ArrRepeat, Let, Assign, AssignIndex, If, While, Return, Assert,
-                   Print, ExprStmt, Panic, I64, YorError, Field, StructLit, AssignPath, show_path)
+                   Print, ExprStmt, Panic, I64, YorError, Field, StructLit, AssignPath, show_path, Cond)
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
 
@@ -277,6 +277,8 @@ class TreeInterp:
             return len(self.ev(e.arr, env, fn))
         if isinstance(e, Field):
             return self.ev(e.obj, env, fn)[e.name]
+        if isinstance(e, Cond):
+            return self.ev(e.then if self.ev(e.cond, env, fn) else e.els, env, fn)
         if isinstance(e, StructLit):
             vals = {n: vcopy(self.ev(x, env, fn)) for n, x in zip(e.names, e.values)}
             return {f: vals[f] for f, _ in self.prog.structs[e.sname].fields}
@@ -445,6 +447,9 @@ def _compile_expr(e):
     if isinstance(e, Field):
         go, fname = _cx(e.obj), e.name
         return lambda it, env, fn: go(it, env, fn)[fname]
+    if isinstance(e, Cond):
+        gc, ga, gb = _cx(e.cond), _cx(e.then), _cx(e.els)
+        return lambda it, env, fn: ga(it, env, fn) if gc(it, env, fn) else gb(it, env, fn)
     if isinstance(e, StructLit):
         gs = {n: _cx(x) for n, x in zip(e.names, e.values)}
         sname = e.sname

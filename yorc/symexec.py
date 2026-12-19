@@ -22,7 +22,7 @@ import z3
 from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call,
                    Quant, ArrLit, ArrRepeat, Let, Assign, AssignIndex, If, While, Return, Assert,
                    Print, ExprStmt, Panic, INT, I64, BOOL, ARR, VOID, YorError, Field, StructLit, AssignPath,
-                   is_arr, is_struct)
+                   is_arr, is_struct, Cond)
 from .values import Values
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
@@ -313,6 +313,9 @@ class SX:
             return sub(e.arr)[1]
         if isinstance(e, Field):
             return sub(e.obj)[e.name]
+        if isinstance(e, Cond):
+            c = sub(e.cond)
+            return ite(c, sub(e.then, z3.And(g, c)), sub(e.els, z3.And(g, z3.Not(c))))
         if isinstance(e, StructLit):
             got = {n: sub(x) for n, x in zip(e.names, e.values)}
             return {f: got[f] for f, _ in self.vals.fields(e.ty)}
@@ -441,6 +444,8 @@ class SX:
             return sub(e.arr)[1]
         if isinstance(e, Field):
             return sub(e.obj)[e.name]
+        if isinstance(e, Cond):
+            return ite(sub(e.cond), sub(e.then), sub(e.els))
         if isinstance(e, StructLit):
             got = {n: sub(x) for n, x in zip(e.names, e.values)}
             return {f: got[f] for f, _ in self.vals.fields(e.ty)}

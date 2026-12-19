@@ -11,7 +11,7 @@ import copy
 import dataclasses
 
 from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call, Quant,
-                   ArrLit, ArrRepeat, show, Field, StructLit)
+                   ArrLit, ArrRepeat, show, Field, StructLit, Cond)
 from . import effects as fx
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
@@ -24,7 +24,7 @@ CLAIM_WORDS = {"proved": "claims a machine-checked proof",
                "draft": "makes no claim yet (draft)"}
 
 EXPR_TYPES = (Var, Result, Steps, IntLit, BoolLit, Unary, Binary, Index, Len, Call, Quant, ArrLit, ArrRepeat,
-              Field, StructLit)
+              Field, StructLit, Cond)
 
 
 # ---------------------------------------------------------------- contracts in English
@@ -48,6 +48,8 @@ def noun(e) -> str:
         return show(e)
     if isinstance(e, (StructLit, ArrLit, ArrRepeat)):
         return show(e)
+    if isinstance(e, Cond):
+        return f"({noun(e.then)} if {sentence(e.cond)}, otherwise {noun(e.els)})"
     n = _num(e)
     if n is not None:
         return str(n)

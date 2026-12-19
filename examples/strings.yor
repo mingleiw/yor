@@ -79,5 +79,7 @@ proved fn main() io {
   print(is_palindrome("racecar"));
   print(is_palindrome("yor"));
   print(starts_with("proof", "pro"));
-  print(to_upper("hi, yor!"));
+  let u: str = to_upper("hi, yor!");
+  print(u[0]);
+  print(u[len(u) - 1]);
 }

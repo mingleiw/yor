@@ -87,6 +87,8 @@ def sentence(e) -> str:
         if e.op == "==>":
             return f"if {sentence(e.left)}, then {sentence(e.right)}"
     if isinstance(e, Unary) and e.op == "!":
+        if isinstance(e.arg, (Call, Var)):
+            return f"{noun(e.arg)} is false"
         return f"it is not the case that {sentence(e.arg)}"
     if isinstance(e, Quant):
         return f"for {_range(e)}, {sentence(e.body)}"
@@ -515,7 +517,17 @@ def render(rep: dict) -> str:
         parts.append("No problems found." + light)
     else:
         parts.append(f"PROBLEMS ({len(probs)}){light}")
-        parts += [_render_problem(i, p) for i, p in enumerate(probs, 1)]
+        fixes = {}
+        for i, p in enumerate(probs, 1):
+            fx_ = p.get("suggested_fix")
+            if fx_:
+                key = (p["function"], fx_["loop_line"], tuple(fx_["invariants"]))
+                if key in fixes:
+                    p = dict(p, same_fix_as=fixes[key])
+                    p.pop("suggested_fix")
+                else:
+                    fixes[key] = i
+            parts.append(_render_problem(i, p))
     return "\n\n".join(parts)
 
 
@@ -570,6 +582,8 @@ def _render_problem(i: int, p: dict) -> str:
         lines.append(f"   Next step: {p['next_step']}")
     for c in p.get("changes", []):
         lines.append(f"     - {c['text']}")
+    if p.get("same_fix_as"):
+        lines.append(f"   The fix for problem {p['same_fix_as']} closes this one too (checked).")
     fix = p.get("suggested_fix")
     if fix:
         inv = " and ".join(f"`invariant {x}`" for x in fix["invariants"])

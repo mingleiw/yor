@@ -158,13 +158,20 @@ class ExplainFailures(unittest.TestCase):
 
     def test_invariant_search_uses_definitions(self):
         rep = report(load("needs_invariant.yor"))
-        [p] = problems(rep)
+        [p] = problems(rep, "sum_to")
         self.assertEqual(p["suggested_fix"]["invariants"], ["s == triangle(i)"])
         # and it really closes the proof
         with open(os.path.join(EX, "needs_invariant.yor")) as fh:
             src = fh.read().replace("invariant i <= n", "invariant i <= n\n    invariant s == triangle(i)")
         r2 = gates.check(parse(src), "x", cases=20, mutants=False)
         self.assertEqual(r2["functions"]["sum_to"]["verdict"], "PROVED")
+
+    def test_invariant_search_scans_the_ensures_quantifiers(self):
+        rep = report(load("needs_invariant.yor"), only="last_index_of")
+        ps = problems(rep)
+        self.assertTrue(ps)
+        for p in ps:
+            self.assertEqual(p["suggested_fix"]["invariants"], ["forall k in i..len(a): a[k] != x"])
 
     def test_one_root_cause_is_reported_once(self):
         rep = report(load("bugs.yor"), suggest=False)

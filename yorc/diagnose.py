@@ -5,12 +5,13 @@ a loop invariant that yor has checked closes the gap."""
 from __future__ import annotations
 
 import copy
+import dataclasses
 import random
 
 import z3
 
-from .lang import (Program, Fn, Var, IntLit, Binary, Call, Len, While, If, Let, Assign, AssignIndex, Return,
-                   Assert, Print, ExprStmt, Panic, INT, I64, BOOL, ARR, show, walk_stmts)
+from .lang import (Program, Fn, Var, IntLit, Binary, Call, Len, While, If, Quant, Result, Print, INT, I64, BOOL,
+                   ARR, show, walk_stmts, walk_expr)
 from .interp import Interp, Violation, OutOfFuel, _Return
 from .testing import gen_value, allowed_stop
 from .verify import FnVerifier, ARR as VARR
@@ -303,6 +304,16 @@ def _terms(fn: Fn, loop: While, samples):
     return out
 
 
+def _quants(fn: Fn):
+    seen, out = set(), []
+    for c in fn.ensures:
+        for e in walk_expr(c.expr):
+            if isinstance(e, Quant) and show(e) not in seen:
+                seen.add(show(e))
+                out.append(e)
+    return out
+
+
 def candidates(prog: Program, fn: Fn, loop: While, samples, bad_env):
     """Simple facts that held at this loop's head on every sampled run and
     are false in the state the prover complained about."""
@@ -319,10 +330,21 @@ def candidates(prog: Program, fn: Fn, loop: While, samples, bad_env):
                 return
             if bad_env is not None and holds(bad_env):
                 return
-        except (KeyError, TypeError, ZeroDivisionError, IndexError):
+        except (KeyError, TypeError, ZeroDivisionError, IndexError, Violation, OutOfFuel, RecursionError):
             return
         cands.append((expr, holds))
 
+    # the ensures' quantifiers with one bound replaced by a loop variable:
+    # "what the loop has established about the part it has scanned so far"
+    interp0 = Interp(prog, fuel=20_000, check_contracts=False)
+    for q in _quants(fn):
+        for v, _ in terms:
+            if not isinstance(v, Var) or v.name == q.var:
+                continue
+            for cand in (dataclasses.replace(q, lo=Var(v.name)), dataclasses.replace(q, hi=Var(v.name))):
+                if any(isinstance(x, Result) for x in walk_expr(cand)):
+                    continue
+                add(cand, lambda e, c=cand: bool(interp0.ev(c, dict(e), fn)))
     for i, (a, fa) in enumerate(terms):
         add(Binary(">=", a, IntLit(0)), lambda e, fa=fa: fa(e) >= 0)
         for j, (b, fb) in enumerate(terms):

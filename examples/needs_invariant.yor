@@ -18,3 +18,21 @@ proved fn sum_to(n: int) -> int
   }
   return s;
 }
+
+// A backward scan: the missing fact is about the suffix already scanned.
+proved fn last_index_of(a: [int], x: int) -> int
+  ensures result >= -1 && result < len(a)
+  ensures result >= 0 ==> a[result] == x
+  ensures result >= 0 ==> (forall k in result + 1..len(a): a[k] != x)
+  ensures result == -1 ==> (forall k in 0..len(a): a[k] != x)
+{
+  let i: int = len(a);
+  while i > 0
+    invariant 0 <= i && i <= len(a)
+    decreases i
+  {
+    if a[i - 1] == x { return i - 1; }
+    i = i - 1;
+  }
+  return -1;
+}

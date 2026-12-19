@@ -1023,6 +1023,16 @@ class VCGen:
                 q = self.elem_facts(a, 0)
                 if q:
                     head.know(q)
+            elif is_st(ty) and x not in whole:
+                # written only through fields: the fields never written keep their values
+                written = {st_[3][0] for st_ in stmts_in(body) if st_[0] == "setp" and st_[2] == x}
+                rec = Rec(ty[1], list(head.env[x].items()))
+                for f in sorted(written):
+                    ft = self.field_ty(ty, f, line)
+                    v = self.fresh(f"{x}#{f}", ft)
+                    rec[f] = v
+                    self.given(head, ft, v)
+                head.env[x] = rec
             else:
                 v = self.fresh(x, ty)
                 head.env[x] = v
@@ -1157,17 +1167,32 @@ class VCGen:
                 raise Reject(f"line {line}: len takes an array")
             return a[1]
         if tag == "q":
-            _, _, kind, v, lo_e, hi_e, body = e
-            lo, hi = self.sc(sub(lo_e), line), self.sc(sub(hi_e), line)
-            self.n += 1
-            k = f"{v}?{self.n}"
-            rng = f"(and (<= {lo} {k}) (< {k} {hi}))"
-            inner = State(dict(st.env), st.facts, st.guards + [rng], st.bound + [k], st.types)
-            inner.env[v] = k
-            b = self.sc(self.ev(body, inner, CHECK if mode == CODE else mode, None, (extra or set()) | {v}), line)
+            # nested quantifiers of one kind become one quantifier over all
+            # their variables: the same formula, which cvc5 handles better
+            kind = e[2]
+            ks, rngs, cur, inner, ex = [], [], e, st, set(extra or set())
+            while True:
+                _, qline, _, v, lo_e, hi_e, body = cur
+                m = mode if not ks else (CHECK if mode == CODE else mode)
+                lo = self.sc(self.ev(lo_e, inner, m, None, ex or None), qline)
+                hi = self.sc(self.ev(hi_e, inner, m, None, ex or None), qline)
+                self.n += 1
+                k = f"{v}?{self.n}"
+                rng = f"(and (<= {lo} {k}) (< {k} {hi}))"
+                inner = State(dict(inner.env), st.facts, inner.guards + [rng], inner.bound + [k], st.types)
+                inner.env[v] = k
+                ex = ex | {v}
+                ks.append(k)
+                rngs.append(rng)
+                if not (body[0] == "q" and body[2] == kind):
+                    break
+                cur = body
+            b = self.sc(self.ev(body, inner, CHECK if mode == CODE else mode, None, ex), line)
+            binders = " ".join(f"({k} Int)" for k in ks)
+            r = rngs[0] if len(rngs) == 1 else f"(and {' '.join(rngs)})"
             if kind == "forall":
-                return f"(forall (({k} Int)) (=> {rng} {b}))"
-            return f"(exists (({k} Int)) (and {rng} {b}))"
+                return f"(forall ({binders}) (=> {r} {b}))"
+            return f"(exists ({binders}) (and {r} {b}))"
         if tag in ("arr", "rep"):
             return self.arrlit(e, self.ty(e, st.types, extra), st, mode, extra)
         if tag == "call":

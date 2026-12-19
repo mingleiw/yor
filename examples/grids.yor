@@ -1,0 +1,84 @@
+// Arrays of any element type: [bool], [i64], and [[int]] for grids.
+
+proved fn negatives(a: [int]) -> [bool]
+  ensures len(result) == len(a)
+  ensures forall k in 0..len(a): result[k] == (a[k] < 0)
+{
+  let out: [bool] = [false; len(a)];
+  let i: int = 0;
+  while i < len(a)
+    invariant 0 <= i && i <= len(a)
+    invariant len(out) == len(a)
+    invariant forall k in 0..i: out[k] == (a[k] < 0)
+    decreases len(a) - i
+  {
+    out[i] = a[i] < 0;
+    i = i + 1;
+  }
+  return out;
+}
+
+// Machine integers: every * is an overflow obligation, and the requires
+// bounds the inputs so each product provably fits in 64 bits.
+proved fn scaled(a: [i64], m: i64) -> [i64]
+  requires -1000000 <= m && m <= 1000000
+  requires forall k in 0..len(a): -1000000 <= a[k] && a[k] <= 1000000
+  ensures len(result) == len(a)
+  ensures forall k in 0..len(a): result[k] == a[k] * m
+{
+  let out: [i64] = a;
+  let i: int = 0;
+  while i < len(a)
+    invariant 0 <= i && i <= len(a)
+    invariant len(out) == len(a)
+    invariant forall k in 0..i: out[k] == a[k] * m
+    decreases len(a) - i
+  {
+    out[i] = a[i] * m;
+    i = i + 1;
+  }
+  return out;
+}
+
+// An n by n grid with ones on the diagonal and zeros elsewhere, built a
+// row at a time. g[i][j] = v writes one cell of a grid in place.
+proved fn identity(n: int) -> [[int]]
+  requires n >= 0
+  ensures len(result) == n
+  ensures forall r in 0..n: len(result[r]) == n
+  ensures forall r in 0..n: result[r][r] == 1
+  ensures forall r in 0..n: forall c in 0..n: r != c ==> result[r][c] == 0
+{
+  let g: [[int]] = [[]; n];
+  let i: int = 0;
+  while i < n
+    invariant 0 <= i && i <= n
+    invariant len(g) == n
+    invariant forall r in 0..i: len(g[r]) == n && g[r][r] == 1
+    invariant forall r in 0..i: forall c in 0..n: r != c ==> g[r][c] == 0
+    decreases n - i
+  {
+    let row: [int] = [0; n];
+    row[i] = 1;
+    g[i] = row;
+    i = i + 1;
+  }
+  return g;
+}
+
+proved fn bump(g: [[int]], r: int, c: int) -> [[int]]
+  requires 0 <= r && r < len(g) && 0 <= c && c < len(g[r])
+  ensures len(result) == len(g) && len(result[r]) == len(g[r])
+  ensures result[r][c] == g[r][c] + 1
+{
+  let h: [[int]] = g;
+  h[r][c] = h[r][c] + 1;
+  return h;
+}
+
+proved fn main() io {
+  print(negatives([3, -1, 0, -7]));
+  print(scaled([5, -2, 40], 3));
+  print(identity(3));
+  print(bump(identity(2), 0, 1));
+}

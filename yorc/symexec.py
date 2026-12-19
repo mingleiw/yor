@@ -214,6 +214,15 @@ class SX:
         elif isinstance(s, Print):
             v = self.ev(s.value, st, st.active)
             one, zero = (z3.BitVecVal(1, 64), z3.BitVecVal(0, 64)) if self.bv else (z3.IntVal(1), z3.IntVal(0))
+            if isinstance(v, (tuple, dict)):
+                # a printed array or record: one output item, an uninterpreted
+                # function of the terms that make up the value
+                terms = flat(v)
+                from .values import canon
+                pf = z3.Function("print_" + "".join(ch if ch.isalnum() else "_" for ch in
+                                                     canon(s.value.ty, self.prog.structs)),
+                                 *[t.sort() for t in terms], z3.IntSort())
+                v = pf(*terms)
             item = z3.If(v, one, zero) if z3.is_bool(v) else v
             st.out = z3.If(st.active, z3.Concat(st.out, z3.Unit(item)), st.out)
         elif isinstance(s, ExprStmt):

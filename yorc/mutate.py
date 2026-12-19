@@ -7,7 +7,8 @@ import copy
 import random
 
 from .lang import (Fn, IntLit, BoolLit, Unary, Binary, Return, Assign, AssignIndex, Assert, If, While,
-                   Let, Print, ExprStmt, walk_stmts, walk_expr, BOOL, INT, show)
+                   Let, Print, ExprStmt, walk_stmts, walk_expr, BOOL, INT, ARR, ArrLit, show, AssignPath, StructLit, show_path,
+                   Expr)
 from .verify import FnVerifier
 from .symexec import equivalent
 
@@ -21,6 +22,8 @@ def _code_exprs(stmt):
         return [stmt.value]
     if isinstance(stmt, AssignIndex):
         return [stmt.idx, stmt.value]
+    if isinstance(stmt, AssignPath):
+        return [p for p in stmt.path if isinstance(p, Expr)] + [stmt.value]
     if isinstance(stmt, If):
         return [stmt.cond]
     if isinstance(stmt, While):
@@ -37,13 +40,16 @@ def _sites(body):
     sites = []
     stmts = list(walk_stmts(body))
     for si, s in enumerate(stmts):
-        if isinstance(s, (Assign, AssignIndex)):
+        if isinstance(s, (Assign, AssignIndex, AssignPath)):
             sites.append(("delete", si, None, f"line {s.line}: delete `{_stmt_text(s)}`"))
         if isinstance(s, If):
             sites.append(("negate-if", si, None, f"line {s.line}: negate `if {show(s.cond)}`"))
         if isinstance(s, Return) and s.value is not None and not (isinstance(s.value, IntLit) and s.value.value == 0) \
                 and s.value.ty is not None and s.value.ty.name in ("int", "i64"):
             sites.append(("return-0", si, None, f"line {s.line}: `return {show(s.value)}` -> `return 0`"))
+        if isinstance(s, Return) and s.value is not None and s.value.ty is not None and s.value.ty.name == "arr" \
+                and s.value.ty != ARR and not (isinstance(s.value, ArrLit) and not s.value.elems):
+            sites.append(("return-empty", si, None, f"line {s.line}: `return {show(s.value)}` -> `return []`"))
         ei = 0
         for root in _code_exprs(s):
             for e in walk_expr(root):
@@ -56,11 +62,26 @@ def _sites(body):
                     sites.append(("op", si, ei, f"line {e.line}: `{e.op}` -> `{alt}` in `{show(e)}`"))
                 elif isinstance(e, IntLit):
                     sites.append(("lit", si, ei, f"line {e.line}: `{e.value}` -> `{e.value + 1}`"))
+                elif isinstance(e, StructLit) and _swap_pair(e) is not None:
+                    a, b = _swap_pair(e)
+                    sites.append(("swap", si, ei, f"line {e.line}: swap fields `{e.names[a]}` and "
+                                                  f"`{e.names[b]}` in `{e.sname} {{ ... }}`"))
                 ei += 1
     return sites
 
 
+def _swap_pair(e):
+    """The first two fields of a record literal with the same type, to swap."""
+    for a in range(len(e.values)):
+        for b in range(a + 1, len(e.values)):
+            if e.values[a].ty is not None and e.values[a].ty == e.values[b].ty:
+                return a, b
+    return None
+
+
 def _stmt_text(s):
+    if isinstance(s, AssignPath):
+        return f"{show_path(s.name, s.path)} = {show(s.value)};"
     if isinstance(s, Assign):
         return f"{s.name} = {show(s.value)};"
     if isinstance(s, AssignIndex):
@@ -79,6 +100,10 @@ def _apply(body, site):
     elif kind == "negate-if":
         s.cond = Unary("!", s.cond, line=s.line)
         s.cond.ty = BOOL
+    elif kind == "return-empty":
+        lit = ArrLit([], line=s.line)
+        lit.ty = s.value.ty
+        s.value = lit
     elif kind == "return-0":
         lit = IntLit(0, line=s.line)
         lit.ty = s.value.ty
@@ -90,6 +115,9 @@ def _apply(body, site):
                 if n == ei:
                     if kind == "lit":
                         e.value += 1
+                    elif kind == "swap":
+                        a, b = _swap_pair(e)
+                        e.values[a], e.values[b] = e.values[b], e.values[a]
                     elif e.op in CMP:
                         e.op = CMP[e.op]
                     elif e.op in ARITH:

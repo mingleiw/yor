@@ -278,6 +278,16 @@ class FnVerifier:
                 h.env[name] = (arr[0], h.env[name][1])
                 for d in self.vals.domain(ty, h.env[name])[1:]:
                     h.assume(d)
+            elif is_struct(ty) and name not in whole:
+                # written through fields: the fields never written keep their values
+                written = {x.path[0] for x in walk_stmts(s.body) if isinstance(x, AssignPath) and x.name == name}
+                rec = dict(h.env[name])
+                for f, ft in self.vals.fields(ty):
+                    if f in written:
+                        rec[f] = self.vals.fresh(ft, f"{name}.{f}")
+                        for d in self.vals.domain(ft, rec[f]):
+                            h.assume(d)
+                h.env[name] = rec
             else:
                 v = self.vals.fresh(ty, name)
                 h.env[name] = v
@@ -454,15 +464,25 @@ class FnVerifier:
             vals = {n: sub(x) for n, x in zip(e.names, e.values)}
             return {f: vals[f] for f, _ in self.vals.fields(e.ty)}
         if isinstance(e, Quant):
-            k = z3.Int(fresh_name(e.var))
-            lo, hi = sub(e.lo), sub(e.hi)
-            rng = z3.And(lo <= k, k < hi)
-            inner = St(dict(st.env), st.pc, list(st.guards) + [rng], list(st.binders) + [k])
-            inner.env[e.var] = k
-            body = self.ev(e.body, inner, mode if mode != CODE else WD)
+            # forall i: forall j: P is asked as one quantifier over (i, j):
+            # the same formula, and cvc5 instantiates it far more reliably
+            ks, rngs, cur, inner = [], [], e, st
+            mode2 = mode if mode != CODE else WD
+            while True:
+                k = z3.Int(fresh_name(cur.var))
+                lo, hi = self.ev(cur.lo, inner, mode2 if ks else mode), self.ev(cur.hi, inner, mode2 if ks else mode)
+                rng = z3.And(lo <= k, k < hi)
+                inner = St(dict(inner.env), st.pc, list(inner.guards) + [rng], list(inner.binders) + [k])
+                inner.env[cur.var] = k
+                ks.append(k)
+                rngs.append(rng)
+                if not (isinstance(cur.body, Quant) and cur.body.kind == e.kind):
+                    break
+                cur = cur.body
+            body = self.ev(cur.body, inner, mode2)
             if e.kind == "forall":
-                return z3.ForAll([k], z3.Implies(rng, body))
-            return z3.Exists([k], z3.And(rng, body))
+                return z3.ForAll(ks, z3.Implies(z3.And(*rngs) if len(rngs) > 1 else rngs[0], body))
+            return z3.Exists(ks, z3.And(*rngs, body))
         if isinstance(e, ArrLit):
             elem = e.ty.elem
             arr = self.vals.default(e.ty)[0]
@@ -472,7 +492,15 @@ class FnVerifier:
         if isinstance(e, ArrRepeat):
             v, n = sub(e.value), sub(e.count)
             self.safety(st, mode, n >= 0, "array length is non-negative", e.line, show(e.count))
-            return (z3.K(z3.IntSort(), self.vals.pack(e.ty.elem, v)), n)
+            pv = self.vals.pack(e.ty.elem, v)
+            if e.ty != ARR and not st.binders and not z3.is_int_value(pv) and not z3.is_true(pv) \
+                    and not z3.is_false(pv) and mode != PURE:
+                # cvc5 takes constant arrays of constants only: name the array instead
+                data = z3.Const(fresh_name("rep"), z3.ArraySort(z3.IntSort(), pv.sort()))
+                k = z3.Int(fresh_name("k"))
+                st.assume(z3.ForAll([k], z3.Select(data, k) == pv))
+                return (data, n)
+            return (z3.K(z3.IntSort(), pv), n)
         if isinstance(e, Call):
             return self.call(e, st, mode)
         raise YorError(f"cannot verify expression {type(e).__name__}", e.line)

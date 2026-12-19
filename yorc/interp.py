@@ -21,6 +21,25 @@ def vcopy(v):
     return v
 
 
+MAX_CELLS = 4_000_000     # values one run may build with [v; n]; past it the run gives up
+
+
+def cells(v):
+    """Roughly how many slots a value takes."""
+    if isinstance(v, list):
+        return 1 + (len(v) * cells(v[0]) if v else 0)
+    if isinstance(v, dict):
+        return 1 + sum(cells(x) for x in v.values())
+    return 1
+
+
+def charge(it, n, v):
+    used = getattr(it, "cells", 0) + n * cells(v)
+    if used > MAX_CELLS:
+        raise OutOfFuel("array too large to build here")
+    it.cells = used
+
+
 def render(v):
     if isinstance(v, bool):
         return "true" if v else "false"
@@ -280,6 +299,7 @@ class TreeInterp:
             if n < 0:
                 raise Violation("negative array length", fn.name, e.line, f"length {n}")
             v = self.ev(e.value, env, fn)
+            charge(self, n, v)
             if isinstance(v, (list, dict)):
                 return [vcopy(v) for _ in range(n)]
             return [v] * n
@@ -460,6 +480,7 @@ def _compile_expr(e):
             if n < 0:
                 raise Violation("negative array length", fn.name, e.line, f"length {n}")
             v = gv(it, env, fn)
+            charge(it, n, v)
             if isinstance(v, (list, dict)):
                 return [vcopy(v) for _ in range(n)]
             return [v] * n

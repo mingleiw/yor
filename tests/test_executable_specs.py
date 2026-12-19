@@ -192,6 +192,29 @@ proved fn total(a: [int]) -> int
         self.assertIsNotNone(e["tests"]["failure"])          # the test compared with sum() and broke
         self.assertEqual(e["tests"]["failure"]["kind"], "postcondition")
 
+    def test_factorial_with_i64_in_the_contract(self):
+        src = """
+pure fn fact(n: int) -> int requires n >= 0 decreases n = if n == 0 then 1 else n * fact(n - 1);
+proved fn fact64(n: i64) -> i64
+  requires 0 <= n && n <= 15
+  ensures result == fact(n)
+{
+  let r: i64 = 1;
+  let i: i64 = 0;
+  while i < n
+    invariant 0 <= i && i <= n
+    invariant r == fact(i)
+    invariant r <= 1307674368000
+    decreases n - i
+  {
+    i = i + 1;
+    r = r * i;
+  }
+  return r;
+}
+"""
+        self.assertEqual(statuses(src, "fact64"), {"proved"})
+
     def test_deep_recursion_runs(self):
         prog = parse(SUM + "fn main() -> int { return 0; }")
         a = list(range(2000))

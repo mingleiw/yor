@@ -11,10 +11,11 @@ yor is a small research prototype of a contract-checked language built around on
 
 It is a prototype written in Python on top of the Z3 and cvc5 SMT solvers. It has:
 
-- **a separate proof checker** (`yorcert/`): a PROVED verdict rests on one standard-library file that parses the source itself and accepts each condition only with a checked proof certificate or with Z3 and cvc5 both agreeing, not on the rest of the toolchain;
+- **a separate proof checker** (`yorcert/`): a PROVED verdict rests on one standard-library file that parses the source itself and accepts each condition only with a checked proof certificate or with Z3 and cvc5 both agreeing (Z3 alone where cvc5 times out, listed for a human), not on the rest of the toolchain;
 - **a checked compiler** to x86-64 for scalars, arrays, loops and calls, whose output is checked against the source function by function, for every input and loops of any length, and whose assembled bytes are decoded and checked against the checked text;
 - **one effects clause** (`effects { io, panic, diverge, leak, steps <= e, depth <= e }`) that every part of the toolchain reads the same way: the verifier, the tests, the separate checker, the cache and the compiler;
 - **incremental checking**: evidence is cached per function under a hash of exactly what it depends on, checked in parallel, and kept warm by `yor watch`;
+- **executable specs**: the brute-force reference an agent would write anyway is written in yor, as a recursive `pure fn` with `if c then a else b`, and promised with `ensures result == ref(...)`; `yor check` tests the code against it on every run and proves it where it can (see "Executable specs" below);
 - **explanations an agent can act on**: smallest counterexamples, traces, invariant suggestions that are checked before they are offered, and JSON output, with a skill file for coding agents.
 
 See "What is proved, and what is still trusted" below.
@@ -33,7 +34,7 @@ python3 -m yorc build examples/compiled.yor # compile, check the machine code, r
 python3 -m yorc check examples/arrays.yor && python3 -m yorc done examples/arrays.yor && python3 -m yorc build examples/arrays.yor
 python3 -m yorc check examples/stops.yor && python3 -m yorc done examples/stops.yor && python3 -m yorc build examples/stops.yor
 python3 -m yorc watch examples/loops.yor    # re-check on every save, reusing unchanged evidence
-python3 -m unittest discover -s tests       # 111 end-to-end tests, about 150 seconds
+python3 -m unittest discover -s tests       # 149 end-to-end tests, about 4 minutes
 ```
 
 Run these from the folder that holds `yorc/`. The `yor` script does the same as `python3 -m yorc` once it is executable (`chmod +x yor`).
@@ -64,11 +65,32 @@ proved fn binary_search(a: [int], x: int) -> int
 
 - Types: `int` (mathematical), `i64` (machine; every operation is an overflow obligation), `bool`, `[int]` (arrays with value semantics).
 - Contracts are written in the same expression language as code, plus `forall`, `exists`, `==>` and `result`. Contracts are executable, so the same text is proved by Z3 and checked at run time.
-- `pure fn` names a definition that contracts can use.
+- `pure fn` names a definition that contracts can use. It may recurse, with `decreases` (and a `requires` saying where it may be used); yor proves it terminates and is well-defined.
+- `if c then a else b` is an expression everywhere; only the taken branch is evaluated and checked.
 - `effects { ... }` lists everything a function may do besides return a value (see "Effects" below). `io` after a signature and `bound steps <= e` / `bound depth <= e` are short spellings of the same entries. `steps` is a ghost counter that invariants can name.
 - A `secret` parameter (`k: secret i64`) may not decide a branch, loop, index or division, or be printed.
 - Every contract, invariant, assert and measure must be well defined: no division by zero or out-of-bounds read, including inside `pure` functions where they are used.
 - Recursion, direct or mutual, needs `decreases` in a proved function.
+
+## Executable specs
+
+The simple, obviously right version of a function is usually a short recursion. In yor it is the contract:
+
+```yor
+pure fn count(a: [int], x: int, n: int) -> int
+  requires 0 <= n && n <= len(a)
+  decreases n
+  = if n <= 0 then 0 else count(a, x, n - 1) + (if a[n - 1] == x then 1 else 0);
+
+proved fn occurrences(a: [int], x: int) -> int
+  ensures result == count(a, x, len(a))
+{ ...  while i < len(a) invariant c == count(a, x, i) ... }
+```
+
+- The definition is checked on its own: for every input that meets its `requires`, the body is well-defined, and every recursive call meets the `requires` and makes the measure smaller while it stays at 0 or more. It is certified by the separate checker like a proved function.
+- In proofs, a recursive pure function is an uninterpreted function with its definition as an axiom. yor first unfolds the definitions a few times as ground facts (enough for an invariant such as `c == count(a, x, i)`), and accepts a counterexample found that way only after the interpreter confirms every value it assumes; otherwise the quantified definitions go to the solvers, and a query they can't settle in time is `UNKNOWN`, never a wrong verdict.
+- In tests and at run time the interpreter evaluates it (memoized, deep recursion included), so a `tested fn` with the same `ensures` is compared against the reference on every input. `examples/specs.yor` has sums, counts and inversions proved this way, and a maximum subarray tested against a brute force over every range.
+- Property tests run up to 5,000,000 steps per input (`--fuel N`), stop a run that allocates more than 10 million array elements without failing the check, and draw inputs inside simple bounds that `requires` puts on ints and array lengths.
 
 ## Claims are keywords, and claims need evidence
 
@@ -158,6 +180,7 @@ What the row leaves out is checked at the level of the function's claim: proved 
 | `examples/needs_invariant.yor` | correct code with missing invariants; `explain` finds and checks the fixes |
 | `examples/bugs.yor` | real bugs shrunk to the smallest failing input and traced |
 | `examples/stops.yor` | a program that may stop early, compiled: `panic` and runtime asserts validated and run on the CPU |
+| `examples/specs.yor` | executable specs: recursive pure references (sum, count, inversions, max subarray) proved or tested against the code |
 
 `evidence/` holds the output of every command run on these files when this prototype was built.
 

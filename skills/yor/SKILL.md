@@ -23,7 +23,7 @@ Run from the folder that contains `yorc/` (the yor repository), or set
 | `python3 -m yorc explain F.yor` | the same as text, for people |
 | `python3 -m yorc done F.yor` | re-derive everything in a fresh process; prints `DONE` or `NOT DONE` with the blocking reasons |
 | `python3 -m yorc run F.yor` | run `main()` with every contract checked at run time |
-| `python3 -m yorc test F.yor NAME` | property-test one function |
+| `python3 -m yorc test F.yor NAME` | property-test one function (`--fuel N`: steps per run, default 5,000,000) |
 | `python3 -m yorc watch F.yor` | re-check on every save, reusing unchanged evidence; fast, but writes no proof certificate |
 | `python3 -m yorc build F.yor` | compile a done program to x86-64, check the machine code against the source, run it |
 
@@ -54,7 +54,7 @@ never mark something `trusted` to skip a proof you were asked to do.
 ## The language
 
 ```yor
-// a definition contracts can use: one expression, no recursion, no effects
+// a definition contracts can use: one expression, no effects
 pure fn occurs(a: [int], x: int, n: int) -> bool =
   exists k in 0..n: a[k] == x;
 
@@ -90,8 +90,13 @@ means: for some index k of a, a[k] equals x".
   proved, trusted or pure functions.
 - **Contracts** use the code's expression language plus `forall x in lo..hi: P`,
   `exists x in lo..hi: P` (half-open range), `P ==> Q`, and `result` (in
-  `ensures` only). Contracts may call only `pure` functions. Several
-  `requires`/`ensures` lines are joined with "and".
+  `ensures` only). Contracts may call only `pure` functions (recursive ones
+  included, see "Executable specs"). Several `requires`/`ensures` lines are
+  joined with "and".
+- **Expressions:** `if c then a else b` works everywhere (code, contracts,
+  pure bodies); only the taken branch is evaluated and checked, so
+  `if i < len(a) then a[i] else 0` is safe. The else branch runs to the end
+  of the expression: parenthesize it when something follows.
 - **Statements:** `let x: int = e;`, `x = e;`, `a[i] = e;`, `if c { } else { }`,
   `while c invariant P decreases m { }`, `return e;`, `assert P;`,
   `print(e);`, `panic("message");`, calls as statements.
@@ -103,9 +108,64 @@ means: for some index k of a, a[k] equals x".
   (the remainder is never negative); a loop in a proved function needs
   `decreases` unless `diverge` is in its effects; recursion in a proved
   function needs `decreases` on the function.
+- **Names:** `io`, `effects`, `bound`, `secret`, `steps`, `depth`, `panic`,
+  `diverge` and `leak` are ordinary names outside a signature (`let depth = 0;`
+  works). `steps` means the ghost step counter only in a function that has
+  no variable named `steps`.
 - **Precedence:** `..` binds looser than `+` (`forall k in result + 1..len(a): ...`
   works). A `forall`/`exists` body runs to the end of the expression, so
   wrap the quantifier in parentheses when anything follows it.
+
+### Executable specs
+
+Write the brute-force reference you would otherwise write in Python as a
+(recursive) pure function, and promise `ensures result == ref(...)`. `check`
+then runs every property test against it, and tries to prove it:
+
+```yor
+pure fn count(a: [int], x: int, n: int) -> int
+  requires 0 <= n && n <= len(a)        // where callers may use it
+  decreases n                           // needed when it recurses
+  = if n <= 0 then 0 else count(a, x, n - 1) + (if a[n - 1] == x then 1 else 0);
+
+proved fn occurrences(a: [int], x: int) -> int
+  ensures result == count(a, x, len(a))
+{
+  let c: int = 0;
+  let i: int = 0;
+  while i < len(a)
+    invariant 0 <= i && i <= len(a)
+    invariant c == count(a, x, i)       // the loop has computed the reference so far
+    decreases len(a) - i
+  {
+    if a[i] == x { c = c + 1; }
+    i = i + 1;
+  }
+  return c;
+}
+```
+
+- A recursive pure fn needs `decreases`; yor proves the measure stays >= 0
+  and goes down at every recursive call, and that the body is well-defined
+  under its `requires` (it reports `FAILED` on the definition otherwise:
+  usually add a `requires` such as `0 <= n && n <= len(a)`).
+- Recurse on a prefix (`n - 1`) and write the loop invariant as
+  `acc == ref(a, i)`: the prover unfolds `ref(a, i + 1)` one step and the
+  proof usually goes through. Nested loops work the same way (see
+  `examples/specs.yor`: sums, counts, inversions).
+- The prover unfolds definitions; it does not do induction. A fact such as
+  "has(a, x, i + 1) implies has(a, x, len(a))" (needed after an early
+  `return true`) comes back `UNKNOWN`: state such promises with
+  `exists k in 0..len(a): a[k] == x` instead, and keep the recursive form
+  for accumulators.
+- If the proof needs induction the prover can't find (e.g. Kadane against a
+  max over all ranges), make the function `tested fn` with the same
+  `ensures`: every test still checks the result against the reference.
+- Tests run up to 5,000,000 steps per input (`--fuel N` on `check`, `test`
+  and `run`); a run that allocates more than 10 million array elements is
+  counted as too large, not as a failure. Simple bounds in `requires`
+  (`0 <= n && n <= 100`, `len(a) == len(b)`) are used to draw inputs, so
+  write them that way to avoid `WEAK`.
 
 ### Effects
 
@@ -145,9 +205,13 @@ Secret parameters are written `k: secret i64`.
 | `FAILED` | an obligation has a counterexample, or a tested function failed a test | `explain`, then see below |
 | `UNKNOWN` | the solver timed out | add an `assert` with an intermediate fact, a stronger invariant, or split the function |
 | `VACUOUS` | no input meets `requires` | the requires contradicts itself; loosen it |
-| `CONFLICT` | the tools disagree (proof vs test, Z3 vs cvc5) | re-run; if it repeats, report it; don't paper over it |
-| `WEAK` | a tested function: too few random inputs met `requires` | loosen the requires or test a wider function |
+| `CONFLICT` | the tools disagree (proof vs test, or cvc5 finds a counterexample Z3 missed) | re-run; if it repeats, report it; don't paper over it |
+| `WEAK` | a tested function: too few random inputs met `requires` (or finished) | write simple bounds (`lo <= x && x <= hi`, `len(a) == n`), loosen the requires, or raise `--fuel` |
 | `ASSUMED` / `ASSUMPTION REFUTED` | a trusted function; tests did / did not hold up | for refuted, the trusted contract is wrong |
+
+If cvc5 only times out (answers unknown) on a condition Z3 proved, `done`
+does not block: it lists "cvc5 could not confirm ..." under "For a human to
+look at". Mention it in your report.
 
 ## Reading a problem
 

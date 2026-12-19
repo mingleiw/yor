@@ -1,0 +1,37 @@
+// lexicographic rank (from 0) of a permutation of 1..n, or -1 if p is not one
+fn perm_rank(p: [int]) -> int
+  ensures result >= -1
+{
+  let n: int = len(p);
+  // validity: every element in 1..n, none repeated
+  let seen: [bool] = [false; n + 1];
+  for i in 0..n {
+    let v: int = p[i];
+    if v < 1 || v > n {
+      return -1;
+    }
+    if seen[v] {
+      return -1;
+    }
+    seen[v] = true;
+  }
+  // rank = sum over i of (#j > i with p[j] < p[i]) * (n - 1 - i)!
+  let rank: int = 0;
+  let fact: int = 1;
+  let k: int = n - 1;
+  while k >= 0
+    decreases k + 1
+  {
+    // here fact == (n - 1 - k)!
+    let smaller: int = 0;
+    for j in k + 1..n {
+      if p[j] < p[k] {
+        smaller = smaller + 1;
+      }
+    }
+    rank = rank + smaller * fact;
+    fact = fact * (n - k);
+    k = k - 1;
+  }
+  return rank;
+}

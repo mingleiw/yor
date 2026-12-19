@@ -1,0 +1,32 @@
+pure fn sorted(a: [int]) -> bool =
+  forall k in 1..len(a): a[k - 1] <= a[k];
+
+proved fn merge_sorted(a: [int], b: [int]) -> [int]
+  requires sorted(a) && sorted(b)
+  ensures len(result) == len(a) + len(b)
+  ensures sorted(result)
+{
+  let na: int = len(a);
+  let nb: int = len(b);
+  let r: [int] = [0; na + nb];
+  let i: int = 0;
+  let j: int = 0;
+  while i < na || j < nb
+    invariant 0 <= i && i <= na
+    invariant 0 <= j && j <= nb
+    invariant len(r) == na + nb
+    invariant forall k in 1..i + j: r[k - 1] <= r[k]
+    invariant (i + j > 0 && i < na) ==> r[i + j - 1] <= a[i]
+    invariant (i + j > 0 && j < nb) ==> r[i + j - 1] <= b[j]
+    decreases na + nb - i - j
+  {
+    if j >= nb || (i < na && a[i] <= b[j]) {
+      r[i + j] = a[i];
+      i = i + 1;
+    } else {
+      r[i + j] = b[j];
+      j = j + 1;
+    }
+  }
+  return r;
+}

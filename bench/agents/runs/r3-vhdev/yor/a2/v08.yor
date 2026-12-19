@@ -1,0 +1,107 @@
+// Validate an IBAN-style account number.
+
+pure fn is_up(c: int) -> bool = 'A' <= c && c <= 'Z';
+pure fn is_dig(c: int) -> bool = '0' <= c && c <= '9';
+
+// [length of t, k1, kind1, k2, kind2, ...] (kind 0: digits, 1: letters,
+// 2: letters or digits), or [] for an unknown country.
+fn country(a: int, b: int) -> [int]
+{
+  if a == 'A' && b == 'D' { return [24, 8, 0, 12, 2]; }
+  if a == 'B' && b == 'E' { return [16, 12, 0]; }
+  if a == 'C' && b == 'H' { return [21, 5, 0, 12, 2]; }
+  if a == 'D' && b == 'E' { return [22, 18, 0]; }
+  if a == 'F' && b == 'R' { return [27, 10, 0, 11, 2, 2, 0]; }
+  if a == 'G' && b == 'B' { return [22, 4, 1, 14, 0]; }
+  if a == 'I' && b == 'T' { return [27, 1, 1, 10, 0, 12, 2]; }
+  if a == 'L' && b == 'C' { return [32, 4, 1, 24, 2]; }
+  if a == 'M' && b == 'T' { return [31, 4, 1, 5, 0, 18, 2]; }
+  if a == 'N' && b == 'L' { return [18, 4, 1, 10, 0]; }
+  if a == 'N' && b == 'O' { return [15, 11, 0]; }
+  if a == 'S' && b == 'A' { return [24, 2, 0, 18, 2]; }
+  return [];
+}
+
+// (acc * 10^digits(c) + value(c)) mod 97, for one character of the number
+pure fn step97(acc: int, c: int) -> int =
+  if '0' <= c && c <= '9' then (acc * 10 + (c - '0')) % 97 else (acc * 100 + (c - 'A' + 10)) % 97;
+
+fn iban_check(s: [int]) -> int
+{
+  let n: int = len(s);
+  // rule 1: format
+  let i: int = 0;
+  let chars_ok: bool = true;
+  let spaces: int = 0;
+  while i < n {
+    let c: int = s[i];
+    if c == ' ' { spaces = spaces + 1; }
+    else { if !is_up(c) && !is_dig(c) { chars_ok = false; } }
+    i = i + 1;
+  }
+  if !chars_ok { return 1; }
+  if spaces > 0 {
+    // must be groups of 4 joined by single spaces
+    let grouped: bool = true;
+    let j: int = 0;
+    while j < n {
+      if (s[j] == ' ') != (j % 5 == 4) { grouped = false; }
+      j = j + 1;
+    }
+    if n > 0 && s[n - 1] == ' ' { grouped = false; }
+    if !grouped { return 1; }
+  }
+  let m: int = n - spaces;
+  let t: [int] = [0; m];
+  let p: int = 0;
+  let r: int = 0;
+  while r < n {
+    if s[r] != ' ' { t[p] = s[r]; p = p + 1; }
+    r = r + 1;
+  }
+  if m < 4 { return 1; }
+  if !is_up(t[0]) || !is_up(t[1]) || !is_dig(t[2]) || !is_dig(t[3]) { return 1; }
+  // rule 2
+  let info: [int] = country(t[0], t[1]);
+  if len(info) == 0 { return 2; }
+  // rule 3
+  if m != info[0] { return 3; }
+  // rule 4
+  let pos: int = 4;
+  let g: int = 1;
+  let fits: bool = true;
+  while g + 1 < len(info) {
+    let k: int = info[g];
+    let kind: int = info[g + 1];
+    let e: int = 0;
+    while e < k {
+      let ch: int = t[pos + e];
+      if kind == 0 { if !is_dig(ch) { fits = false; } }
+      else { if kind == 1 { if !is_up(ch) { fits = false; } } }
+      e = e + 1;
+    }
+    pos = pos + k;
+    g = g + 2;
+  }
+  if !fits { return 4; }
+  // rule 5
+  let cd: int = (t[2] - '0') * 10 + (t[3] - '0');
+  if cd < 2 || cd > 98 { return 5; }
+  // rule 6
+  let nacc: int = 0;
+  let macc: int = 0;
+  let q: int = 4;
+  while q < m {
+    nacc = step97(nacc, t[q]);
+    macc = step97(macc, t[q]);
+    q = q + 1;
+  }
+  let h: int = 0;
+  while h < 4 {
+    nacc = step97(nacc, t[h]);
+    macc = step97(macc, if h >= 2 then '0' else t[h]);
+    h = h + 1;
+  }
+  if nacc == 1 { return 0; }
+  return 100 + (98 - macc);
+}

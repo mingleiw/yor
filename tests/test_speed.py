@@ -57,7 +57,7 @@ class CompiledInterpreter(unittest.TestCase):
                     continue
                 rng = random.Random(f"{f}:{name}")
                 for _ in range(40):
-                    args = [gen_value(rng, t) for _, t in fn.params]
+                    args = [gen_value(rng, t, prog.structs) for _, t in fn.params]
                     for fuel in (3_000, 50_000):
                         a = outcome(TreeInterp, prog, name, args, fuel)
                         b = outcome(Interp, prog, name, args, fuel)

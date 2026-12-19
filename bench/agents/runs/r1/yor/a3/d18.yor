@@ -1,0 +1,40 @@
+proved fn gcd2(x: int, y: int) -> int
+  requires x >= 0 && y >= 0
+  ensures result >= 0
+  ensures y == 0 ==> result == x
+  ensures x == 0 ==> result == y
+{
+  let p: int = x;
+  let q: int = y;
+  while q > 0
+    invariant p >= 0 && q >= 0
+    invariant y == 0 ==> (p == x && q == 0)
+    invariant x == 0 ==> ((p == 0 && q == y) || (p == y && q == 0))
+    decreases q
+  {
+    let r: int = p % q;
+    p = q;
+    q = r;
+  }
+  return p;
+}
+
+proved fn gcd_all(a: [int]) -> int
+  ensures result >= 0
+  ensures len(a) == 0 ==> result == 0
+{
+  let g: int = 0;
+  let i: int = 0;
+  while i < len(a)
+    invariant 0 <= i && i <= len(a)
+    invariant g >= 0
+    invariant i == 0 ==> g == 0
+    decreases len(a) - i
+  {
+    let v: int = a[i];
+    if v < 0 { v = 0 - v; }
+    g = gcd2(g, v);
+    i = i + 1;
+  }
+  return g;
+}

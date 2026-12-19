@@ -21,9 +21,11 @@ BAD = ("FAILED", "UNKNOWN", "VACUOUS", "CONFLICT", "ASSUMPTION REFUTED")
 
 
 def watch(args, out=sys.stdout):
-    cache = Cache(args.cache_dir or Cache.default_dir(args.file),
-                  {"timeout_ms": args.timeout_ms, "cases": args.cases, "mutants": not args.no_mutants},
-                  gates.tool_versions())
+    fuel = getattr(args, "fuel", gates.DEFAULT_FUEL)
+    opts = {"timeout_ms": args.timeout_ms, "cases": args.cases, "mutants": not args.no_mutants}
+    if fuel != gates.DEFAULT_FUEL:
+        opts["fuel"] = fuel
+    cache = Cache(args.cache_dir or Cache.default_dir(args.file), opts, gates.tool_versions())
     pool = gates.worker_pool(args.jobs) if args.jobs > 1 else None
     ledger = os.path.splitext(args.file)[0] + ".ledger.json"
     last_mtime, last_verdicts, runs = None, {}, 0
@@ -59,7 +61,8 @@ def _run_once(args, cache, pool, ledger, mtime, prev, out):
         out.flush()
         return prev
     report = gates.check(prog, args.file, timeout_ms=args.timeout_ms, cases=args.cases,
-                         mutants=not args.no_mutants, proofs=False, cache=cache, executor=pool)
+                         mutants=not args.no_mutants, proofs=False, cache=cache, executor=pool,
+                         fuel=getattr(args, "fuel", gates.DEFAULT_FUEL))
     with open(ledger, "w") as fh:
         json.dump(report, fh, indent=2, sort_keys=True)
     since_save = time.time() - mtime / 1e9

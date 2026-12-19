@@ -1,0 +1,124 @@
+// Executable specs: write the simple, obviously right reference as a
+// (recursive) pure function and promise `result == reference(...)`.
+// `yor check` then runs every test against the reference and tries to prove
+// the promise; the reference is checked to terminate and to be well-defined.
+
+// sum of the first n elements
+pure fn sum(a: [int], n: int) -> int
+  requires 0 <= n && n <= len(a)
+  decreases n
+  = if n <= 0 then 0 else sum(a, n - 1) + a[n - 1];
+
+proved fn total(a: [int]) -> int
+  ensures result == sum(a, len(a))
+{
+  let s: int = 0;
+  let i: int = 0;
+  while i < len(a)
+    invariant 0 <= i && i <= len(a)
+    invariant s == sum(a, i)
+    decreases len(a) - i
+  {
+    s = s + a[i];
+    i = i + 1;
+  }
+  return s;
+}
+
+// how many of the first n elements equal x
+pure fn count(a: [int], x: int, n: int) -> int
+  requires 0 <= n && n <= len(a)
+  decreases n
+  = if n <= 0 then 0 else count(a, x, n - 1) + (if a[n - 1] == x then 1 else 0);
+
+proved fn occurrences(a: [int], x: int) -> int
+  ensures result == count(a, x, len(a))
+{
+  let c: int = 0;
+  let i: int = 0;
+  while i < len(a)
+    invariant 0 <= i && i <= len(a)
+    invariant c == count(a, x, i)
+    decreases len(a) - i
+  {
+    c = c + (if a[i] == x then 1 else 0);
+    i = i + 1;
+  }
+  return c;
+}
+
+// how many of the first n elements are greater than x
+pure fn greater(a: [int], x: int, n: int) -> int
+  requires 0 <= n && n <= len(a)
+  decreases n
+  = if n <= 0 then 0 else greater(a, x, n - 1) + (if a[n - 1] > x then 1 else 0);
+
+// inversions among the first n elements: pairs j < k < n with a[j] > a[k]
+pure fn inversions(a: [int], n: int) -> int
+  requires 0 <= n && n <= len(a)
+  decreases n
+  = if n <= 0 then 0 else inversions(a, n - 1) + greater(a, a[n - 1], n - 1);
+
+proved fn count_inversions(a: [int]) -> int
+  ensures result == inversions(a, len(a))
+{
+  let total: int = 0;
+  let k: int = 0;
+  while k < len(a)
+    invariant 0 <= k && k <= len(a)
+    invariant total == inversions(a, k)
+    decreases len(a) - k
+  {
+    let c: int = 0;
+    let j: int = 0;
+    while j < k
+      invariant 0 <= j && j <= k
+      invariant c == greater(a, a[k], j)
+      decreases k - j
+    {
+      if a[j] > a[k] { c = c + 1; }
+      j = j + 1;
+    }
+    total = total + c;
+    k = k + 1;
+  }
+  return total;
+}
+
+// Maximum subarray, specified by brute force over every range.
+pure fn max2(x: int, y: int) -> int = if x >= y then x else y;
+
+// sum of a[lo..hi)
+pure fn range_sum(a: [int], lo: int, hi: int) -> int
+  requires 0 <= lo && lo <= hi && hi <= len(a)
+  decreases hi - lo
+  = if lo >= hi then 0 else a[lo] + range_sum(a, lo + 1, hi);
+
+// the best range_sum(a, lo, hi) over lo in 0..k+1, for a fixed hi
+pure fn best_ending(a: [int], k: int, hi: int) -> int
+  requires 0 <= k && k <= hi && hi <= len(a)
+  decreases k
+  = if k <= 0 then range_sum(a, 0, hi) else max2(best_ending(a, k - 1, hi), range_sum(a, k, hi));
+
+// the best sum of a (possibly empty) range inside a[0..n)
+pure fn best_range(a: [int], n: int) -> int
+  requires 0 <= n && n <= len(a)
+  decreases n
+  = if n <= 0 then 0 else max2(best_range(a, n - 1), best_ending(a, n, n));
+
+// Kadane's algorithm, tested against the brute-force spec on every run
+tested fn max_subarray(a: [int]) -> int
+  ensures result == best_range(a, len(a))
+{
+  let best: int = 0;
+  let here: int = 0;
+  let i: int = 0;
+  while i < len(a)
+    decreases len(a) - i
+  {
+    here = max2(here + a[i], 0);
+    best = max2(best, here);
+    i = i + 1;
+  }
+  return best;
+}

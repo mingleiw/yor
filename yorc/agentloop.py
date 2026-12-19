@@ -32,13 +32,10 @@ HINTS = [
      "asserts and pure bodies read i64 arithmetic as mathematical integers (it never overflows there), and "
      "i64 values mix freely with int. Write `ensures result == x + y` directly."),
     (r"unexpected character '\?'",
-     "yor has no `c ? a : b`. In code use an if statement; in a contract write `(c ==> r == a) && (!c ==> r == b)`."),
-    (r"unexpected 'if'",
-     "An if can't appear inside an expression here. In code use an if statement; in a contract write "
-     "`(c ==> P) && (!c ==> Q)`."),
-    (r"pure function '.*' is recursive",
-     "pure functions are expanded inline, so they can't call themselves. Say the property with forall/exists "
-     "over an index range instead."),
+     "yor has no `c ? a : b`; write `if c then a else b`."),
+    (r"pure function '.*' is recursive|recursive.*decreases",
+     "A recursive pure fn needs `decreases` (and usually a `requires` such as `0 <= n && n <= len(a)`), "
+     "written between its signature and `=`; see Executable specs in the skill."),
     (r"mixing int and i64",
      "In code, int and i64 don't mix. Integer literals and literal-only expressions (`-1`, "
      "`0 - 9223372036854775807 - 1`) adapt to i64; anything else needs both sides of the same type. "
@@ -91,8 +88,7 @@ def _blocking_advice(b: str) -> str:
     if "separate checker can't close it" in b and "z3 says unsat" in b:
         return ("Z3 proved this step but cvc5 could not decide it (common with `%`, `/` or `*` of two "
                 "unknowns). Move that arithmetic into a small loop-free lemma function whose ensures states "
-                "the fact, then call it before the step. If that fails, `yor done --z3-only` accepts Z3's "
-                "proof alone and records it as a weaker guarantee; say so in your report.")
+                "the fact, then call it before the step.")
     if "no broken version of the body ever failed its ensures" in b:
         return ("Your ensures was never seen to reject a wrong body. Make it say what the result must be "
                 "(relate `result` to the inputs exactly), so a changed body would break it.")
@@ -135,7 +131,7 @@ def run(args) -> int:
     cache = None if args.no_cache else make_cache(args)
     try:
         report = gates.check(prog, path, timeout_ms=args.timeout_ms, cases=args.cases, mutants=True,
-                             proofs=True, cache=cache, jobs=args.jobs)
+                             proofs=True, cache=cache, jobs=args.jobs, fuel=args.fuel)
     except Exception as ex:
         if type(ex).__name__ != "BrokenProcessPool":
             raise
@@ -170,7 +166,7 @@ def run(args) -> int:
             out["next"] = "Run `yor explain " + path + "` for details."
         return emit(1)
 
-    ok, lines, cert = gates.done(prog, path, report, jobs=args.jobs, z3_only=args.z3_only)
+    ok, lines, cert = gates.done(prog, path, report, jobs=args.jobs)
     out["blocking"] = _section(lines, "Blocking:")
     out["for_human"] = _section(lines, "For a human to look at:")
     out["assumptions"] = _section(lines, "Rests on these assumptions (trusted functions):")

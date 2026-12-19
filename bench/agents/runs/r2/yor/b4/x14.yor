@@ -1,0 +1,89 @@
+// LRU cache simulation with parallel arrays and a use counter per slot.
+
+tested fn lru(cap: int, ops: [int]) -> [int]
+  requires cap >= 0
+  ensures len(result) <= len(ops) / 3
+{
+  let nops: int = len(ops) / 3;
+  // never more keys than puts, so at most min(cap, nops) slots are needed
+  let room: int = cap;
+  if room > nops { room = nops; }
+  let keys: [int] = [0; room];
+  let vals: [int] = [0; room];
+  let used: [int] = [0; room];   // last-use time of each slot
+  let size: int = 0;
+  let clock: int = 0;
+  let out: [int] = [0; nops];
+  let nout: int = 0;
+  let t: int = 0;
+  while t < nops
+    invariant 0 <= t && t <= nops
+    invariant 0 <= size && size <= room && size <= t
+    invariant 0 <= nout && nout <= t
+    invariant len(keys) == room && len(vals) == room && len(used) == room && len(out) == nops
+    decreases nops - t
+  {
+    let op: int = ops[3 * t];
+    let key: int = ops[3 * t + 1];
+    let val: int = ops[3 * t + 2];
+    clock = clock + 1;
+    if op == 1 || op == 2 {
+      // find the slot holding key, or -1
+      let at: int = -1;
+      let j: int = 0;
+      while j < size
+        invariant 0 <= j && j <= size
+        invariant -1 <= at && at < size
+        decreases size - j
+      {
+        if keys[j] == key { at = j; }
+        j = j + 1;
+      }
+      if op == 1 {
+        if at >= 0 {
+          out[nout] = vals[at];
+          used[at] = clock;
+        } else {
+          out[nout] = -1;
+        }
+        nout = nout + 1;
+      } else {
+        if at >= 0 {
+          vals[at] = val;
+          used[at] = clock;
+        } else if size < room {
+          keys[size] = key;
+          vals[size] = val;
+          used[size] = clock;
+          size = size + 1;
+        } else if size > 0 && size == cap {
+          // full: overwrite the least recently used slot
+          let old: int = 0;
+          let q: int = 1;
+          while q < size
+            invariant 1 <= q && q <= size
+            invariant 0 <= old && old < size
+            decreases size - q
+          {
+            if used[q] < used[old] { old = q; }
+            q = q + 1;
+          }
+          keys[old] = key;
+          vals[old] = val;
+          used[old] = clock;
+        }
+      }
+    }
+    t = t + 1;
+  }
+  let res: [int] = [0; nout];
+  let k: int = 0;
+  while k < nout
+    invariant 0 <= k && k <= nout
+    decreases nout - k
+  {
+    res[k] = out[k];
+    k = k + 1;
+  }
+  return res;
+}

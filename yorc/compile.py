@@ -137,7 +137,26 @@ def code_exprs(s, fn=None):
 
 def compilable(prog: Program, fn: Fn):
     """Reason the function can't be compiled, or None."""
+    from .lang import is_core, Field, StructLit, AssignPath, Let, Cond
+    types = [t for _, t in fn.params] + [fn.ret]
+    types += [s.ty or s.value.ty for s in walk_stmts(fn.body) if isinstance(s, Let)]
     for s in walk_stmts(fn.body):
+        if isinstance(s, AssignPath):
+            return "writes through a field or a nested index; `yor build` compiles int, i64, bool and [int] only"
+        for root in stmt_exprs(s):
+            for e in walk_expr(root):
+                if isinstance(e, Cond):
+                    return "uses an if-expression (if c then a else b); `yor build` compiles if statements, not if-expressions, for now"
+                if isinstance(e, (Field, StructLit)) or (e.ty is not None and not is_core(e.ty)):
+                    types.append(e.ty if e.ty is not None else fn.ret)
+                    if isinstance(e, (Field, StructLit)):
+                        return "uses records; `yor build` compiles int, i64, bool and [int] only"
+    for t in types:
+        if t is not None and not is_core(t):
+            return f"uses the type {t}; `yor build` compiles int, i64, bool and [int] only"
+    for s in walk_stmts(fn.body):
+        if isinstance(s, Print) and s.text:
+            return "prints text; `yor build` prints numbers and booleans only, for now"
         if isinstance(s, Print) and s.value.ty == ARR:
             return "prints an array; print its elements instead"
         for root in code_exprs(s, fn):
@@ -150,8 +169,13 @@ def compilable(prog: Program, fn: Fn):
                 if isinstance(e, Call):
                     callee = prog.fns[e.name]
                     if callee.status == "pure":
+                        if callee.rec_group:
+                            return f"calls recursive pure '{e.name}' at run time; `yor build` compiles pure " \
+                                   f"functions only when they don't recurse"
+                        if callee.requires:
+                            return f"calls pure '{e.name}', which has a requires, at run time"
                         for x in walk_expr(callee.pure_body):
-                            if isinstance(x, (Quant, ArrLit, ArrRepeat)):
+                            if isinstance(x, (Quant, ArrLit, ArrRepeat, Cond, Field, StructLit)):
                                 return f"uses pure '{e.name}', which builds arrays or uses quantifiers"
                             if isinstance(x, Call) and prog.fns[x.name].status == "pure":
                                 return f"uses pure '{e.name}', which calls another pure function"

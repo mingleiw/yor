@@ -1,0 +1,124 @@
+// ISBN-10 / ISBN-13 to ISBN-13 number, or a negative error code.
+
+pure fn is_digit(c: int) -> bool = '0' <= c && c <= '9';
+
+// does s start with the label lab (all of lab's characters)?
+fn has_prefix(s: [int], lab: [int]) -> bool {
+  if len(lab) > len(s) { return false; }
+  let ok: bool = true;
+  for i in 0..len(lab) {
+    if s[i] != lab[i] { ok = false; }
+  }
+  return ok;
+}
+
+fn isbn13(s: [int]) -> int
+  requires len(s) <= 30
+  requires forall k in 0..len(s): 0 <= s[k] && s[k] <= 127
+{
+  // 0 = no label / "ISBN ", 10 = "ISBN-10 ", 13 = "ISBN-13 "
+  let want: int = 0;
+  let start: int = 0;
+  if has_prefix(s, "ISBN ") {
+    start = 5;
+  } else {
+    if has_prefix(s, "ISBN-10 ") {
+      start = 8;
+      want = 10;
+    } else {
+      if has_prefix(s, "ISBN-13 ") {
+        start = 8;
+        want = 13;
+      }
+    }
+  }
+  let n: int = len(s) - start;
+  if n <= 0 { return -1; }
+  // characters and separators
+  let t: [int] = [0; 30];
+  let tl: int = 0;
+  let nsep: int = 0;
+  let seph: bool = false;
+  let seps: bool = false;
+  let bad: bool = false;
+  let firstg: int = 0;     // length of the first group
+  let curg: int = 0;       // length of the current group
+  let prevsep: bool = false;
+  for i in start..len(s) {
+    let c: int = s[i];
+    if is_digit(c) || c == 'X' {
+      t[tl] = c;
+      tl = tl + 1;
+      curg = curg + 1;
+      prevsep = false;
+    } else {
+      if c == '-' || c == ' ' {
+        if c == '-' { seph = true; } else { seps = true; }
+        if i == start || i == len(s) - 1 || prevsep { bad = true; }
+        if nsep == 0 { firstg = curg; }
+        nsep = nsep + 1;
+        curg = 0;
+        prevsep = true;
+      } else {
+        bad = true;
+      }
+    }
+  }
+  if bad { return -1; }
+  if seph && seps { return -1; }
+  if tl != 10 && tl != 13 { return -1; }
+  // 'X' only as the last character of a 10-character t
+  for i in 0..tl {
+    if t[i] == 'X' {
+      if !(tl == 10 && i == 9) { bad = true; }
+    }
+  }
+  if bad { return -1; }
+  if nsep > 0 {
+    if tl == 10 {
+      if nsep != 3 || curg != 1 { return -1; }
+    } else {
+      if nsep != 4 || curg != 1 || firstg != 3 { return -1; }
+    }
+  }
+  // label
+  if want == 10 && tl != 10 { return -4; }
+  if want == 13 && tl != 13 { return -4; }
+  // prefix
+  if tl == 13 {
+    if !(t[0] == '9' && t[1] == '7' && (t[2] == '8' || t[2] == '9')) { return -3; }
+  }
+  // check digit
+  if tl == 10 {
+    let sum: int = 0;
+    for i in 0..10 {
+      let d: int = if t[i] == 'X' then 10 else t[i] - '0';
+      sum = sum + (10 - i) * d;
+    }
+    if sum % 11 != 0 { return -2; }
+    let u: [int] = [9, 7, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    for i in 0..9 {
+      u[3 + i] = t[i] - '0';
+    }
+    let s13: int = 0;
+    for i in 0..12 {
+      s13 = s13 + (if i % 2 == 0 then 1 else 3) * u[i];
+    }
+    u[12] = (10 - s13 % 10) % 10;
+    let v: int = 0;
+    for i in 0..13 {
+      v = v * 10 + u[i];
+    }
+    return v;
+  }
+  let s2: int = 0;
+  for i in 0..13 {
+    s2 = s2 + (if i % 2 == 0 then 1 else 3) * (t[i] - '0');
+  }
+  if s2 % 10 != 0 { return -2; }
+  let v2: int = 0;
+  for i in 0..13 {
+    v2 = v2 * 10 + (t[i] - '0');
+  }
+  return v2;
+}

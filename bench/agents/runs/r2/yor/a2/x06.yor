@@ -1,0 +1,29 @@
+// Integer square root by binary search on [0, 2^32): sqrt(2^63 - 1) < 2^32.
+tested fn isqrt(n: int) -> int
+  requires n >= 0
+  ensures result >= 0
+  ensures result * result <= n
+  ensures (result + 1) * (result + 1) > n
+{
+  let lo: int = 0;
+  let hi: int = 1;
+  while hi * hi <= n
+    invariant lo * lo <= n
+  {
+    hi = hi * 2;
+  }
+  // lo*lo <= n < hi*hi
+  while hi - lo > 1
+    invariant lo >= 0 && lo < hi
+    invariant lo * lo <= n
+    invariant hi * hi > n
+  {
+    let mid: int = lo + (hi - lo) / 2;
+    if mid * mid <= n {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}

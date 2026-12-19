@@ -1,0 +1,77 @@
+// 10^e for e >= 0
+fn pow10(e: int) -> int
+  requires e >= 0
+  ensures result >= 1
+{
+  let r: int = 1;
+  for i in 0..e {
+    r = r * 10;
+  }
+  return r;
+}
+
+// number of decimal digits of x (x >= 0; 0 has one digit)
+fn num_digits(x: int) -> int
+  requires x >= 0
+  ensures result >= 1
+{
+  let d: int = 1;
+  let y: int = x;
+  while y >= 10
+    decreases y
+  {
+    y = y / 10;
+    d = d + 1;
+  }
+  return d;
+}
+
+// the palindrome of length nd whose first ceil(nd/2) digits are h
+fn mirror(h: int, nd: int) -> int
+  requires h >= 0 && nd >= 1
+{
+  let r: int = h;
+  // skip the middle digit when nd is odd
+  let t: int = if nd % 2 == 1 then h / 10 else h;
+  while t > 0
+    decreases t
+  {
+    r = r * 10 + t % 10;
+    t = t / 10;
+  }
+  return r;
+}
+
+// how many palindromes lie in 0..x (inclusive); 0 when x < 0
+fn pal_upto(x: int) -> int
+  ensures result >= 0
+{
+  if x < 0 {
+    return 0;
+  }
+  if x <= 9 {
+    return x + 1;
+  }
+  let L: int = num_digits(x);
+  // all palindromes with fewer than L digits: 10 of length 1,
+  // 9 * 10^(ceil(k/2) - 1) of length k >= 2
+  let total: int = 10;
+  for k in 2..L {
+    total = total + 9 * pow10((k + 1) / 2 - 1);
+  }
+  // palindromes of length L: first half h ranges over 10^(m-1) .. 10^m - 1
+  let m: int = (L + 1) / 2;
+  let h: int = x / pow10(L - m);
+  total = total + (h - pow10(m - 1));
+  if mirror(h, L) <= x {
+    total = total + 1;
+  }
+  return total;
+}
+
+fn palindrome_count(lo: int, hi: int) -> int
+  requires 0 <= lo && lo <= hi && hi <= 1000000000000000000
+  ensures result >= 0
+{
+  return pal_upto(hi) - pal_upto(lo - 1);
+}

@@ -1,0 +1,44 @@
+tested fn trap_water(h: [int]) -> int
+  requires forall k in 0..len(h): h[k] >= 0
+  ensures result >= 0
+{
+  let n: int = len(h);
+  if n == 0 { return 0; }
+  let left: [int] = [0; n];
+  let right: [int] = [0; n];
+  let m: int = 0;
+  let i: int = 0;
+  while i < n
+    invariant 0 <= i && i <= n
+    invariant len(left) == n
+    decreases n - i
+  {
+    if h[i] > m { m = h[i]; }
+    left[i] = m;
+    i = i + 1;
+  }
+  let m2: int = 0;
+  let j: int = n - 1;
+  while j >= 0
+    invariant -1 <= j && j <= n - 1
+    invariant len(right) == n
+    decreases j + 1
+  {
+    if h[j] > m2 { m2 = h[j]; }
+    right[j] = m2;
+    j = j - 1;
+  }
+  let total: int = 0;
+  let k: int = 0;
+  while k < n
+    invariant 0 <= k && k <= n
+    invariant len(left) == n && len(right) == n
+    decreases n - k
+  {
+    let lvl: int = left[k];
+    if right[k] < lvl { lvl = right[k]; }
+    if lvl > h[k] { total = total + (lvl - h[k]); }
+    k = k + 1;
+  }
+  return total;
+}

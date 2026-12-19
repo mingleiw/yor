@@ -1,0 +1,175 @@
+// glob_match: 1 if the glob pattern matches the whole text, 0 if not,
+// -1 if the pattern is invalid.
+
+// element kinds
+pure fn K_LIT() -> int = 0;
+pure fn K_ONE() -> int = 1;
+pure fn K_STAR() -> int = 2;
+pure fn K_STARS() -> int = 3;
+pure fn K_CLASS() -> int = 4;
+
+// is text[j] a hidden '.' (first character, or right after '/')?
+pure fn hidden(t: [int], j: int) -> bool =
+  0 <= j && j < len(t) && t[j] == '.' && (j == 0 || t[j - 1] == '/');
+
+tested fn glob_match(pat: [int], text: [int]) -> int
+  ensures result == -1 || result == 0 || result == 1
+{
+  let np: int = len(pat);
+  let m: int = len(text);
+  // parse the pattern into elements
+  let kind: [int] = [0; np + 1];
+  let lit: [int] = [0; np + 1];
+  let neg: [bool] = [false; np + 1];
+  let mem: [bool] = [false; 128 * (np + 1)];   // class members: element k uses mem[128k .. 128k+127]
+  let ne: int = 0;
+  let i: int = 0;
+  while i < np
+    invariant 0 <= i && i <= np
+    invariant 0 <= ne && ne <= i
+    invariant len(kind) == np + 1 && len(lit) == np + 1 && len(neg) == np + 1
+    invariant len(mem) == 128 * (np + 1)
+    decreases np - i
+  {
+    let c: int = pat[i];
+    if c == '*' {
+      let js: int = i;
+      while js < np && pat[js] == '*'
+        invariant i <= js && js <= np
+        decreases np - js
+      {
+        js = js + 1;
+      }
+      if js - i >= 2 { kind[ne] = K_STARS(); } else { kind[ne] = K_STAR(); }
+      ne = ne + 1;
+      i = js;
+    } else {
+      if c == '?' {
+        kind[ne] = K_ONE();
+        ne = ne + 1;
+        i = i + 1;
+      } else {
+        if c == '\\' {
+          if i + 1 >= np { return -1; }
+          kind[ne] = K_LIT();
+          lit[ne] = pat[i + 1];
+          ne = ne + 1;
+          i = i + 2;
+        } else {
+          if c == '[' {
+            let base: int = 128 * ne;
+            let jc: int = i + 1;
+            if jc < np && pat[jc] == '!' {
+              neg[ne] = true;
+              jc = jc + 1;
+            }
+            let first: bool = true;
+            let closed: bool = false;
+            while !closed
+              invariant i < jc
+              decreases np + 1 - jc
+            {
+              if jc >= np { return -1; }
+              if pat[jc] == ']' && !first {
+                closed = true;
+                jc = jc + 1;
+              } else {
+                // element x
+                let x: int = pat[jc];
+                jc = jc + 1;
+                if x == '\\' {
+                  if jc >= np { return -1; }
+                  x = pat[jc];
+                  jc = jc + 1;
+                }
+                if jc + 1 < np && pat[jc] == '-' && pat[jc + 1] != ']' {
+                  // a range x - y
+                  jc = jc + 1;
+                  let yv: int = pat[jc];
+                  jc = jc + 1;
+                  if yv == '\\' {
+                    if jc >= np { return -1; }
+                    yv = pat[jc];
+                    jc = jc + 1;
+                  }
+                  if x > yv { return -1; }
+                  let v: int = x;
+                  while v <= yv
+                    invariant len(mem) == 128 * (np + 1)
+                    decreases yv - v + 1
+                  {
+                    if 0 <= base + v && base + v < len(mem) && 0 <= v && v < 128 { mem[base + v] = true; }
+                    v = v + 1;
+                  }
+                } else {
+                  if 0 <= base + x && base + x < len(mem) && 0 <= x && x < 128 { mem[base + x] = true; }
+                }
+                first = false;
+              }
+            }
+            kind[ne] = K_CLASS();
+            ne = ne + 1;
+            i = jc;
+          } else {
+            kind[ne] = K_LIT();
+            lit[ne] = c;
+            ne = ne + 1;
+            i = i + 1;
+          }
+        }
+      }
+    }
+  }
+
+  // nxt[j]: elements k+1.. match text[j..]; cur[j]: elements k.. match text[j..]
+  let nxt: [bool] = [false; m + 1];
+  nxt[m] = true;
+  let k: int = ne - 1;
+  while k >= 0
+    invariant -1 <= k && k < ne
+    invariant len(nxt) == m + 1
+    decreases k + 1
+  {
+    let cur: [bool] = [false; m + 1];
+    let kd: int = kind[k];
+    let jt: int = m;
+    while jt >= 0
+      invariant -1 <= jt && jt <= m
+      invariant len(cur) == m + 1
+      decreases jt + 1
+    {
+      let r: bool = false;
+      if kd == K_STAR() || kd == K_STARS() {
+        r = nxt[jt];
+        if !r && jt < m && !hidden(text, jt) && (kd == K_STARS() || text[jt] != '/') {
+          r = cur[jt + 1];
+        }
+      } else {
+        if jt < m {
+          let ch: int = text[jt];
+          let ok: bool = false;
+          if kd == K_LIT() {
+            ok = ch == lit[k];
+          } else {
+            if ch != '/' && !hidden(text, jt) {
+              if kd == K_ONE() {
+                ok = true;
+              } else {
+                let inset: bool = false;
+                if 0 <= ch && ch < 128 && 128 * k + ch < len(mem) { inset = mem[128 * k + ch]; }
+                ok = inset != neg[k];
+              }
+            }
+          }
+          if ok { r = nxt[jt + 1]; }
+        }
+      }
+      cur[jt] = r;
+      jt = jt - 1;
+    }
+    nxt = cur;
+    k = k - 1;
+  }
+  if nxt[0] { return 1; }
+  return 0;
+}

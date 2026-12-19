@@ -1,0 +1,39 @@
+pure fn is_high(c: int) -> bool = 55296 <= c && c <= 56319;
+pure fn is_low(c: int) -> bool = 56320 <= c && c <= 57343;
+
+// Number of code points in a UTF-16 unit sequence, or -1 if invalid.
+proved fn utf16_count(u: [int]) -> int
+  requires len(u) <= 30
+  requires forall k in 0..len(u): 0 <= u[k] && u[k] <= 65535
+  ensures -1 <= result && result <= len(u)
+  ensures result == -1 ==> (exists k in 0..len(u): is_high(u[k]) || is_low(u[k]))
+  ensures (forall k in 0..len(u): !is_high(u[k]) && !is_low(u[k])) ==> result == len(u)
+{
+  let n: int = 0;
+  let i: int = 0;
+  while i < len(u)
+    invariant 0 <= i && i <= len(u)
+    invariant 0 <= n && n <= i
+    invariant (forall k in 0..i: !is_high(u[k]) && !is_low(u[k])) ==> n == i
+    decreases len(u) - i
+  {
+    let c: int = u[i];
+    if is_low(c) {
+      return -1;
+    }
+    if is_high(c) {
+      if i + 1 >= len(u) {
+        return -1;
+      }
+      if !is_low(u[i + 1]) {
+        return -1;
+      }
+      n = n + 1;
+      i = i + 2;
+    } else {
+      n = n + 1;
+      i = i + 1;
+    }
+  }
+  return n;
+}

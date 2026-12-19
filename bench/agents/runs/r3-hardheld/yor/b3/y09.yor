@@ -1,0 +1,52 @@
+pure fn is_leap(y: int) -> bool =
+  (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+
+pure fn month_days(y: int, m: int) -> int =
+  if m == 2 then (if is_leap(y) then 29 else 28)
+  else (if m == 4 || m == 6 || m == 9 || m == 11 then 30 else 31);
+
+pure fn valid_date(y: int, m: int, d: int) -> bool =
+  1 <= y && y <= 9999 && 1 <= m && m <= 12 && 1 <= d && d <= month_days(y, m);
+
+// days before month m (1-based) in year y
+pure fn days_before_month(y: int, m: int) -> int
+  requires 1 <= m && m <= 13
+  decreases m
+  = if m <= 1 then 0 else days_before_month(y, m - 1) + month_days(y, m - 1);
+
+// serial day number: 1 for 0001-01-01
+pure fn serial(y: int, m: int, d: int) -> int
+  requires 1 <= m && m <= 12
+  = 365 * (y - 1) + (y - 1) / 4 - (y - 1) / 100 + (y - 1) / 400
+    + days_before_month(y, m) + d;
+
+tested fn days_between(y1: int, m1: int, d1: int, y2: int, m2: int, d2: int) -> [int]
+  ensures len(result) == 2
+  ensures (valid_date(y1, m1, d1) && valid_date(y2, m2, d2)) ==> (result[0] == 0 && result[1] == serial(y2, m2, d2) - serial(y1, m1, d1))
+  ensures !(valid_date(y1, m1, d1) && valid_date(y2, m2, d2)) ==> (result[0] == 1 && result[1] == 0)
+{
+  if !valid_date(y1, m1, d1) || !valid_date(y2, m2, d2) {
+    return [1, 0];
+  }
+  let s1: int = 365 * (y1 - 1) + (y1 - 1) / 4 - (y1 - 1) / 100 + (y1 - 1) / 400;
+  let s2: int = 365 * (y2 - 1) + (y2 - 1) / 4 - (y2 - 1) / 100 + (y2 - 1) / 400;
+  let mi: int = 1;
+  while mi < m1
+    invariant 1 <= mi && mi <= m1
+    decreases m1 - mi
+  {
+    s1 = s1 + month_days(y1, mi);
+    mi = mi + 1;
+  }
+  let mj: int = 1;
+  while mj < m2
+    invariant 1 <= mj && mj <= m2
+    decreases m2 - mj
+  {
+    s2 = s2 + month_days(y2, mj);
+    mj = mj + 1;
+  }
+  s1 = s1 + d1;
+  s2 = s2 + d2;
+  return [0, s2 - s1];
+}

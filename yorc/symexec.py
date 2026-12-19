@@ -21,7 +21,9 @@ import z3
 
 from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call,
                    Quant, ArrLit, ArrRepeat, Let, Assign, AssignIndex, If, While, Return, Assert,
-                   Print, ExprStmt, Panic, INT, I64, BOOL, ARR, VOID, YorError)
+                   Print, ExprStmt, Panic, INT, I64, BOOL, ARR, VOID, YorError, Field, StructLit, AssignPath,
+                   is_arr, is_struct, Cond)
+from .values import Values
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
 _ids = itertools.count()
@@ -34,37 +36,35 @@ def _n(base):
     return f"sx_{base}_{next(_ids)}"
 
 
-def sym(ty, name):
-    if ty in (INT, I64):
-        return z3.Int(name)
-    if ty == BOOL:
-        return z3.Bool(name)
-    if ty == ARR:
-        return (z3.Array(name, z3.IntSort(), z3.IntSort()), z3.Int(name + "_len"))
-    raise YorError(f"no symbol for {ty}")
+def sym(ty, name, structs=None):
+    return Values(structs).const(ty, name)
 
 
-def default(ty):
-    if ty == BOOL:
-        return z3.BoolVal(False)
-    if ty == ARR:
-        return (z3.K(z3.IntSort(), z3.IntVal(0)), z3.IntVal(0))
-    return z3.IntVal(0)
+def default(ty, structs=None):
+    return Values(structs).default(ty)
 
 
 def ite(c, a, b):
     if isinstance(a, tuple):
         return (z3.If(c, a[0], b[0]), z3.If(c, a[1], b[1]))
+    if isinstance(a, dict):
+        return {f: ite(c, a[f], b[f]) for f in a}
     return z3.If(c, a, b)
 
 
 def flat(v):
-    return list(v) if isinstance(v, tuple) else [v]
+    if isinstance(v, tuple):
+        return list(v)
+    if isinstance(v, dict):
+        return [x for f in v for x in flat(v[f])]
+    return [v]
 
 
-def sorts(ty):
+def sorts(ty, structs=None):
     if ty == ARR:
         return [z3.ArraySort(z3.IntSort(), z3.IntSort()), z3.IntSort()]
+    if is_arr(ty) or is_struct(ty):
+        return Values(structs).flat_sorts(ty)
     return [z3.BoolSort() if ty == BOOL else z3.IntSort()]
 
 
@@ -106,12 +106,24 @@ class SX:
         self.body = fn.body if body is None else body
         self.contracts = contracts
         self.facts = []
-        self.params = params or {p: sym(t, _n(p)) for p, t in fn.params}
+        self.vals = Values(prog.structs)
+        self.params = params or {p: sym(t, _n(p), prog.structs) for p, t in fn.params}
+        self._types = None
+        self._pdefs = {}      # recursive pure functions: name -> function symbol (its axiom is in facts)
 
     def srt(self, ty):
         if self.bv and ty in (INT, I64):
             return [z3.BitVecSort(64)]
-        return sorts(ty)
+        return sorts(ty, self.prog.structs)
+
+    def var_type(self, name):
+        if self._types is None:
+            from .lang import walk_stmts
+            self._types = {p: t for p, t in self.fn.params}
+            for x in walk_stmts(self.body):
+                if isinstance(x, Let):
+                    self._types[x.name] = x.ty or x.value.ty
+        return self._types[name]
 
     def uf(self, callee: Fn, suffix: str, ret_sort):
         dom = [s for _, t in callee.params for s in self.srt(t)]
@@ -122,7 +134,7 @@ class SX:
         st.env = dict(self.params)
         st.active, st.returned, st.err, st.oob, st.pre = (z3.BoolVal(True), z3.BoolVal(False),
                                                           z3.BoolVal(False), z3.BoolVal(False), z3.BoolVal(False))
-        st.ret = default(self.fn.ret) if self.fn.ret != VOID else z3.IntVal(0)
+        st.ret = self.vals.default(self.fn.ret) if self.fn.ret != VOID else z3.IntVal(0)
         if self.bv and self.fn.ret in (INT, I64):
             st.ret = z3.BitVecVal(0, 64)
         st.out = z3.Empty(OUTBV if self.bv else OUT)
@@ -147,11 +159,7 @@ class SX:
     def domain(self):
         out = []
         for (p, t) in self.fn.params:
-            v = self.params[p]
-            if t == I64:
-                out += [v >= I64_MIN, v <= I64_MAX]
-            if t == ARR:
-                out.append(v[1] >= 0)
+            out += self.vals.domain(t, self.params[p])
         return out
 
     # ---- statements
@@ -169,8 +177,12 @@ class SX:
             arr, n = st.env[s.name]
             i = self.ev(s.idx, st, st.active)
             self.error(st, st.active, z3.Not(z3.And(i >= 0, i < n)))
-            v = self.ev(s.value, st, st.active)
+            v = self.vals.pack(self.var_type(s.name).elem, self.ev(s.value, st, st.active))
             st.env[s.name] = (z3.If(st.active, z3.Store(arr, i, v), arr), n)
+        elif isinstance(s, AssignPath):
+            v = self.ev(s.value, st, st.active)
+            new = self.put(self.var_type(s.name), st.env[s.name], s.path, v, st)
+            st.env[s.name] = ite(st.active, new, st.env[s.name])
         elif isinstance(s, If):
             c = self.ev(s.cond, st, st.active)
             a, b = st.copy(), st.copy()
@@ -203,6 +215,15 @@ class SX:
         elif isinstance(s, Print):
             v = self.ev(s.value, st, st.active)
             one, zero = (z3.BitVecVal(1, 64), z3.BitVecVal(0, 64)) if self.bv else (z3.IntVal(1), z3.IntVal(0))
+            if isinstance(v, (tuple, dict)):
+                # a printed array or record: one output item, an uninterpreted
+                # function of the terms that make up the value
+                terms = flat(v)
+                from .values import canon
+                pf = z3.Function(("print_text_" if s.text else "print_") + "".join(ch if ch.isalnum() else "_" for ch in
+                                                     canon(s.value.ty, self.prog.structs)),
+                                 *[t.sort() for t in terms], z3.IntSort())
+                v = pf(*terms)
             item = z3.If(v, one, zero) if z3.is_bool(v) else v
             st.out = z3.If(st.active, z3.Concat(st.out, z3.Unit(item)), st.out)
         elif isinstance(s, ExprStmt):
@@ -213,6 +234,20 @@ class SX:
         else:
             raise YorError(f"symexec: unsupported {type(s).__name__}", s.line)
         return st
+
+    def put(self, ty, cur, path, v, st):
+        if not path:
+            return v
+        step = path[0]
+        if isinstance(step, str):
+            out = dict(cur)
+            out[step] = self.put(dict(self.vals.fields(ty))[step], cur[step], path[1:], v, st)
+            return out
+        arr, n = cur
+        i = self.ev(step, st, st.active)
+        self.error(st, st.active, z3.Not(z3.And(i >= 0, i < n)))
+        inner = self.put(ty.elem, self.vals.unpack(ty.elem, z3.Select(arr, i)), path[1:], v, st)
+        return (z3.Store(arr, i, self.vals.pack(ty.elem, inner)), n)
 
     def error(self, st, guard, cond):
         st.err = z3.Or(st.err, z3.And(guard, cond))
@@ -253,6 +288,9 @@ class SX:
                 a = sub(e.left)
                 return z3.Or(a, sub(e.right, z3.And(g, z3.Not(a))))
             a, b = sub(e.left), sub(e.right)
+            if op in ("==", "!=") and is_struct(e.left.ty):
+                same = self.vals.eq(e.left.ty, a, b)
+                return same if op == "==" else z3.Not(same)
             if op == "==": return a == b
             if op == "!=": return a != b
             if op == "<": return a < b
@@ -271,9 +309,26 @@ class SX:
             arr, n = sub(e.arr)
             i = sub(e.idx)
             self.error(st, g, z3.Not(z3.And(i >= 0, i < n)))
-            return z3.Select(arr, i)
+            return self.vals.unpack(e.ty, z3.Select(arr, i))
         if isinstance(e, Len):
             return sub(e.arr)[1]
+        if isinstance(e, Field):
+            return sub(e.obj)[e.name]
+        if isinstance(e, Cond):
+            c = sub(e.cond)
+            return ite(c, sub(e.then, z3.And(g, c)), sub(e.els, z3.And(g, z3.Not(c))))
+        if isinstance(e, StructLit):
+            got = {n: sub(x) for n, x in zip(e.names, e.values)}
+            return {f: got[f] for f, _ in self.vals.fields(e.ty)}
+        if isinstance(e, ArrLit) and e.ty != ARR:
+            arr = self.vals.default(e.ty)[0]
+            for i, x in enumerate(e.elems):
+                arr = z3.Store(arr, i, self.vals.pack(e.ty.elem, sub(x)))
+            return (arr, z3.IntVal(len(e.elems)))
+        if isinstance(e, ArrRepeat) and e.ty != ARR:
+            v, n = sub(e.value), sub(e.count)
+            self.error(st, g, n < 0)
+            return (z3.K(z3.IntSort(), self.vals.pack(e.ty.elem, v)), n)
         if isinstance(e, ArrLit):
             arr = z3.K(z3.IntSort(), z3.IntVal(0))
             for i, x in enumerate(e.elems):
@@ -318,6 +373,8 @@ class SX:
         callee = self.prog.fns[e.name]
         args = [self.ev(a, st, g) for a in e.args]
         if callee.status == "pure":
+            if callee.rec_group:
+                return self.pure_app(callee, args)
             env = {p: a for (p, _), a in zip(callee.params, args)}
             return self.spec(callee.pure_body, env)
         flat_args = [x for a in args for x in flat(a)]
@@ -340,6 +397,12 @@ class SX:
             fl = self.uf(callee, "retlen", z3.IntSort())
             r = (fa(*flat_args), fl(*flat_args)) if flat_args else (z3.Const(f"call_{callee.name}_ret", sorts(ARR)[0]),
                                                                     z3.Int(f"call_{callee.name}_retlen"))
+        elif is_arr(callee.ret) or is_struct(callee.ret):
+            terms = []
+            for k, srt in enumerate(self.vals.flat_sorts(callee.ret)):
+                terms.append(self.uf(callee, f"ret{k}", srt)(*flat_args) if flat_args
+                             else z3.Const(f"call_{callee.name}_ret{k}", srt))
+            r = self.vals.build(callee.ret, terms)
         else:
             srt = self.srt(callee.ret)[0]
             r = self.uf(callee, "ret", srt)(*flat_args) if flat_args else z3.Const(f"call_{callee.name}_ret", srt)
@@ -348,8 +411,7 @@ class SX:
             renv["\0result"] = r
             ens = [self.spec(c.expr, renv) for c in callee.ensures]
             req = [self.spec(c.expr, cenv) for c in callee.requires]
-            if callee.ret == I64:
-                ens += [r >= I64_MIN, r <= I64_MAX]
+            ens += self.vals.domain(callee.ret, r)
             if ens:
                 self.facts.append(z3.Implies(z3.And(*req) if req else z3.BoolVal(True), z3.And(*ens)))
         return r
@@ -372,14 +434,26 @@ class SX:
             return z3.Not(v) if e.op == "!" else -v
         if isinstance(e, Binary):
             a, b = sub(e.left), sub(e.right)
+            if e.op in ("==", "!=") and is_struct(e.left.ty):
+                same = self.vals.eq(e.left.ty, a, b)
+                return same if e.op == "==" else z3.Not(same)
             return {"&&": lambda: z3.And(a, b), "||": lambda: z3.Or(a, b), "==>": lambda: z3.Implies(a, b),
                     "==": lambda: a == b, "!=": lambda: a != b, "<": lambda: a < b, "<=": lambda: a <= b,
                     ">": lambda: a > b, ">=": lambda: a >= b, "+": lambda: a + b, "-": lambda: a - b,
                     "*": lambda: a * b, "/": lambda: a / b, "%": lambda: a % b}[e.op]()
         if isinstance(e, Index):
-            return z3.Select(sub(e.arr)[0], sub(e.idx))
+            return self.vals.unpack(e.ty, z3.Select(sub(e.arr)[0], sub(e.idx)))
         if isinstance(e, Len):
             return sub(e.arr)[1]
+        if isinstance(e, Field):
+            return sub(e.obj)[e.name]
+        if isinstance(e, Cond):
+            return ite(sub(e.cond), sub(e.then), sub(e.els))
+        if isinstance(e, StructLit):
+            got = {n: sub(x) for n, x in zip(e.names, e.values)}
+            return {f: got[f] for f, _ in self.vals.fields(e.ty)}
+        if isinstance(e, ArrRepeat):
+            return (z3.K(z3.IntSort(), self.vals.pack(e.ty.elem, sub(e.value))), sub(e.count))
         if isinstance(e, Quant):
             k = z3.Int(_n(e.var))
             inner = dict(env)
@@ -390,17 +464,46 @@ class SX:
             return z3.ForAll([k], z3.Implies(rng, body)) if e.kind == "forall" else z3.Exists([k], z3.And(rng, body))
         if isinstance(e, Call):
             callee = self.prog.fns[e.name]
+            if callee.rec_group:
+                return self.pure_app(callee, [sub(a) for a in e.args])
             cenv = {p: sub(a) for (p, _), a in zip(callee.params, e.args)}
             return self.spec(callee.pure_body, cenv)
         if isinstance(e, ArrLit):
-            arr = z3.K(z3.IntSort(), z3.IntVal(0))
+            arr = self.vals.default(e.ty)[0]
             for i, x in enumerate(e.elems):
-                arr = z3.Store(arr, i, sub(x))
+                arr = z3.Store(arr, i, self.vals.pack(e.ty.elem, sub(x)))
             return (arr, z3.IntVal(len(e.elems)))
         raise YorError(f"symexec: unsupported in contract {type(e).__name__}", e.line)
 
 
-def same_value(ty, a, b):
+def _pure_app(self, f, args):
+    """f(args) for a recursive pure f: an uninterpreted function, with its
+    definitional axiom (for arguments that meet its requires) in facts."""
+    F = self._pdefs.get(f.name)
+    if F is None:
+        dom = [srt for _, t in f.params for srt in self.vals.flat_sorts(t)]
+        F = self._pdefs[f.name] = z3.Function(f"sxpure_{f.name}", *dom, self.vals.sort(f.ret))
+        xs, env, guard = [], {}, []
+        for p, t in f.params:
+            terms = [z3.Const(_n(f"{f.name}_{p}"), srt) for srt in self.vals.flat_sorts(t)]
+            xs += terms
+            env[p] = self.vals.build(t, terms)
+            guard += self.vals.domain(t, env[p])
+        guard += [self.spec(c.expr, env) for c in f.requires]
+        body = self.vals.pack(f.ret, self.spec(f.pure_body, env))
+        app = F(*xs) if xs else F()
+        eq = z3.Implies(z3.And(*guard), app == body) if guard else app == body
+        self.facts.append(z3.ForAll(xs, eq, patterns=[app]) if xs else eq)
+    flat_args = [x for a in args for x in self.vals.flat(a)]
+    return self.vals.unpack(f.ret, F(*flat_args) if flat_args else F())
+
+
+SX.pure_app = _pure_app
+
+
+def same_value(ty, a, b, structs=None):
+    if ty != ARR and (is_arr(ty) or is_struct(ty)):
+        return Values(structs).same(ty, a, b)
     if ty == ARR:
         k = z3.Int(_n("k"))
         return z3.And(a[1] == b[1], z3.ForAll([k], z3.Implies(z3.And(0 <= k, k < a[1]),
@@ -408,11 +511,13 @@ def same_value(ty, a, b):
     return a == b
 
 
-def model_inputs(m, fn, params):
+def model_inputs(m, fn, params, structs=None):
     out = {}
     for p, t in fn.params:
         v = params[p]
-        if t == ARR:
+        if t != ARR and (is_arr(t) or is_struct(t)):
+            out[p] = Values(structs).value(m, t, v)
+        elif t == ARR:
             n = max(0, min(m.eval(v[1], model_completion=True).as_long(), 24))
             out[p] = [m.eval(z3.Select(v[0], i), model_completion=True).as_long() for i in range(n)]
         else:
@@ -429,7 +534,7 @@ def bounded_check(prog: Program, fn: Fn, K: int = 4, timeout_ms: int = 10000):
     st = sx.run()
     s = z3.Solver()
     s.set("timeout", timeout_ms)
-    s.add(*sx.domain(), *sx.requires(), *sx.facts)
+    s.add(*sx.domain(), *sx.requires())
     s.add(z3.Not(st.oob))
     # with `panic` in the effect row an error is an allowed early stop; the
     # stopped run never returns, so returned runs must still meet the ensures
@@ -437,11 +542,12 @@ def bounded_check(prog: Program, fn: Fn, K: int = 4, timeout_ms: int = 10000):
     if fn.ensures:
         bad.append(z3.And(st.returned, z3.Not(z3.And(*sx.ensures(st.ret)))))
     s.add(z3.Or(*bad))
+    s.add(*sx.facts)            # last: evaluating the contracts may define recursive pure functions
     r = s.check()
     if r == z3.unsat:
         return "holds", None
     if r == z3.sat:
-        return "fails", model_inputs(s.model(), fn, sx.params)
+        return "fails", model_inputs(s.model(), fn, sx.params, prog.structs)
     return "unknown", None
 
 
@@ -455,17 +561,18 @@ def equivalent(prog: Program, fn: Fn, body_a, body_b, K: int = 4, timeout_ms: in
     sb = b.run()
     s = z3.Solver()
     s.set("timeout", timeout_ms)
-    s.add(*a.domain(), *a.requires(), *a.facts, *b.facts)
+    s.add(*a.domain(), *a.requires())
     s.add(z3.Not(sa.oob), z3.Not(sb.oob), z3.Not(sa.err), z3.Not(sa.pre))
     differ = [sb.err, sb.pre, sa.returned != sb.returned, sa.out != sb.out]
     if fn.ret != VOID:
-        differ.append(z3.Not(same_value(fn.ret, sa.ret, sb.ret)))
+        differ.append(z3.Not(same_value(fn.ret, sa.ret, sb.ret, prog.structs)))
     s.add(z3.Or(*differ))
+    s.add(*a.facts, *b.facts)
     r = s.check()
     if r == z3.unsat:
         return "equivalent", None
     if r == z3.sat:
         m = s.model()
-        inputs = model_inputs(m, fn, a.params)
+        inputs = model_inputs(m, fn, a.params, prog.structs)
         return "different", inputs
     return "unknown", None

@@ -15,7 +15,9 @@ import z3
 from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call,
                    Quant, ArrLit, ArrRepeat, Let, Assign, AssignIndex, If, While, Return, Assert,
                    Print, ExprStmt, Panic, Stmt, INT, I64, BOOL, ARR, VOID, modified_vars, show, YorError,
-                   code_calls_of, same_scc, Checker, walk_stmts)
+                   code_calls_of, same_scc, Checker, walk_stmts, Field, StructLit, AssignPath, is_arr,
+                   is_struct, show_path, Cond)
+from .values import Values
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
 
@@ -67,23 +69,12 @@ def fresh_name(base):
     return f"{base}!{next(_ids)}"
 
 
-def domain(ty, v):
-    if ty == I64:
-        return [v >= I64_MIN, v <= I64_MAX]
-    if ty == ARR:
-        return [v[1] >= 0]
-    return []
+def domain(ty, v, structs=None):
+    return Values(structs).domain(ty, v)
 
 
-def fresh(ty, base):
-    nm = fresh_name(base)
-    if ty in (INT, I64):
-        return z3.Int(nm)
-    if ty == BOOL:
-        return z3.Bool(nm)
-    if ty == ARR:
-        return (z3.Array(nm, z3.IntSort(), z3.IntSort()), z3.Int(nm + "#len"))
-    raise YorError(f"no symbolic value for type {ty}")
+def fresh(ty, base, structs=None):
+    return Values(structs).fresh(ty, base)
 
 
 # cvc5 strategies, tried in order until one answers sat or unsat. Measured on
@@ -170,6 +161,7 @@ class FnVerifier:
         self.body = fn.body if body is None else body
         self.timeout = timeout_ms
         self.cross = cross
+        self.vals = Values(prog.structs)
         self.obligations: list[Obligation] = []
         self.params = {}
         self.dec0 = None
@@ -178,15 +170,23 @@ class FnVerifier:
         # program: they are not obligations, but each is still asked of the
         # solver and kept here, so reports can say where the function can stop
         self.abort_points: list[Obligation] = []
+        # recursive pure functions: one uninterpreted function each, defined
+        # by an axiom that every query made after its first use includes
+        self.axioms: dict = {}
+        self._pfuns: dict = {}
+        # while checking a recursive pure definition: its recursion group,
+        # whose own axioms are not assumed (they rest on what is being
+        # proved), and whose calls must make the measure go down
+        self.no_axioms = frozenset()
 
     # ---- entry
     def run(self) -> list[Obligation]:
         st = St()
         for p, t in self.fn.params:
-            v = fresh(t, p)
+            v = self.vals.fresh(t, p)
             self.params[p] = (t, v)
             st.env[p] = v
-            for d in domain(t, v):
+            for d in self.vals.domain(t, v):
                 st.assume(d)
         st.env["\0steps"] = z3.IntVal(0)
         for c in self.fn.requires:
@@ -209,13 +209,7 @@ class FnVerifier:
             guards = []
         else:
             guards = st.guards
-        s = z3.Solver()
-        s.set("timeout", self.timeout)
-        s.add(*st.pc)
-        if guards:
-            s.add(*guards)
-        s.add(z3.Not(f))
-        r = s.check()
+        r, s = self.solve(list(st.pc) + list(guards) + [z3.Not(f)])
         if r == z3.unsat:
             ob.status = "proved"
             if self.cross:
@@ -229,7 +223,10 @@ class FnVerifier:
                 if k.startswith("\0") or k in self.params:
                     continue
                 try:
-                    if isinstance(v, tuple):
+                    t = self.var_types().get(k)
+                    if t is not None and (is_arr(t) or is_struct(t)):
+                        ob.state[k] = self.value(m, t, v)
+                    elif isinstance(v, tuple):
                         ob.state[k] = self.value(m, ARR, v)
                     elif isinstance(v, (z3.ArithRef, z3.BoolRef)):
                         ob.state[k] = self.value(m, BOOL if z3.is_bool(v) else INT, v)
@@ -240,16 +237,90 @@ class FnVerifier:
         self.obligations.append(ob)
         return ob
 
-    @staticmethod
-    def value(m, ty, v):
-        if ty == ARR:
-            n = m.eval(v[1], model_completion=True).as_long()
-            n = max(0, min(n, 24))
-            return [m.eval(z3.Select(v[0], i), model_completion=True).as_long() for i in range(n)]
-        r = m.eval(v, model_completion=True)
-        if z3.is_bool(r):
-            return z3.is_true(r)
-        return r.as_long()
+    def value(self, m, ty, v):
+        return self.vals.value(m, ty, v)
+
+    # ---- deciding a query that uses recursive pure functions
+    def solve(self, formulas):
+        """(z3 answer, solver) for the conjunction of formulas. With recursive
+        pure functions in play the definitions are first unfolded a few times
+        as ground instances (sound for unsat: each instance is a consequence
+        of a definition); a sat answer there counts only if every application
+        of a recursive function in the query has, in the model, the value the
+        interpreter computes for it. Otherwise the quantified definitions are
+        handed to the solver, which instantiates them on demand."""
+        axioms = self.axiom_terms()
+        if axioms:
+            for depth in (2, 6):
+                inst, closed = ground_instances(self.axioms, self._pfuns, formulas, depth)
+                g = z3.Solver()
+                g.set("timeout", self.timeout)
+                g.add(*formulas, *inst)
+                r = g.check()
+                if r == z3.unsat:
+                    return r, g
+                if r == z3.unknown:
+                    break
+                if closed:
+                    # look for a model with short arrays and small numbers, where the
+                    # unfolding reaches the base cases, so the interpreter can check it
+                    for small in (3, 64):
+                        g.push()
+                        g.add(*self.short_arrays(formulas + inst, small))
+                        if g.check() == z3.sat and self.model_is_real(g.model(), formulas + inst):
+                            return z3.sat, g
+                        g.pop()
+        s = z3.Solver()
+        s.set("timeout", self.timeout)
+        s.add(*axioms)
+        s.add(*formulas)
+        return s.check(), s
+
+    def short_arrays(self, formulas, n=64):
+        """Bounds for the arguments of recursive pure calls: array lengths at
+        most n, and, when n is small, integers within -4n..4n."""
+        by_decl = {F.name(): name for name, F in self._pfuns.items()}
+        out = []
+        apps, _ = pure_apps(formulas, set(by_decl))
+        for app in apps:
+            terms = list(app.children())
+            for _, t in self.prog.fns[by_decl[app.decl().name()]].params:
+                k = len(self.vals.flat_sorts(t))
+                if is_arr(t):
+                    out.append(terms[1] <= n)
+                elif t in (INT, I64) and n <= 8:
+                    out.append(z3.And(terms[0] >= -4 * n, terms[0] <= 4 * n))
+                terms = terms[k:]
+        return out
+
+    def model_is_real(self, m, formulas):
+        """Does every application of a recursive pure function in formulas
+        have, in model m, the value its definition gives?"""
+        from .interp import Interp, Violation, OutOfFuel
+        by_decl = {F.name(): (name, F) for name, F in self._pfuns.items()}
+        apps, closed = pure_apps(formulas, {F.name() for F in self._pfuns.values()})
+        if not closed:
+            return False
+        for app in apps:
+            name, _ = by_decl[app.decl().name()]
+            f = self.prog.fns[name]
+            terms, args = list(app.children()), []
+            try:
+                for _, t in f.params:
+                    k = len(self.vals.flat_sorts(t))
+                    args.append(self.vals.value(m, t, self.vals.build(t, terms[:k]), cap=4096, strict=True))
+                    terms = terms[k:]
+                it = Interp(self.prog, fuel=1_000_000)
+                env = {p: a for (p, _), a in zip(f.params, args)}
+                if not all(it.ev(c.expr, env, f) for c in f.requires):
+                    continue                  # the definition says nothing here
+                real = it.call(name, args)
+                got = self.vals.value(m, f.ret, self.vals.unpack(f.ret, app), cap=4096, strict=True)
+            except (Violation, OutOfFuel, RecursionError, z3.Z3Exception, ValueError, TypeError):
+                return False
+            if got != real:
+                return False
+        return True
 
     # ---- statements
     def exec(self, stmts, st: St):
@@ -313,13 +384,26 @@ class FnVerifier:
             if name not in h.env:
                 continue
             ty = self.type_of(name, h.env[name])
-            if ty == ARR and name not in whole:
-                arr = fresh(ARR, name)
+            if is_arr(ty) and name not in whole:
+                # written element by element: the length stays
+                arr = self.vals.fresh(ty, name)
                 h.env[name] = (arr[0], h.env[name][1])
+                for d in self.vals.domain(ty, h.env[name])[1:]:
+                    h.assume(d)
+            elif is_struct(ty) and name not in whole:
+                # written through fields: the fields never written keep their values
+                written = {x.path[0] for x in walk_stmts(s.body) if isinstance(x, AssignPath) and x.name == name}
+                rec = dict(h.env[name])
+                for f, ft in self.vals.fields(ty):
+                    if f in written:
+                        rec[f] = self.vals.fresh(ft, f"{name}.{f}")
+                        for d in self.vals.domain(ft, rec[f]):
+                            h.assume(d)
+                h.env[name] = rec
             else:
-                v = fresh(ty, name)
+                v = self.vals.fresh(ty, name)
                 h.env[name] = v
-                for d in domain(ty, v):
+                for d in self.vals.domain(ty, v):
                     h.assume(d)
         steps_in = st.env["\0steps"]
         h.env["\0steps"] = z3.Int(fresh_name("steps"))
@@ -340,12 +424,14 @@ class FnVerifier:
         self.exec(rest, out)
 
     def type_of(self, name, v):
+        t = self.var_types().get(name)
+        if t is not None:
+            return t
         if isinstance(v, tuple):
             return ARR
         if z3.is_bool(v):
             return BOOL
-        t = self.var_types().get(name)
-        return t or INT
+        return INT
 
     def var_types(self):
         if not hasattr(self, "_vt"):
@@ -364,7 +450,11 @@ class FnVerifier:
             i = self.code(s.idx, st)
             self.oblige(st, z3.And(i >= 0, i < n), "index in bounds", s.line, f"{s.name}[{show(s.idx)}]")
             v = self.code(s.value, st)
-            st.env[s.name] = (z3.Store(arr, i, v), n)
+            elem = self.var_types()[s.name].elem
+            st.env[s.name] = (z3.Store(arr, i, self.vals.pack(elem, v)), n)
+        elif isinstance(s, AssignPath):
+            v = self.code(s.value, st)
+            st.env[s.name] = self.update(self.var_types()[s.name], st.env[s.name], s.path, v, st, s, 0)
         elif isinstance(s, Assert):
             f = self.wd(s.cond, st, "assert is well-defined", s.line)
             self.may_abort(st, f, "assert", s.line, show(s.cond))
@@ -378,6 +468,23 @@ class FnVerifier:
             self.code(s.expr, st)
         else:
             raise YorError(f"cannot verify statement {type(s).__name__}", s.line)
+
+    def update(self, ty, cur, path, v, st, s, k):
+        """The value `cur` with the part at path[k:] replaced by v."""
+        if k == len(path):
+            return v
+        step = path[k]
+        if isinstance(step, str):
+            ft = dict(self.vals.fields(ty))[step]
+            out = dict(cur)
+            out[step] = self.update(ft, cur[step], path, v, st, s, k + 1)
+            return out
+        arr, n = cur
+        i = self.code(step, st)
+        self.oblige(st, z3.And(i >= 0, i < n), "index in bounds", s.line, show_path(s.name, path[:k + 1]))
+        old = self.vals.unpack(ty.elem, z3.Select(arr, i))
+        new = self.update(ty.elem, old, path, v, st, s, k + 1)
+        return (z3.Store(arr, i, self.vals.pack(ty.elem, new)), n)
 
     # ---- expressions
     def spec(self, e, env):
@@ -441,6 +548,9 @@ class FnVerifier:
                     st.guards.pop()
                 return {"&&": z3.And, "||": z3.Or, "==>": z3.Implies}[op](a, b)
             a, b = sub(e.left), sub(e.right)
+            if op in ("==", "!=") and is_struct(e.left.ty):
+                same = self.vals.eq(e.left.ty, a, b)
+                return same if op == "==" else z3.Not(same)
             if op == "==": return a == b
             if op == "!=": return a != b
             if op == "<": return a < b
@@ -457,33 +567,113 @@ class FnVerifier:
             arr, n = sub(e.arr)
             i = sub(e.idx)
             self.safety(st, mode, z3.And(i >= 0, i < n), "index in bounds", e.line, show(e))
-            return z3.Select(arr, i)
+            return self.vals.unpack(e.ty, z3.Select(arr, i))
         if isinstance(e, Len):
             return sub(e.arr)[1]
+        if isinstance(e, Field):
+            return sub(e.obj)[e.name]
+        if isinstance(e, Cond):
+            c = sub(e.cond)
+            st.guards.append(c)
+            try:
+                a = sub(e.then)
+            finally:
+                st.guards.pop()
+            st.guards.append(z3.Not(c))
+            try:
+                b = sub(e.els)
+            finally:
+                st.guards.pop()
+            return self.vals.ite(c, a, b)
+        if isinstance(e, StructLit):
+            vals = {n: sub(x) for n, x in zip(e.names, e.values)}
+            return {f: vals[f] for f, _ in self.vals.fields(e.ty)}
         if isinstance(e, Quant):
-            k = z3.Int(fresh_name(e.var))
-            lo, hi = sub(e.lo), sub(e.hi)
-            rng = z3.And(lo <= k, k < hi)
-            inner = St(dict(st.env), st.pc, list(st.guards) + [rng], list(st.binders) + [k])
-            inner.env[e.var] = k
-            body = self.ev(e.body, inner, mode if mode != CODE else WD)
+            # forall i: forall j: P is asked as one quantifier over (i, j):
+            # the same formula, and cvc5 instantiates it far more reliably
+            ks, rngs, cur, inner = [], [], e, st
+            mode2 = mode if mode != CODE else WD
+            while True:
+                k = z3.Int(fresh_name(cur.var))
+                lo, hi = self.ev(cur.lo, inner, mode2 if ks else mode), self.ev(cur.hi, inner, mode2 if ks else mode)
+                rng = z3.And(lo <= k, k < hi)
+                inner = St(dict(inner.env), st.pc, list(inner.guards) + [rng], list(inner.binders) + [k])
+                inner.env[cur.var] = k
+                ks.append(k)
+                rngs.append(rng)
+                if not (isinstance(cur.body, Quant) and cur.body.kind == e.kind):
+                    break
+                cur = cur.body
+            body = self.ev(cur.body, inner, mode2)
             if e.kind == "forall":
-                return z3.ForAll([k], z3.Implies(rng, body))
-            return z3.Exists([k], z3.And(rng, body))
+                return z3.ForAll(ks, z3.Implies(z3.And(*rngs) if len(rngs) > 1 else rngs[0], body))
+            return z3.Exists(ks, z3.And(*rngs, body))
         if isinstance(e, ArrLit):
-            arr = z3.K(z3.IntSort(), z3.IntVal(0))
+            elem = e.ty.elem
+            arr = self.vals.default(e.ty)[0]
             for idx, x in enumerate(e.elems):
-                arr = z3.Store(arr, idx, sub(x))
+                arr = z3.Store(arr, idx, self.vals.pack(elem, sub(x)))
             return (arr, z3.IntVal(len(e.elems)))
         if isinstance(e, ArrRepeat):
             v, n = sub(e.value), sub(e.count)
             self.safety(st, mode, n >= 0, "array length is non-negative", e.line, show(e.count))
-            return (z3.K(z3.IntSort(), v), n)
+            pv = self.vals.pack(e.ty.elem, v)
+            if not st.binders and not z3.is_int_value(pv) and not z3.is_true(pv) \
+                    and not z3.is_false(pv) and mode != PURE:
+                # cvc5 takes constant arrays of constants only: name the array instead
+                data = z3.Const(fresh_name("rep"), z3.ArraySort(z3.IntSort(), pv.sort()))
+                k = z3.Int(fresh_name("k"))
+                st.assume(z3.ForAll([k], z3.Select(data, k) == pv))
+                return (data, n)
+            return (z3.K(z3.IntSort(), pv), n)
         if isinstance(e, Call):
             return self.call(e, st, mode)
         raise YorError(f"cannot verify expression {type(e).__name__}", e.line)
 
+    # ---- recursive pure functions
+    def axiom_terms(self):
+        return [a for a in self.axioms.values() if a is not None]
+
+    def pure_fun(self, f: Fn):
+        F = self._pfuns.get(f.name)
+        if F is None:
+            dom = [srt for _, t in f.params for srt in self.vals.flat_sorts(t)]
+            F = self._pfuns[f.name] = z3.Function(f"pure!{f.name}", *dom, self.vals.sort(f.ret))
+        return F
+
+    def pure_app(self, f: Fn, args):
+        """f(args) for a recursive pure f: its function symbol, applied."""
+        F = self.pure_fun(f)
+        if f.name not in self.no_axioms:
+            self.define(f)
+        flat = [x for a in args for x in self.vals.flat(a)]
+        return self.vals.unpack(f.ret, F(*flat) if flat else F())
+
+    def define(self, f: Fn):
+        """The definitional axiom of a recursive pure function:
+        for all arguments that meet its requires, f(args) equals its body.
+        It is instantiated on demand (pattern f(args)); a query that needs
+        more unfolding than the solver finds in time comes back unknown."""
+        if f.name in self.axioms:
+            return
+        self.axioms[f.name] = None          # in progress: recursive calls in the body find it
+        F = self.pure_fun(f)
+        xs, env, guard = [], {}, []
+        for p, t in f.params:
+            terms = [z3.Const(f"{f.name}!{p}!{k}", srt) for k, srt in enumerate(self.vals.flat_sorts(t))]
+            xs += terms
+            env[p] = self.vals.build(t, terms)
+            guard += self.vals.domain(t, env[p])
+        for c in f.requires:
+            guard.append(self.spec(c.expr, env))
+        body = self.vals.pack(f.ret, self.ev(f.pure_body, St(dict(env)), PURE))
+        app = F(*xs) if xs else F()
+        eq = z3.Implies(z3.And(*guard), app == body) if guard else app == body
+        self.axioms[f.name] = z3.ForAll(xs, eq, patterns=[app]) if xs else eq
+
     def ranged(self, v, e, st, mode):
+        if isinstance(e, Unary) and isinstance(e.arg, IntLit) and I64_MIN <= -e.arg.value <= I64_MAX:
+            return v        # a negative literal: nothing is computed
         if mode == CODE and e.ty == I64:
             self.may_abort(st, z3.And(v >= I64_MIN, v <= I64_MAX), "no i64 overflow", e.line, show(e))
         return v
@@ -493,8 +683,22 @@ class FnVerifier:
         args = [self.ev(a, st, mode) for a in e.args]
         cenv = {p: a for (p, _), a in zip(callee.params, args)}
         if callee.status == "pure":
+            pre = None
+            if callee.requires:
+                pre = z3.And(*[self.spec(c.expr, cenv) for c in callee.requires])
+                if mode != PURE:
+                    self.safety(st, mode, pre, f"precondition of '{e.name}'", e.line,
+                                " && ".join(c.text for c in callee.requires))
+            if callee.name in self.no_axioms:
+                # a recursive call inside the definition being checked
+                m = self.spec(callee.decreases, cenv)
+                self.oblige(st, z3.And(m >= 0, m < self.dec0), "recursion measure goes down", e.line,
+                            f"{e.name}: {show(callee.decreases)}")
+            if callee.rec_group:
+                return self.pure_app(callee, args)
             # a pure body runs wherever it is used, so it is checked there
-            inner = St(dict(cenv), st.pc, st.guards, st.binders)
+            guards = st.guards if pre is None else list(st.guards) + [pre]
+            inner = St(dict(cenv), st.pc, guards, st.binders)
             return self.ev(callee.pure_body, inner, WD if mode == CODE else mode)
         for c in callee.requires:
             self.oblige(st, self.spec(c.expr, cenv), f"precondition of '{e.name}'", e.line, c.text)
@@ -514,7 +718,9 @@ class FnVerifier:
         elif self.fn.bound_steps is not None:
             self.oblige(st, z3.BoolVal(False), "steps bound", e.line,
                         f"'{e.name}' has no 'bound steps', so this call's cost is unbounded")
-        st.env["\0steps"] = st.env["\0steps"] + 1 + c_steps
+        new_steps = st.env["\0steps"] + 1 + c_steps
+        # a call in one branch of an if expression costs only when that branch runs
+        st.env["\0steps"] = z3.If(z3.And(*st.guards), new_steps, st.env["\0steps"]) if st.guards else new_steps
         if self.fn.bound_depth is not None:
             if callee.bound_depth is not None:
                 d = self.spec(callee.bound_depth, cenv)
@@ -528,8 +734,8 @@ class FnVerifier:
                 self.oblige(st, 1 + d <= self.bound_depth0, "depth bound", e.line, show(self.fn.bound_depth))
         if callee.ret == VOID:
             return None
-        r = fresh(callee.ret, f"{e.name}_result")
-        for d in domain(callee.ret, r):
+        r = self.vals.fresh(callee.ret, f"{e.name}_result")
+        for d in self.vals.domain(callee.ret, r):
             st.assume(d)
         renv = dict(cenv)
         renv["\0result"] = r
@@ -540,12 +746,81 @@ class FnVerifier:
 
 # ---------------------------------------------------------------- contract strength
 
-def params_state(fn: Fn):
+def pure_apps(formulas, names):
+    """The applications of the named function symbols in formulas, and
+    whether none of them sits under a quantifier with its bound variable."""
+    seen, out, closed = set(), [], True
+    stack = [(f, False) for f in formulas]
+    while stack:
+        e, under = stack.pop()
+        key = (e.get_id(), under)
+        if key in seen:
+            continue
+        seen.add(key)
+        if z3.is_quantifier(e):
+            stack.append((e.body(), True))
+            continue
+        if z3.is_app(e):
+            if e.decl().name() in names:
+                if under and _has_var(e):
+                    closed = False
+                else:
+                    out.append(e)
+            for c in e.children():
+                stack.append((c, under))
+    uniq = {a.get_id(): a for a in out}
+    return list(uniq.values()), closed
+
+
+def _has_var(e):
+    stack, seen = [e], set()
+    while stack:
+        x = stack.pop()
+        if x.get_id() in seen:
+            continue
+        seen.add(x.get_id())
+        if z3.is_var(x):
+            return True
+        if z3.is_quantifier(x):
+            stack.append(x.body())
+        elif z3.is_app(x):
+            stack.extend(x.children())
+    return False
+
+
+def ground_instances(axioms: dict, funs: dict, formulas, depth: int):
+    """Instances of the definitional axioms for the applications in formulas,
+    unfolded `depth` times. Returns (instances, closed), closed meaning no
+    application was left out for sitting under a quantifier."""
+    qs = {funs[n].name(): q for n, q in axioms.items() if q is not None and z3.is_quantifier(q)}
+    names = set(qs)
+    out, done = [], set()
+    frontier, closed = pure_apps(formulas, names)
+    for _ in range(depth):
+        nxt = []
+        for app in frontier:
+            if app.get_id() in done:
+                continue
+            done.add(app.get_id())
+            q = qs[app.decl().name()]
+            inst = z3.substitute_vars(q.body(), *reversed(app.children()))
+            out.append(inst)
+            more, c = pure_apps([inst], names)
+            closed = closed and c
+            nxt += [a for a in more if a.get_id() not in done]
+        frontier = nxt
+        if not frontier:
+            break
+    return out, closed
+
+
+def params_state(fn: Fn, structs=None):
+    vals = Values(structs)
     env, assumptions = {}, []
     for p, t in fn.params:
-        v = fresh(t, p)
+        v = vals.fresh(t, p)
         env[p] = v
-        assumptions += domain(t, v)
+        assumptions += vals.domain(t, v)
     env["\0steps"] = z3.Int(fresh_name("steps"))
     return env, assumptions
 
@@ -553,13 +828,16 @@ def params_state(fn: Fn):
 def requires_satisfiable(prog: Program, fn: Fn, timeout_ms=5000):
     """A requires that no input meets makes every ensures hold vacuously."""
     v = FnVerifier(prog, fn, timeout_ms)
-    env, asm = params_state(fn)
+    env, asm = params_state(fn, prog.structs)
     s = z3.Solver()
     s.set("timeout", timeout_ms)
     s.add(*asm)
     for c in fn.requires:
         s.add(v.spec(c.expr, env))
-    r = s.check()
+    if v.axiom_terms():
+        r, _ = v.solve(list(s.assertions()))
+    else:
+        r = s.check()
     return "yes" if r == z3.sat else "no" if r == z3.unsat else "unknown"
 
 
@@ -569,9 +847,9 @@ def ensures_is_trivial(prog: Program, fn: Fn, timeout_ms=5000):
     if fn.ret == VOID or not fn.ensures:
         return "n/a"
     v = FnVerifier(prog, fn, timeout_ms)
-    env, asm = params_state(fn)
-    r = fresh(fn.ret, "anything")
-    asm += domain(fn.ret, r)
+    env, asm = params_state(fn, prog.structs)
+    r = v.vals.fresh(fn.ret, "anything")
+    asm += v.vals.domain(fn.ret, r)
     env["\0result"] = r
     s = z3.Solver()
     s.set("timeout", timeout_ms)
@@ -579,8 +857,32 @@ def ensures_is_trivial(prog: Program, fn: Fn, timeout_ms=5000):
     for c in fn.requires:
         s.add(v.spec(c.expr, env))
     s.add(z3.Not(z3.And(*[v.spec(c.expr, env) for c in fn.ensures])))
-    res = s.check()
+    if v.axiom_terms():
+        res, _ = v.solve(list(s.assertions()))
+    else:
+        res = s.check()
     return "no" if res == z3.sat else "yes" if res == z3.unsat else "unknown"
+
+
+def pure_obligations(prog: Program, fn: Fn, timeout_ms: int = 5000, cross: bool = False) -> list:
+    """What makes a recursive pure definition a definition: for every input
+    that meets its requires, the measure is well-defined, the body is
+    well-defined, and every recursive call meets the callee's requires and
+    makes the measure smaller while it stays >= 0."""
+    v = FnVerifier(prog, fn, timeout_ms, body=[], cross=cross)
+    v.no_axioms = fn.rec_group
+    st = St()
+    for p, t in fn.params:
+        x = v.vals.fresh(t, p)
+        v.params[p] = (t, x)
+        st.env[p] = x
+        for d in v.vals.domain(t, x):
+            st.assume(d)
+    for c in fn.requires:
+        st.assume(v.wd(c.expr, st, "requires is well-defined", c.line))
+    v.dec0 = v.wd(fn.decreases, st, "decreases is well-defined", fn.line)
+    v.wd(fn.pure_body, st, "definition is well-defined", fn.line)
+    return v.obligations
 
 
 def z3_version():

@@ -1,0 +1,63 @@
+// Strict standard Base64 decoding; [-1] on any invalid input.
+pure fn ascii_ok(s: [int]) -> bool =
+  len(s) <= 40 && (forall k in 0..len(s): 0 <= s[k] && s[k] <= 127);
+
+// value of one alphabet character, or -1 (this includes '=')
+tested fn dec(c: int) -> int
+  ensures result >= -1 && result <= 63
+{
+  if c >= 65 && c <= 90 { return c - 65; }
+  if c >= 97 && c <= 122 { return c - 71; }
+  if c >= 48 && c <= 57 { return c + 4; }
+  if c == 43 { return 62; }
+  if c == 47 { return 63; }
+  return -1;
+}
+
+tested fn b64(s: [int]) -> [int]
+  requires ascii_ok(s)
+  ensures len(result) == 1 ==> (result[0] >= -1 && result[0] <= 255)
+  ensures len(result) != 1 ==> (forall k in 0..len(result): 0 <= result[k] && result[k] <= 255)
+{
+  let n: int = len(s);
+  if n % 4 != 0 { return [-1]; }
+  if n == 0 { return []; }
+  let pad: int = 0;
+  if s[n - 1] == 61 {
+    pad = 1;
+    if s[n - 2] == 61 { pad = 2; }
+  }
+  // decode every non-padding character
+  let v: [int] = [0; n];
+  let i: int = 0;
+  while i < n - pad
+    invariant 0 <= i && i <= n
+    invariant len(v) == n
+    decreases n - i
+  {
+    let x: int = dec(s[i]);
+    if x < 0 { return [-1]; }
+    v[i] = x;
+    i = i + 1;
+  }
+  // unused low bits of the last non-padding character must be zero
+  if pad == 2 && v[n - 3] % 16 != 0 { return [-1]; }
+  if pad == 1 && v[n - 2] % 4 != 0 { return [-1]; }
+  let outlen: int = (n / 4) * 3 - pad;
+  let out: [int] = [0; outlen];
+  let g: int = 0;
+  while g < n / 4
+    invariant 0 <= g && g <= n / 4
+    decreases n / 4 - g
+  {
+    let bits: int = v[4 * g] * 262144 + v[4 * g + 1] * 4096 + v[4 * g + 2] * 64 + v[4 * g + 3];
+    let b0: int = bits / 65536;
+    let b1: int = (bits / 256) % 256;
+    let b2: int = bits % 256;
+    if 3 * g < outlen { out[3 * g] = b0; }
+    if 3 * g + 1 < outlen { out[3 * g + 1] = b1; }
+    if 3 * g + 2 < outlen { out[3 * g + 2] = b2; }
+    g = g + 1;
+  }
+  return out;
+}

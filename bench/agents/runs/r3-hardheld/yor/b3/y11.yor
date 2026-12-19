@@ -1,0 +1,48 @@
+tested fn tennis_set(points: [int]) -> [int]
+  requires forall i in 0..len(points): points[i] == 1 || points[i] == 2
+  ensures len(result) == 3
+  ensures 0 <= result[0] && result[0] <= 7 && 0 <= result[1] && result[1] <= 7
+  ensures 0 <= result[2] && result[2] <= 2
+{
+  let ga: int = 0;
+  let gb: int = 0;
+  let pa: int = 0;
+  let pb: int = 0;
+  let winner: int = 0;
+  for i in 0..len(points)
+    invariant 0 <= ga && ga <= 7 && 0 <= gb && gb <= 7 && 0 <= winner && winner <= 2
+    invariant winner == 0 ==> (ga <= 6 && gb <= 6)
+    invariant 0 <= pa && 0 <= pb
+  {
+    if winner == 0 {
+      if points[i] == 1 { pa = pa + 1; } else { pb = pb + 1; }
+      if ga == 6 && gb == 6 {
+        // tie-break
+        if pa >= 7 && pa - pb >= 2 {
+          ga = 7;
+          winner = 1;
+        } else {
+          if pb >= 7 && pb - pa >= 2 {
+            gb = 7;
+            winner = 2;
+          }
+        }
+      } else {
+        if pa >= 4 && pa - pb >= 2 {
+          ga = ga + 1;
+          pa = 0;
+          pb = 0;
+          if ga >= 6 && ga - gb >= 2 { winner = 1; }
+        } else {
+          if pb >= 4 && pb - pa >= 2 {
+            gb = gb + 1;
+            pa = 0;
+            pb = 0;
+            if gb >= 6 && gb - ga >= 2 { winner = 2; }
+          }
+        }
+      }
+    }
+  }
+  return [ga, gb, winner];
+}

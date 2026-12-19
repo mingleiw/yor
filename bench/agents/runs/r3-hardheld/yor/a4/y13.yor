@@ -1,0 +1,61 @@
+// Run-length encoding of an ASCII string (codes 33..126, no digits).
+pure fn valid_code(c: int) -> bool = 33 <= c && c <= 126 && !(48 <= c && c <= 57);
+
+tested fn rle_encode(s: [int]) -> [int]
+  ensures len(s) == 0 ==> len(result) == 0
+  ensures (exists k in 0..len(s): !valid_code(s[k])) ==> len(result) == 1 && result[0] == -1
+  ensures (forall k in 0..len(s): valid_code(s[k])) ==> len(result) <= len(s)
+{
+  let n: int = len(s);
+  for i in 0..n {
+    if !valid_code(s[i]) { return [-1]; }
+  }
+  let buf: [int] = [0; n];
+  let w: int = 0;
+  let p: int = 0;
+  while p < n
+    invariant 0 <= p && p <= n
+    invariant 0 <= w && w <= p
+    decreases n - p
+  {
+    let q: int = p + 1;
+    while q < n && s[q] == s[p]
+      invariant p < q && q <= n
+      decreases n - q
+    {
+      q = q + 1;
+    }
+    let run: int = q - p;
+    if run > 1 {
+      // count decimal digits of run
+      let nd: int = 0;
+      let t: int = run;
+      while t > 0
+        invariant t >= 0
+        decreases t
+      {
+        nd = nd + 1;
+        t = t / 10;
+      }
+      let v: int = run;
+      let j: int = nd - 1;
+      while j >= 0
+        invariant j >= -1
+        decreases j + 1
+      {
+        buf[w + j] = '0' + v % 10;
+        v = v / 10;
+        j = j - 1;
+      }
+      w = w + nd;
+    }
+    buf[w] = s[p];
+    w = w + 1;
+    p = q;
+  }
+  let out: [int] = [0; w];
+  for k in 0..w {
+    out[k] = buf[k];
+  }
+  return out;
+}

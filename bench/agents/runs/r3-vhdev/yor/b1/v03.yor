@@ -1,0 +1,194 @@
+// v03: compare two poker hands that may hold jokers.
+
+pure fn jk(c: int) -> int = if c >= 52 then 1 else 0;
+
+pure fn jokers(h: [int]) -> int
+  requires len(h) == 5
+  = jk(h[0]) + jk(h[1]) + jk(h[2]) + jk(h[3]) + jk(h[4]);
+
+// value of five cards given by rank (0..12) and suit; a higher value is a better hand
+tested fn eval5(r: [int], su: [int]) -> int
+  requires len(r) == 5 && len(su) == 5
+  requires forall k in 0..5: 0 <= r[k] && r[k] <= 12
+  ensures result >= 0
+{
+  let cnt: [int] = [0; 13];
+  for k in 0..5 {
+    cnt[r[k]] = cnt[r[k]] + 1;
+  }
+  let flush: bool = su[0] == su[1] && su[0] == su[2] && su[0] == su[3] && su[0] == su[4];
+  let distinct: int = 0;
+  let maxc: int = 0;
+  let pairs: int = 0;
+  let trips: int = 0;
+  let minr: int = 13;
+  let maxr: int = -1;
+  for q in 0..13 {
+    if cnt[q] > 0 {
+      distinct = distinct + 1;
+      if q < minr { minr = q; }
+      if q > maxr { maxr = q; }
+    }
+    if cnt[q] > maxc { maxc = cnt[q]; }
+    if cnt[q] == 2 { pairs = pairs + 1; }
+    if cnt[q] == 3 { trips = trips + 1; }
+  }
+  let wheel: bool = distinct == 5 && cnt[12] > 0 && cnt[0] > 0 && cnt[1] > 0 && cnt[2] > 0 && cnt[3] > 0;
+  let straight: bool = distinct == 5 && (maxr - minr == 4 || wheel);
+  let high: int = if wheel then 3 else maxr;
+  let cat: int = 0;
+  if maxc == 5 {
+    cat = 9;
+  } else {
+    if straight && flush {
+      cat = 8;
+    } else {
+      if maxc == 4 {
+        cat = 7;
+      } else {
+        if trips == 1 && pairs == 1 {
+          cat = 6;
+        } else {
+          if flush {
+            cat = 5;
+          } else {
+            if straight {
+              cat = 4;
+            } else {
+              if trips == 1 {
+                cat = 3;
+              } else {
+                if pairs == 2 {
+                  cat = 2;
+                } else {
+                  if pairs == 1 { cat = 1; }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  let comps: [int] = [0; 5];
+  let nc: int = 0;
+  if cat == 9 {
+    comps[0] = maxr;
+  } else {
+    if cat == 8 || cat == 4 {
+      comps[0] = high;
+    } else {
+      if cat == 5 || cat == 0 {
+        // all five ranks in descending order, repeats included
+        let rr: int = 12;
+        while rr >= 0 {
+          let t: int = 0;
+          while t < cnt[rr] {
+            if nc < 5 {
+              comps[nc] = rr;
+              nc = nc + 1;
+            }
+            t = t + 1;
+          }
+          rr = rr - 1;
+        }
+      } else {
+        // distinct ranks by count (desc), then rank (desc)
+        let c: int = 4;
+        while c >= 1 {
+          let r2: int = 12;
+          while r2 >= 0 {
+            if cnt[r2] == c && nc < 5 {
+              comps[nc] = r2;
+              nc = nc + 1;
+            }
+            r2 = r2 - 1;
+          }
+          c = c - 1;
+        }
+      }
+    }
+  }
+  let score: int = cat;
+  for k2 in 0..5 {
+    score = score * 13 + comps[k2];
+  }
+  return score;
+}
+
+// best value of a hand of 5 cards (0..53, at most two jokers)
+tested fn hand_value(h: [int]) -> int
+  requires len(h) == 5
+  requires forall k in 0..5: 0 <= h[k] && h[k] <= 53
+  requires jokers(h) <= 2
+{
+  let r: [int] = [0; 5];
+  let su: [int] = [0; 5];
+  let jpos: [int] = [0; 2];
+  let nj: int = 0;
+  let suit: int = -1;
+  for k in 0..5 {
+    if h[k] >= 52 {
+      if nj < 2 {
+        jpos[nj] = k;
+      }
+      nj = nj + 1;
+    } else {
+      r[k] = h[k] % 13;
+      su[k] = h[k] / 13;
+      if suit < 0 { suit = h[k] / 13; }
+    }
+  }
+  if suit < 0 { suit = 0; }
+  // a joker takes the suit shared by the other cards when they share one;
+  // being all one suit never lowers a hand, so only its rank needs choosing
+  if nj == 0 {
+    return eval5(r, su);
+  }
+  let best: int = -1;
+  if nj == 1 {
+    su[jpos[0]] = suit;
+    for a in 0..13 {
+      r[jpos[0]] = a;
+      let v: int = eval5(r, su);
+      if v > best { best = v; }
+    }
+    return best;
+  }
+  su[jpos[0]] = suit;
+  su[jpos[1]] = suit;
+  for a2 in 0..13 {
+    for b2 in a2..13 {
+      r[jpos[0]] = a2;
+      r[jpos[1]] = b2;
+      let v2: int = eval5(r, su);
+      if v2 > best { best = v2; }
+    }
+  }
+  return best;
+}
+
+tested fn poker_compare(a: [int], b: [int]) -> int
+  requires len(a) <= 7 && len(b) <= 7
+  requires forall k in 0..len(a): -1 <= a[k] && a[k] <= 54
+  requires forall k in 0..len(b): -1 <= b[k] && b[k] <= 54
+  ensures -1 <= result && result <= 2
+{
+  if len(a) != 5 || len(b) != 5 { return 2; }
+  let seen: [bool] = [false; 54];
+  for k in 0..5 {
+    if a[k] < 0 || a[k] > 53 { return 2; }
+    if seen[a[k]] { return 2; }
+    seen[a[k]] = true;
+  }
+  for k2 in 0..5 {
+    if b[k2] < 0 || b[k2] > 53 { return 2; }
+    if seen[b[k2]] { return 2; }
+    seen[b[k2]] = true;
+  }
+  let va: int = hand_value(a);
+  let vb: int = hand_value(b);
+  if va > vb { return 1; }
+  if va < vb { return -1; }
+  return 0;
+}

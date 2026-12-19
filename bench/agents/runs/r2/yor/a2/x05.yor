@@ -1,0 +1,65 @@
+// Value of a Base64 alphabet character, 64 for '=', -1 for anything else.
+tested fn b64val(c: int) -> int
+  ensures result >= -1 && result <= 64
+{
+  if c >= 65 && c <= 90 { return c - 65; }
+  if c >= 97 && c <= 122 { return c - 97 + 26; }
+  if c >= 48 && c <= 57 { return c - 48 + 52; }
+  if c == 43 { return 62; }
+  if c == 47 { return 63; }
+  if c == 61 { return 64; }
+  return -1;
+}
+
+pure fn bytes_ok(r: [int]) -> bool =
+  forall i in 0..len(r): 0 <= r[i] && r[i] <= 255;
+
+tested fn b64(s: [int]) -> [int]
+  ensures (len(result) == 1 && result[0] == -1) || bytes_ok(result)
+{
+  let n: int = len(s);
+  if n % 4 != 0 { return [-1]; }
+  if n == 0 { return []; }
+  let vals: [int] = [0; n];
+  let i: int = 0;
+  while i < n {
+    let v: int = b64val(s[i]);
+    if v < 0 { return [-1]; }
+    vals[i] = v;
+    i = i + 1;
+  }
+  // padding: only at the very end, as "=" or "=="
+  let pad: int = 0;
+  if vals[n - 1] == 64 {
+    pad = 1;
+    if vals[n - 2] == 64 { pad = 2; }
+  }
+  let j: int = 0;
+  while j < n - pad {
+    if vals[j] == 64 { return [-1]; }
+    j = j + 1;
+  }
+  if pad == 2 && vals[n - 3] % 16 != 0 { return [-1]; }
+  if pad == 1 && vals[n - 2] % 4 != 0 { return [-1]; }
+  let groups: int = n / 4;
+  let out: [int] = [0; groups * 3 - pad];
+  let g: int = 0;
+  let o: int = 0;
+  while g < groups {
+    let a: int = vals[4 * g];
+    let b: int = vals[4 * g + 1];
+    let c: int = vals[4 * g + 2];
+    let d: int = vals[4 * g + 3];
+    if c == 64 { c = 0; }
+    if d == 64 { d = 0; }
+    let w: int = a * 262144 + b * 4096 + c * 64 + d;
+    let nb: int = 3;
+    if g == groups - 1 { nb = 3 - pad; }
+    out[o] = w / 65536;
+    if nb >= 2 { out[o + 1] = (w / 256) % 256; }
+    if nb >= 3 { out[o + 2] = w % 256; }
+    o = o + nb;
+    g = g + 1;
+  }
+  return out;
+}

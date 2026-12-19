@@ -19,18 +19,24 @@ KEYWORDS = {
     "fn", "pure", "proved", "tested", "trusted", "requires", "ensures",
     "decreases", "invariant", "let", "if", "else", "while", "return",
     "assert", "print", "true", "false", "forall", "exists", "in", "len",
-    "io", "int", "i64", "bool", "result", "bound", "steps", "depth", "secret",
-    "effects", "panic",
+    "int", "i64", "bool", "result", "struct", "str", "for",
 }
+# Words with a meaning only where they appear: `io`, `effects`, `bound`,
+# `secret` and the effect names in a signature, `panic("...")` as a
+# statement, and `steps` (the ghost step counter) in a contract of a
+# function that has no variable of that name. Anywhere else they are
+# ordinary names, so `let depth = 0;` works.
+CONTEXTUAL = {"io", "bound", "steps", "depth", "secret", "effects", "panic", "diverge", "leak", "then"}
 
 TOKEN_RE = re.compile(r"""
     (?P<ws>[ \t\r]+)
   | (?P<nl>\n)
   | (?P<comment>//[^\n]*)
   | (?P<int>\d+)
-  | (?P<string>"[^"\n]*")
+  | (?P<string>"(?:[^"\\\n]|\\.)*")
+  | (?P<char>'(?:[^'\\\n]|\\.)*')
   | (?P<name>[A-Za-z_][A-Za-z0-9_]*)
-  | (?P<op>==>|==|!=|<=|>=|&&|\|\||->|\.\.|[(){}\[\],;:=<>+\-*/%!])
+  | (?P<op>==>|==|!=|<=|>=|&&|\|\||->|\.\.|[(){}\[\],;:=<>+\-*/%!.])
 """, re.VERBOSE)
 
 
@@ -65,15 +71,62 @@ def lex(src: str) -> list[Tok]:
 
 # ---------------------------------------------------------------- AST
 
-@dataclass
+@dataclass(frozen=True)
 class Type:
-    name: str  # int, i64, bool, arr, void
+    name: str                      # int, i64, bool, arr, struct, void
+    elem: Optional["Type"] = None  # element type of an array
+    sname: Optional[str] = None    # name of a struct
 
     def __str__(self):
-        return {"arr": "[int]"}.get(self.name, self.name)
+        if self.name == "arr":
+            return f"[{self.elem}]"
+        if self.name == "struct":
+            return self.sname
+        return self.name
 
 
-INT, I64, BOOL, ARR, VOID = Type("int"), Type("i64"), Type("bool"), Type("arr"), Type("void")
+INT, I64, BOOL, VOID = Type("int"), Type("i64"), Type("bool"), Type("void")
+ARR = Type("arr", INT)      # [int], also spelled str
+
+
+def arr_of(elem: Type) -> Type:
+    return Type("arr", elem)
+
+
+def struct_t(name: str) -> Type:
+    return Type("struct", sname=name)
+
+
+def is_arr(t) -> bool:
+    return t is not None and t.name == "arr"
+
+
+def is_struct(t) -> bool:
+    return t is not None and t.name == "struct"
+
+
+def is_scalar(t) -> bool:
+    return t is not None and t.name in ("int", "i64", "bool")
+
+
+def is_core(t) -> bool:
+    """The types every part of yor handled before records and element types:
+    int, i64, bool and [int]. The compiler takes only these."""
+    return t is not None and (is_scalar(t) or t == ARR or t == VOID)
+
+
+def unescape(body: str) -> str:
+    """The text of a string or char literal, without its quotes."""
+    out, i = [], 0
+    while i < len(body):
+        c = body[i]
+        if c == "\\" and i + 1 < len(body):
+            out.append({"n": "\n", "t": "\t", "0": "\0", "\\": "\\", '"': '"', "'": "'"}.get(body[i + 1], body[i + 1]))
+            i += 2
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
 
 
 @dataclass(eq=False)
@@ -150,6 +203,28 @@ class Quant(Expr):
 @dataclass(eq=False)
 class ArrLit(Expr):
     elems: list
+    text: Optional[str] = field(default=None, kw_only=True)   # set for a "string" literal
+
+
+@dataclass(eq=False)
+class Cond(Expr):
+    """if c then a else b: an expression that picks one of two values."""
+    cond: Expr
+    then: Expr
+    els: Expr
+
+
+@dataclass(eq=False)
+class Field(Expr):
+    obj: Expr
+    name: str
+
+
+@dataclass(eq=False)
+class StructLit(Expr):
+    sname: str
+    names: list     # field names, in the order written
+    values: list    # one Expr per name
 
 
 @dataclass(eq=False)
@@ -184,6 +259,15 @@ class AssignIndex(Stmt):
 
 
 @dataclass(eq=False)
+class AssignPath(Stmt):
+    """x.f = e, x[i].f = e, g[i][j] = e: an update through a path of
+    indexes (Expr) and field names (str). `x[i] = e` alone is AssignIndex."""
+    name: str
+    path: list
+    value: Expr
+
+
+@dataclass(eq=False)
 class If(Stmt):
     cond: Expr
     then: list
@@ -211,6 +295,7 @@ class Assert(Stmt):
 @dataclass(eq=False)
 class Print(Stmt):
     value: Expr
+    text: bool = field(default=False, kw_only=True)   # print_text(s): a str printed as characters
 
 
 @dataclass(eq=False)
@@ -259,12 +344,24 @@ class Fn:
     leak: Optional[bool] = None     # may reveal secret parameters through timing or memory access
     effects_declared: bool = False  # an explicit `effects { ... }` clause was written
     effects_line: int = 0
+    # for a pure fn: the pure functions it shares a recursion cycle with
+    # (itself included); empty when it does not recurse
+    rec_group: frozenset = frozenset()
+
+
+@dataclass
+class StructDef:
+    name: str
+    fields: list            # [(name, Type)], in declaration order
+    line: int
+    source: str
 
 
 @dataclass
 class Program:
     fns: dict               # name -> Fn, in source order
     source: str
+    structs: dict = field(default_factory=dict)   # name -> StructDef, in source order
 
 
 LEVEL = {"draft": 0, "tested": 1, "proved": 2, "trusted": 2, "pure": 2}
@@ -277,6 +374,11 @@ class Parser:
         self.src = src
         self.toks = lex(src)
         self.i = 0
+        # struct names are known before parsing, so `Name { ... }` reads as a
+        # record literal and `Name` as a type wherever they appear
+        self.struct_names = {self.toks[k + 1].text for k in range(len(self.toks) - 1)
+                             if self.toks[k].kind == "kw" and self.toks[k].text == "struct"
+                             and self.toks[k + 1].kind == "name"}
 
     # helpers
     def peek(self, k=0) -> Tok:
@@ -285,6 +387,11 @@ class Parser:
     def at(self, text, k=0) -> bool:
         t = self.peek(k)
         return t.kind in ("kw", "op") and t.text == text
+
+    def at_word(self, text, k=0) -> bool:
+        """A contextual word (see CONTEXTUAL): a name token with this text."""
+        t = self.peek(k)
+        return t.kind == "name" and t.text == text
 
     def eat(self, text) -> Tok:
         t = self.peek()
@@ -295,6 +402,9 @@ class Parser:
 
     def name(self) -> Tok:
         t = self.peek()
+        if t.kind == "kw" and t.text.isidentifier():
+            raise YorError(f"'{t.text}' is a reserved word of yor and can't be used as a name; pick another "
+                           f"name (e.g. '{t.text}_' or 'my_{t.text}')", t.line)
         if t.kind != "name":
             raise YorError(f"expected a name but found '{t.text or 'end of file'}'", t.line)
         self.i += 1
@@ -302,16 +412,43 @@ class Parser:
 
     # items
     def program(self) -> Program:
-        fns = {}
+        fns, structs = {}, {}
         while self.peek().kind != "eof":
+            if self.at("struct"):
+                sd = self.struct_def()
+                if sd.name in structs:
+                    raise YorError(f"struct '{sd.name}' is defined twice", sd.line)
+                structs[sd.name] = sd
+                continue
             fn = self.item()
             if fn.name in fns:
                 raise YorError(f"function '{fn.name}' is defined twice", fn.line)
+            if fn.name in self.struct_names:
+                raise YorError(f"'{fn.name}' names both a struct and a function", fn.line)
             fns[fn.name] = fn
-        return Program(fns, self.src)
+        return Program(fns, self.src, structs)
+
+    def struct_def(self) -> StructDef:
+        start = self.eat("struct")
+        nm = self.name()
+        self.eat("{")
+        fields = []
+        while not self.at("}"):
+            f = self.name()
+            self.eat(":")
+            if any(f.text == g for g, _ in fields):
+                raise YorError(f"field '{f.text}' is listed twice in struct '{nm.text}'", f.line)
+            fields.append((f.text, self.type()))
+            if not self.at("}"):
+                self.eat(",")
+        end = self.eat("}")
+        if not fields:
+            raise YorError(f"struct '{nm.text}' needs at least one field", nm.line)
+        return StructDef(nm.text, fields, nm.line, self.src[start.pos:end.pos + 1])
 
     def item(self) -> Fn:
         start = self.peek()
+        self.for_vars = set()       # names a for loop in this function has declared
         status, reason = "draft", ""
         if self.at("proved") or self.at("tested"):
             status = self.peek().text
@@ -336,7 +473,7 @@ class Parser:
         while not self.at(")"):
             p = self.name()
             self.eat(":")
-            if self.at("secret"):
+            if self.at_word("secret") and not self.at(",", 1) and not self.at(")", 1):
                 self.i += 1
                 secret.add(p.text)
             params.append((p.text, self.type()))
@@ -348,21 +485,43 @@ class Parser:
             self.i += 1
             ret = self.type()
         if status == "pure":
+            # optional `requires` (what callers must meet) and `decreases`
+            # (needed when the definition recurses), then `= body;`
+            requires, dec = [], None
+            while self.at("requires") or self.at("decreases"):
+                kw = self.peek()
+                self.i += 1
+                e0 = self.peek().pos
+                e = self.expr()
+                if kw.text == "decreases":
+                    if dec is not None:
+                        raise YorError("a pure function has one decreases clause", kw.line)
+                    dec = e
+                else:
+                    requires.append(Clause("requires", e, self.src[e0:self.peek().pos].strip(), kw.line))
+            if self.at("ensures"):
+                raise YorError("a pure function is its own definition: it has no ensures. State facts about it "
+                               "in the contracts of the functions that use it", self.peek().line)
+            t = self.peek()
+            if not self.at("="):
+                raise YorError(f"expected '=' and the definition of pure fn '{nm.text}' but found "
+                               f"'{t.text or 'end of file'}'", t.line)
             self.eat("=")
             body = self.expr()
             end = self.eat(";")
             text = self.src[start.pos:end.pos + 1]
-            return Fn(nm.text, params, ret, "pure", "", False, [], [], None, None, body,
+            return Fn(nm.text, params, ret, "pure", "", False, requires, [], dec, None, body,
                       nm.line, text, text)
         io = False
-        if self.at("io"):
+        if self.at_word("io"):
             self.i += 1
             io = True
         requires, ensures, dec = [], [], None
         bsteps = bdepth = None
         row = None
-        while self.at("requires") or self.at("ensures") or self.at("decreases") or self.at("bound") \
-                or self.at("effects"):
+        while self.at("requires") or self.at("ensures") or self.at("decreases") or \
+                (self.at_word("bound") and (self.at_word("steps", 1) or self.at_word("depth", 1))) \
+                or (self.at_word("effects") and self.at("{", 1)):
             kw = self.peek()
             self.i += 1
             if kw.text == "effects":
@@ -379,7 +538,7 @@ class Parser:
                 continue
             if kw.text == "bound":
                 which = self.peek()
-                if not (self.at("steps") or self.at("depth")):
+                if not (self.at_word("steps") or self.at_word("depth")):
                     raise YorError("expected 'steps' or 'depth' after 'bound'", which.line)
                 self.i += 1
                 self.eat("<=")
@@ -415,11 +574,11 @@ class Parser:
         names, bounds = set(), {}
         while not self.at("}"):
             t = self.peek()
-            if self.at("steps") or self.at("depth"):
+            if self.at_word("steps") or self.at_word("depth"):
                 self.i += 1
                 self.eat("<=")
                 bounds[t.text] = self.expr()
-            elif self.at("io") or self.at("panic") or (t.kind == "name" and t.text in ("diverge", "leak")):
+            elif t.kind == "name" and t.text in ("io", "panic", "diverge", "leak"):
                 self.i += 1
                 if t.text in names:
                     raise YorError(f"effect '{t.text}' is listed twice", t.line)
@@ -437,12 +596,18 @@ class Parser:
         if self.at("int") or self.at("i64") or self.at("bool"):
             self.i += 1
             return {"int": INT, "i64": I64, "bool": BOOL}[t.text]
+        if self.at("str"):
+            self.i += 1
+            return ARR
         if self.at("["):
             self.i += 1
-            self.eat("int")
+            elem = self.type()
             self.eat("]")
-            return ARR
-        raise YorError(f"expected a type (int, i64, bool, [int]) but found '{t.text}'", t.line)
+            return arr_of(elem)
+        if t.kind == "name" and t.text in self.struct_names:
+            self.i += 1
+            return struct_t(t.text)
+        raise YorError(f"expected a type (int, i64, bool, str, [T] or a struct name) but found '{t.text}'", t.line)
 
     # statements
     def block_with_end(self):
@@ -451,7 +616,11 @@ class Parser:
         while not self.at("}"):
             if self.peek().kind == "eof":
                 raise YorError("unclosed '{'", self.peek().line)
-            stmts.append(self.stmt())
+            st = self.stmt()
+            if isinstance(st, list):
+                stmts.extend(st)
+            else:
+                stmts.append(st)
         end = self.eat("}")
         return stmts, end.pos + 1
 
@@ -474,6 +643,8 @@ class Parser:
             return Let(nm, ty, v, line=ln)
         if self.at("if"):
             return self.if_stmt()
+        if self.at("for"):
+            return self.for_stmt()
         if self.at("while"):
             self.i += 1
             cond = self.expr()
@@ -498,7 +669,7 @@ class Parser:
             c = self.expr()
             self.eat(";")
             return Assert(c, line=ln)
-        if self.at("panic"):
+        if self.at_word("panic") and self.at("(", 1) and self.peek(2).kind == "string":
             self.i += 1
             self.eat("(")
             m = self.peek()
@@ -515,25 +686,88 @@ class Parser:
             self.eat(")")
             self.eat(";")
             return Print(v, line=ln)
+        if t.kind == "name" and t.text == "print_text" and self.at("(", 1):
+            self.i += 2
+            v = self.expr()
+            self.eat(")")
+            self.eat(";")
+            return Print(v, line=ln, text=True)
         if t.kind == "name" and self.at("=", 1):
             self.i += 2
             v = self.expr()
             self.eat(";")
             return Assign(t.text, v, line=ln)
-        if t.kind == "name" and self.at("[", 1):
+        if t.kind == "name" and (self.at("[", 1) or self.at(".", 1)):
             save = self.i
-            self.i += 2
-            idx = self.expr()
-            self.eat("]")
+            self.i += 1
+            path = []
+            while self.at("[") or self.at("."):
+                if self.at("["):
+                    self.i += 1
+                    path.append(self.expr())
+                    self.eat("]")
+                else:
+                    self.i += 1
+                    path.append(self.name().text)
             if self.at("="):
                 self.i += 1
                 v = self.expr()
                 self.eat(";")
-                return AssignIndex(t.text, idx, v, line=ln)
+                if len(path) == 1 and not isinstance(path[0], str):
+                    return AssignIndex(t.text, path[0], v, line=ln)
+                return AssignPath(t.text, path, v, line=ln)
             self.i = save
         e = self.expr()
         self.eat(";")
         return ExprStmt(e, line=ln)
+
+    def for_stmt(self):
+        """for i in lo..hi invariant P { body } is the loop
+
+            let i__lo: int = lo; let i__hi: int = hi; let i: int = i__lo;
+            while i < i__hi
+              invariant i__lo <= i && (i__lo <= i__hi ==> i <= i__hi)
+              invariant P
+              decreases i__hi - i
+            { body  i = i + 1; }
+
+        The bounds are read once; the body may not assign i. A second loop
+        over the same name assigns the three names instead of declaring them."""
+        ln = self.eat("for").line
+        v = self.name().text
+        self.eat("in")
+        lo = self.additive()
+        self.eat("..")
+        hi = self.additive()
+        invs, dec = [], None
+        while self.at("invariant") or self.at("decreases"):
+            kw = self.peek().text
+            self.i += 1
+            e = self.expr()
+            if kw == "invariant":
+                invs.append(e)
+            else:
+                dec = e
+        body = self.block()
+        nlo, nhi = f"{v}__lo", f"{v}__hi"
+        var = lambda n: Var(n, line=ln)
+        if v in self.for_vars:
+            head = [Assign(nlo, lo, line=ln), Assign(nhi, hi, line=ln), Assign(v, var(nlo), line=ln)]
+        else:
+            head = [Let(nlo, INT, lo, line=ln), Let(nhi, INT, hi, line=ln), Let(v, INT, var(nlo), line=ln)]
+            self.for_vars.add(v)
+        for h in head:
+            h.generated = True
+        auto = Binary("&&", Binary("<=", var(nlo), var(v), line=ln),
+                      Binary("==>", Binary("<=", var(nlo), var(nhi), line=ln),
+                             Binary("<=", var(v), var(nhi), line=ln), line=ln), line=ln)
+        if dec is None:
+            dec = Binary("-", var(nhi), var(v), line=ln)
+        step = Assign(v, Binary("+", var(v), IntLit(1, line=ln), line=ln), line=ln)
+        step.generated = True
+        loop = While(Binary("<", var(v), var(nhi), line=ln), [auto] + invs, dec, body + [step], line=ln)
+        loop.for_var = v
+        return head + [loop]
 
     def if_stmt(self) -> If:
         ln = self.eat("if").line
@@ -625,28 +859,60 @@ class Parser:
 
     def postfix(self):
         e = self.primary()
-        while self.at("["):
+        while self.at("[") or self.at("."):
             t = self.peek()
             self.i += 1
+            if t.text == ".":
+                e = Field(e, self.name().text, line=t.line)
+                continue
             idx = self.expr()
             self.eat("]")
             e = Index(e, idx, line=t.line)
         return e
 
+    def cond_expr(self):
+        """if c then a else b: the else branch runs to the end of the
+        expression, like a quantifier's body. `then` is a contextual word."""
+        t = self.eat("if")
+        c = self.expr()
+        th = self.peek()
+        if not self.at_word("then"):
+            raise YorError(f"expected 'then' after the condition of an if-expression but found "
+                           f"'{th.text or 'end of file'}' (as a statement, write if c {{ ... }})", th.line)
+        self.i += 1
+        a = self.expr()
+        el = self.peek()
+        if not self.at("else"):
+            raise YorError(f"an if-expression needs an else branch: if c then a else b (found "
+                           f"'{el.text or 'end of file'}')", el.line)
+        self.i += 1
+        return Cond(c, a, self.expr(), line=t.line)
+
     def primary(self):
         t = self.peek()
+        if self.at("if"):
+            return self.cond_expr()
         if t.kind == "int":
             self.i += 1
             return IntLit(int(t.text), line=t.line)
+        if t.kind == "char":
+            self.i += 1
+            ch = unescape(t.text[1:-1])
+            if len(ch) != 1:
+                raise YorError(f"a char literal holds one character, found {t.text}", t.line)
+            lit = IntLit(ord(ch), line=t.line)
+            lit.char = t.text
+            return lit
+        if t.kind == "string":
+            self.i += 1
+            text = unescape(t.text[1:-1])
+            return ArrLit([IntLit(ord(c), line=t.line) for c in text], line=t.line, text=t.text)
         if self.at("true") or self.at("false"):
             self.i += 1
             return BoolLit(t.text == "true", line=t.line)
         if self.at("result"):
             self.i += 1
             return Result(line=t.line)
-        if self.at("steps"):
-            self.i += 1
-            return Steps(line=t.line)
         if self.at("len"):
             self.i += 1
             self.eat("(")
@@ -675,6 +941,18 @@ class Parser:
                 elems.append(self.expr())
             self.eat("]")
             return ArrLit(elems, line=t.line)
+        if t.kind == "name" and t.text in self.struct_names and self.at("{", 1):
+            self.i += 2
+            names, values = [], []
+            while not self.at("}"):
+                f = self.name()
+                self.eat(":")
+                names.append(f.text)
+                values.append(self.expr())
+                if not self.at("}"):
+                    self.eat(",")
+            self.eat("}")
+            return StructLit(t.text, names, values, line=t.line)
         if t.kind == "name":
             self.i += 1
             if self.at("("):
@@ -786,6 +1064,7 @@ class Checker:
 
     def run(self):
         from .effects import apply_defaults, check_effects
+        self.check_structs()
         for fn in self.prog.fns.values():
             apply_defaults(fn)
         for fn in self.prog.fns.values():
@@ -797,15 +1076,60 @@ class Checker:
             if fn.status != "pure" and fn.body is not None:
                 check_secrets(self.prog, fn)
 
+    def check_structs(self):
+        structs = self.prog.structs
+        for sd in structs.values():
+            for f, t in sd.fields:
+                if t == VOID:
+                    raise YorError(f"field '{f}' can't be void", sd.line)
+        # a struct may not contain itself, directly or through arrays or other structs
+        def inside(t):
+            if is_arr(t):
+                return inside(t.elem)
+            if is_struct(t):
+                return {t.sname}
+            return set()
+        graph = {n: set().union(*[inside(t) for _, t in sd.fields]) for n, sd in structs.items()}
+        for n, sd in structs.items():
+            if self.reaches(graph, n, n):
+                raise YorError(f"struct '{n}' contains itself; yor values are finite trees", sd.line)
+
+    def field_type(self, t, name, line):
+        if not is_struct(t):
+            raise YorError(f"'.{name}' reads a field, but this is a {t}, not a struct", line)
+        for f, ft in self.prog.structs[t.sname].fields:
+            if f == name:
+                return ft
+        raise YorError(f"struct '{t.sname}' has no field '{name}'", line)
+
+    def comparable(self, t) -> bool:
+        """== and != work on scalars and on structs made only of comparable fields."""
+        if is_scalar(t):
+            return True
+        if is_struct(t):
+            return all(self.comparable(ft) for _, ft in self.prog.structs[t.sname].fields)
+        return False
+
     def check_fn(self, fn: Fn):
         env = {}
         for p, t in fn.params:
             if p in env:
                 raise YorError(f"parameter '{p}' repeated", fn.line)
+            if p in self.prog.structs:
+                raise YorError(f"parameter '{p}' has the name of a struct; pick another name", fn.line)
             env[p] = t
         if fn.status == "pure":
+            for c in fn.requires:
+                self.expect(self.expr(c.expr, env, fn, spec=True), BOOL, c.line, "a requires clause")
+            if fn.decreases is not None:
+                self.expect_num(self.expr(fn.decreases, env, fn, spec=True), fn.line, "decreases")
             t = self.expr(fn.pure_body, env, fn, spec=True)
-            self.expect(t, fn.ret, fn.line, "the body of a pure function")
+            self.unify_lit(fn.pure_body, t, fn.ret, fn.line, "the body of a pure function")
+            for x in [fn.pure_body, fn.decreases] + [c.expr for c in fn.requires]:
+                for y in walk_expr(x) if x is not None else ():
+                    if isinstance(y, Steps):
+                        raise YorError("'steps' counts a running function's steps; it means nothing in a pure "
+                                       "function", fn.line)
             return
         for c in fn.requires:
             self.expect(self.expr(c.expr, env, fn, spec=True), BOOL, c.line, "a requires clause")
@@ -829,7 +1153,7 @@ class Checker:
 
     @staticmethod
     def compat(a: Type, b: Type) -> bool:
-        return a.name == b.name
+        return a == b
 
     def block(self, stmts, env, fn):
         for s in stmts:
@@ -839,6 +1163,8 @@ class Checker:
         if isinstance(s, Let):
             if s.name in env:
                 raise YorError(f"'{s.name}' is already declared; yor has no shadowing", s.line)
+            if s.name in self.prog.structs:
+                raise YorError(f"'{s.name}' is the name of a struct; pick another name", s.line)
             t = self.expr(s.value, env, fn)
             if s.ty is not None:
                 t = self.unify_lit(s.value, t, s.ty, s.line, f"'{s.name}'")
@@ -851,12 +1177,27 @@ class Checker:
             t = self.expr(s.value, env, fn)
             self.unify_lit(s.value, t, env[s.name], s.line, f"'{s.name}'")
         elif isinstance(s, AssignIndex):
-            if env.get(s.name) != ARR and (s.name not in env or env[s.name].name != "arr"):
+            if s.name not in env or not is_arr(env[s.name]):
                 raise YorError(f"'{s.name}' is not an array", s.line)
             if s.name in dict(fn.params):
                 raise YorError(f"parameters are read-only; copy '{s.name}' into a let first", s.line)
             self.expect_num(self.expr(s.idx, env, fn), s.line, "an index")
-            self.expect_num(self.expr(s.value, env, fn), s.line, "an array element")
+            self.store(s.value, env[s.name].elem, env, fn, s.line)
+        elif isinstance(s, AssignPath):
+            if s.name not in env:
+                raise YorError(f"assignment to undeclared '{s.name}'", s.line)
+            if s.name in dict(fn.params):
+                raise YorError(f"parameters are read-only; copy '{s.name}' into a let first", s.line)
+            t = env[s.name]
+            for step in s.path:
+                if isinstance(step, str):
+                    t = self.field_type(t, step, s.line)
+                else:
+                    if not is_arr(t):
+                        raise YorError(f"only arrays can be indexed, and this part of '{s.name}' is a {t}", s.line)
+                    self.expect_num(self.expr(step, env, fn), s.line, "an index")
+                    t = t.elem
+            self.store(s.value, t, env, fn, s.line)
         elif isinstance(s, If):
             self.expect(self.expr(s.cond, env, fn), BOOL, s.line, "an if condition")
             self.block(s.then, env, fn)
@@ -865,6 +1206,12 @@ class Checker:
             self.expect(self.expr(s.cond, env, fn), BOOL, s.line, "a while condition")
             for inv in s.invariants:
                 self.expect(self.expr(inv, env, fn, spec=True), BOOL, s.line, "an invariant")
+            fv = getattr(s, "for_var", None)
+            if fv is not None:
+                for x in walk_stmts(s.body):
+                    if isinstance(x, (Assign, Let)) and x.name == fv and not getattr(x, "generated", False):
+                        raise YorError(f"the body of 'for {fv} in ...' may not assign {fv}; use a while loop "
+                                       f"to step it yourself", x.line)
             if s.decreases is not None:
                 self.expect_num(self.expr(s.decreases, env, fn, spec=True), s.line, "decreases")
             elif fn.status == "proved" and not fn.diverge:
@@ -883,7 +1230,9 @@ class Checker:
         elif isinstance(s, Print):
             if not fn.io:
                 raise YorError(f"'{fn.name}' prints but isn't marked io; add 'io' after its signature", s.line)
-            self.expr(s.value, env, fn)
+            t = self.expr(s.value, env, fn)
+            if s.text and t != ARR:
+                raise YorError(f"print_text takes a str (an [int] of character codes), found {t}", s.line)
         elif isinstance(s, ExprStmt):
             if not isinstance(s.expr, Call):
                 raise YorError("an expression statement must be a call", s.line)
@@ -893,11 +1242,37 @@ class Checker:
                 raise YorError(f"'{fn.name}' calls panic but its effects don't include panic; "
                                f"add 'effects {{ panic }}'", s.line)
 
+    def store(self, value, elem, env, fn, line):
+        """A value written into an array element or a field."""
+        t = self.expr(value, env, fn)
+        if elem == INT and t == I64:
+            return          # an i64 is an integer, and fits in an int slot
+        self.unify_lit(value, t, elem, line, "the stored value")
+
     def unify_lit(self, e, got, want, line, what):
+        if isinstance(e, Cond) and got != want:
+            # each branch adapts to the type the value is used at, like a literal
+            self.unify_lit(e.then, e.then.ty, want, line, what)
+            self.unify_lit(e.els, e.els.ty, want, line, what)
+            e.ty = want
+            return want
         # integer literals adapt to i64
         if want == I64 and got == INT and _const_int(e):
             _retype_i64(e)
             return I64
+        # an empty array literal takes the array type it is used at; a literal
+        # array or [v; n] of integer literals adapts to [i64]
+        if is_arr(want) and is_arr(got) and got != want:
+            if want == ARR and got == arr_of(I64) and isinstance(e, (ArrLit, ArrRepeat)):
+                e.ty = ARR          # i64 values fit in an [int] literal, as before element types existed
+                return ARR
+            if isinstance(e, ArrLit) and (not e.elems or all(
+                    self.unify_lit(x, x.ty, want.elem, line, what) == want.elem for x in e.elems)):
+                e.ty = want
+                return want
+            if isinstance(e, ArrRepeat) and self.unify_lit(e.value, e.value.ty, want.elem, line, what) == want.elem:
+                e.ty = want
+                return want
         self.expect(got, want, line, what)
         return want
 
@@ -914,6 +1289,11 @@ class Checker:
             return BOOL
         if isinstance(e, Var):
             if e.name not in env:
+                if e.name == "steps":
+                    # no variable of that name here: the ghost step counter
+                    e.__class__ = Steps
+                    del e.name
+                    return self._expr(e, env, fn, spec, allow_result)
                 raise YorError(f"unknown name '{e.name}'", e.line)
             return env[e.name]
         if isinstance(e, Steps):
@@ -945,8 +1325,13 @@ class Checker:
                 if a == BOOL or b == BOOL:
                     self.expect(a, b, e.line, f"the left side of {e.op}")
                     return BOOL
-                if a == ARR or b == ARR:
+                if is_arr(a) or is_arr(b):
                     raise YorError("compare arrays element by element with forall", e.line)
+                if is_struct(a) or is_struct(b):
+                    self.expect(b, a, e.line, f"the right side of {e.op}")
+                    if not self.comparable(a):
+                        raise YorError(f"struct '{a}' holds an array, so compare it field by field", e.line)
+                    return BOOL
                 self.num_pair(e, a, b, spec)
                 return BOOL
             if e.op in ("<", "<=", ">", ">="):
@@ -955,14 +1340,60 @@ class Checker:
             return self.num_pair(e, a, b, spec)
         if isinstance(e, Index):
             ta = sub(e.arr)
-            if ta != ARR:
+            if not is_arr(ta):
                 raise YorError("only arrays can be indexed", e.line)
             self.expect_num(sub(e.idx), e.line, "an index")
-            return INT
+            return ta.elem
         if isinstance(e, Len):
-            if sub(e.arr) != ARR:
+            if not is_arr(sub(e.arr)):
                 raise YorError("len() takes an array", e.line)
             return INT
+        if isinstance(e, Field):
+            return self.field_type(sub(e.obj), e.name, e.line)
+        if isinstance(e, Cond):
+            self.expect(sub(e.cond), BOOL, e.line, "the condition of an if-expression")
+            a, b = sub(e.then), sub(e.els)
+            if a == VOID or b == VOID:
+                raise YorError("both branches of an if-expression need a value", e.line)
+            if a != b:
+                if a.name in ("int", "i64") and b.name in ("int", "i64"):
+                    # an integer literal branch adapts to an i64 branch; in a
+                    # contract (mathematics) a mix is simply an int
+                    try:
+                        if a == I64:
+                            self.unify_lit(e.els, b, I64, e.line, "the else branch")
+                        else:
+                            self.unify_lit(e.then, a, I64, e.line, "the then branch")
+                        return I64
+                    except YorError:
+                        if spec:
+                            return INT
+                        raise
+                if is_arr(a) and is_arr(b):
+                    if isinstance(e.then, ArrLit) and not e.then.elems:
+                        self.unify_lit(e.then, a, b, e.line, "the then branch")
+                        return b
+                    self.unify_lit(e.els, b, a, e.line, "the else branch")
+                    return a
+                raise YorError(f"the branches of an if-expression must have the same type, found {a} and {b}", e.line)
+            return a
+        if isinstance(e, StructLit):
+            sd = self.prog.structs[e.sname]
+            want = dict(sd.fields)
+            seen = set()
+            for nm, v in zip(e.names, e.values):
+                if nm not in want:
+                    raise YorError(f"struct '{e.sname}' has no field '{nm}'", e.line)
+                if nm in seen:
+                    raise YorError(f"field '{nm}' is given twice", e.line)
+                seen.add(nm)
+                t = sub(v)
+                if not (want[nm] == INT and t == I64):
+                    self.unify_lit(v, t, want[nm], e.line, f"field '{nm}'")
+            missing = [f for f, _ in sd.fields if f not in seen]
+            if missing:
+                raise YorError(f"struct '{e.sname}' needs a value for {', '.join(missing)}", e.line)
+            return struct_t(e.sname)
         if isinstance(e, Quant):
             if not spec:
                 raise YorError(f"'{e.kind}' is for contracts, invariants and asserts, not code", e.line)
@@ -975,13 +1406,25 @@ class Checker:
             self.expect(sub(e.body, inner), BOOL, e.line, f"the body of {e.kind}")
             return BOOL
         if isinstance(e, ArrLit):
-            for x in e.elems:
-                self.expect_num(sub(x), e.line, "an array element")
-            return ARR
+            if not e.elems:
+                return ARR          # adapts to the array type it is used at (unify_lit)
+            ts = [sub(x) for x in e.elems]
+            if all(t.name in ("int", "i64") for t in ts):
+                if I64 in ts and INT in ts:
+                    for x, t in zip(e.elems, ts):
+                        if t == INT:
+                            self.unify_lit(x, t, I64, e.line, "an array element")
+                    return arr_of(I64)
+                return arr_of(ts[0])
+            for x, t in zip(e.elems, ts):
+                self.expect(t, ts[0], e.line, "an array element")
+            return arr_of(ts[0])
         if isinstance(e, ArrRepeat):
-            self.expect_num(sub(e.value), e.line, "an array element")
+            t = sub(e.value)
+            if t == VOID:
+                raise YorError("an array element can't be void", e.line)
             self.expect_num(sub(e.count), e.line, "an array length")
-            return ARR
+            return arr_of(t)
         if isinstance(e, Call):
             callee = self.prog.fns.get(e.name)
             if callee is None:
@@ -1035,10 +1478,16 @@ class Checker:
     def check_recursion(self):
         fns = self.prog.fns
         graph = {n: code_calls_of(f) if f.status != "pure" else calls_of(f) for n, f in fns.items()}
-        # pure functions must not recurse at all (they are inlined)
+        # a recursive pure function is a definition by recursion: it needs a
+        # measure, and the checker proves the measure goes down at every call
         for n, f in fns.items():
             if f.status == "pure" and self.reaches(graph, n, n):
-                raise YorError(f"pure function '{n}' is recursive; pure functions are expanded inline", f.line)
+                f.rec_group = frozenset(m for m in fns if fns[m].status == "pure" and
+                                        (m == n or (self.reaches(graph, n, m) and self.reaches(graph, m, n))))
+                if f.decreases is None:
+                    raise YorError(f"recursive pure fn '{n}' needs 'decreases' between its signature and '=', "
+                                   f"e.g. pure fn {n}(...) -> ... decreases n = ...; yor proves the measure "
+                                   f"goes down at every recursive call", f.line)
         for n, f in fns.items():
             if f.status != "proved":
                 continue
@@ -1067,7 +1516,7 @@ def check_program(prog: Program):
 def modified_vars(stmts) -> set:
     out = set()
     for s in walk_stmts(stmts):
-        if isinstance(s, (Assign, AssignIndex)):
+        if isinstance(s, (Assign, AssignIndex, AssignPath)):
             out.add(s.name)
         elif isinstance(s, Let):
             out.add(s.name)
@@ -1077,7 +1526,7 @@ def modified_vars(stmts) -> set:
 def show(e) -> str:
     """Print an expression back as yor source."""
     if isinstance(e, IntLit):
-        return str(e.value)
+        return getattr(e, "char", None) or str(e.value)
     if isinstance(e, BoolLit):
         return "true" if e.value else "false"
     if isinstance(e, Var):
@@ -1097,15 +1546,29 @@ def show(e) -> str:
     if isinstance(e, Quant):
         return f"{e.kind} {e.var} in {show(e.lo)}..{show(e.hi)}: {show(e.body)}"
     if isinstance(e, ArrLit):
+        if e.text is not None:
+            return e.text
         return "[" + ", ".join(show(x) for x in e.elems) + "]"
     if isinstance(e, ArrRepeat):
         return f"[{show(e.value)}; {show(e.count)}]"
+    if isinstance(e, Field):
+        return f"{show_atom(e.obj)}.{e.name}"
+    if isinstance(e, Cond):
+        return f"if {show(e.cond)} then {show(e.then)} else {show(e.els)}"
+    if isinstance(e, StructLit):
+        return f"{e.sname} {{ " + ", ".join(f"{n}: {show(v)}" for n, v in zip(e.names, e.values)) + " }"
+    if isinstance(e, Steps):
+        return "steps"
     return "?"
+
+
+def show_path(name, path) -> str:
+    return name + "".join(f".{p}" if isinstance(p, str) else f"[{show(p)}]" for p in path)
 
 
 def show_atom(e) -> str:
     s = show(e)
-    return f"({s})" if isinstance(e, (Binary, Quant)) else s
+    return f"({s})" if isinstance(e, (Binary, Quant, Cond)) else s
 
 
 def same_scc(prog: Program, a: str, b: str) -> bool:
@@ -1136,6 +1599,11 @@ def check_secrets(prog: Program, fn: Fn):
                     _tainted(s.value, tainted, prog) or _tainted(s.idx, tainted, prog)):
                 tainted.add(s.name)
                 changed = True
+            if isinstance(s, AssignPath) and s.name not in tainted and (
+                    _tainted(s.value, tainted, prog) or any(
+                        not isinstance(p, str) and _tainted(p, tainted, prog) for p in s.path)):
+                tainted.add(s.name)
+                changed = True
     if not tainted:
         return
     for s in stmts:
@@ -1154,6 +1622,8 @@ def check_secrets(prog: Program, fn: Fn):
                     raise YorError(f"'{fn.name}' divides a secret value; division time depends on its operands", e.line)
                 if isinstance(e, Binary) and e.op in ("&&", "||") and _tainted(e.left, tainted, prog):
                     raise YorError(f"'{fn.name}' uses a secret on the left of {e.op}, which is a branch", e.line)
+                if isinstance(e, Cond) and _tainted(e.cond, tainted, prog):
+                    raise YorError(f"'{fn.name}' picks a value by a secret condition, which is a branch", e.line)
                 if isinstance(e, Call) and prog.fns[e.name].status == "pure":
                     callee = prog.fns[e.name]
                     inner = {p for arg, (p, _) in zip(e.args, callee.params) if _tainted(arg, tainted, prog)}
@@ -1161,7 +1631,8 @@ def check_secrets(prog: Program, fn: Fn):
                         if isinstance(x, Index) and _tainted(x.idx, inner, prog) or \
                                 isinstance(x, Binary) and x.op in ("/", "%") and (
                                     _tainted(x.left, inner, prog) or _tainted(x.right, inner, prog)) or \
-                                isinstance(x, Binary) and x.op in ("&&", "||") and _tainted(x.left, inner, prog):
+                                isinstance(x, Binary) and x.op in ("&&", "||") and _tainted(x.left, inner, prog) or \
+                                isinstance(x, Cond) and _tainted(x.cond, inner, prog):
                             raise YorError(f"'{fn.name}' passes a secret to pure '{e.name}', which branches, "
                                            f"divides or indexes on it", e.line)
                 if isinstance(e, Call):
@@ -1173,7 +1644,8 @@ def check_secrets(prog: Program, fn: Fn):
                         if _tainted(arg, tainted, prog) and pname not in callee.secret and callee.status != "pure":
                             raise YorError(f"'{fn.name}' passes a secret to '{e.name}', whose parameter "
                                            f"'{pname}' isn't marked secret", e.line)
-        if isinstance(s, AssignIndex) and _tainted(s.idx, tainted, prog):
+        if isinstance(s, AssignIndex) and _tainted(s.idx, tainted, prog) or isinstance(s, AssignPath) and any(
+                not isinstance(p, str) and _tainted(p, tainted, prog) for p in s.path):
             raise YorError(f"'{fn.name}' writes an array at a secret index", s.line)
 
 

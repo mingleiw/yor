@@ -1,0 +1,47 @@
+// the only triple of a length-3 array sums to t
+pure fn hit3(a: [int], t: int) -> bool = len(a) == 3 && a[0] + a[1] + a[2] == t;
+
+// c already holds the final count for a length-3 array
+pure fn final3(a: [int], t: int, c: int) -> bool =
+  (hit3(a, t) ==> c == 1) && (!hit3(a, t) ==> c == 0);
+
+proved fn three_sum_count(a: [int], t: int) -> int
+  ensures result >= 0
+  ensures len(a) < 3 ==> result == 0
+  ensures len(a) == 3 ==> final3(a, t, result)
+{
+  let n: int = len(a);
+  let c: int = 0;
+  let i: int = 0;
+  while i < n
+    invariant 0 <= i && c >= 0
+    invariant n < 3 ==> c == 0
+    invariant n == 3 ==> ((i == 0 ==> c == 0) && (i >= 1 ==> final3(a, t, c)))
+    decreases n - i
+  {
+    let j: int = i + 1;
+    while j < n
+      invariant 0 <= i && i < j && c >= 0
+      invariant n < 3 ==> c == 0
+      invariant n == 3 ==> ((i == 0 && j == 1) ==> c == 0)
+      invariant n == 3 ==> (!(i == 0 && j == 1) ==> final3(a, t, c))
+      decreases n - j
+    {
+      let need: int = t - a[i] - a[j];
+      let k: int = j + 1;
+      while k < n
+        invariant 0 <= i && i < j && j < k && c >= 0
+        invariant n < 3 ==> c == 0
+        invariant n == 3 ==> ((i == 0 && j == 1 && k == 2) ==> c == 0)
+        invariant n == 3 ==> (!(i == 0 && j == 1 && k == 2) ==> final3(a, t, c))
+        decreases n - k
+      {
+        if a[k] == need { c = c + 1; }
+        k = k + 1;
+      }
+      j = j + 1;
+    }
+    i = i + 1;
+  }
+  return c;
+}

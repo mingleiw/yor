@@ -1,0 +1,35 @@
+pure fn is_leap(y: int) -> bool =
+  (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+
+tested fn days_in_month(y: int, m: int) -> int
+  requires 1 <= m && m <= 12
+  ensures 28 <= result && result <= 31
+{
+  if m == 2 {
+    if is_leap(y) { return 29; }
+    return 28;
+  }
+  if m == 4 || m == 6 || m == 9 || m == 11 { return 30; }
+  return 31;
+}
+
+tested fn add_months(y: int, m: int, d: int, k: int) -> [int]
+  requires 1 <= y && y <= 9999
+  requires 1 <= m && m <= 12
+  requires 1 <= d && d <= 31
+  requires -1000000 <= k && k <= 1000000
+  ensures len(result) == 3
+  ensures result[0] == 0 || (1 <= result[0] && result[0] <= 9999 && 1 <= result[1] && result[1] <= 12 && 1 <= result[2] && result[2] <= d)
+  ensures result[0] == 0 ==> (result[1] == 0 && result[2] == 0)
+{
+  let total: int = y * 12 + (m - 1) + k;
+  let ny: int = total / 12;
+  let nm: int = total % 12 + 1;
+  if ny < 1 || ny > 9999 {
+    return [0, 0, 0];
+  }
+  let dim: int = days_in_month(ny, nm);
+  let nd: int = d;
+  if nd > dim { nd = dim; }
+  return [ny, nm, nd];
+}

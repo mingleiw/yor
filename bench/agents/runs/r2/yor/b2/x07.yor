@@ -1,0 +1,58 @@
+// k-th lexicographic permutation of 1..n via the factorial number system.
+pure fn fact_ok(n: int, k: int) -> bool = n >= 0 && n <= 20 && k >= 0;
+
+tested fn factorial(n: int) -> int
+  requires n >= 0 && n <= 20
+  ensures result >= 1
+{
+  let f: int = 1;
+  let i: int = 1;
+  while i <= n
+    invariant 1 <= i && i <= n + 1
+    invariant f >= 1
+    decreases n + 1 - i
+  {
+    f = f * i;
+    i = i + 1;
+  }
+  return f;
+}
+
+tested fn kth_permutation(n: int, k: int) -> [int]
+  requires fact_ok(n, k)
+  ensures len(result) == n
+{
+  let used: [int] = [0; n + 1];
+  let out: [int] = [0; n];
+  let rem: int = k;
+  let pos: int = 0;
+  while pos < n
+    invariant 0 <= pos && pos <= n
+    decreases n - pos
+  {
+    let block: int = factorial(n - 1 - pos);
+    let idx: int = rem / block;
+    rem = rem % block;
+    // pick the (idx)-th unused number (0-based) among 1..n
+    let v: int = 1;
+    let seen: int = 0;
+    let chosen: int = 0;
+    while v <= n && chosen == 0
+      invariant 1 <= v && v <= n + 1
+      decreases n + 1 - v
+    {
+      if used[v] == 0 {
+        if seen == idx {
+          chosen = v;
+        } else {
+          seen = seen + 1;
+        }
+      }
+      v = v + 1;
+    }
+    used[chosen] = 1;
+    out[pos] = chosen;
+    pos = pos + 1;
+  }
+  return out;
+}

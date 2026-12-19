@@ -1,0 +1,26 @@
+fn perm_rank(p: [int]) -> int
+  ensures result >= -1
+{
+  let n: int = len(p);
+  let seen: [bool] = [false; n + 1];
+  for i in 0..n {
+    let v: int = p[i];
+    if v < 1 || v > n { return -1; }
+    if seen[v] { return -1; }
+    seen[v] = true;
+  }
+  // factorials 0..n
+  let fact: [int] = [1; n + 1];
+  for i in 1..n + 1 {
+    fact[i] = fact[i - 1] * i;
+  }
+  let rank: int = 0;
+  for i in 0..n {
+    let smaller: int = 0;
+    for j in i + 1..n {
+      if p[j] < p[i] { smaller = smaller + 1; }
+    }
+    rank = rank + smaller * fact[n - 1 - i];
+  }
+  return rank;
+}

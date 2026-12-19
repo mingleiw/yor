@@ -1,0 +1,64 @@
+// Base32 value of an ASCII code: 0..31, or -1 if not in the alphabet.
+pure fn b32val(c: int) -> int =
+  if 65 <= c && c <= 90 then c - 65
+  else (if 50 <= c && c <= 55 then c - 24 else -1);
+
+pure fn pow2(k: int) -> int
+  requires 0 <= k && k <= 64
+  decreases k
+  = if k <= 0 then 1 else 2 * pow2(k - 1);
+
+fn b32(s: [int]) -> [int]
+  ensures len(result) >= 0
+{
+  let n: int = len(s);
+  if n % 8 != 0 { return [-1]; }
+  if n == 0 { return []; }
+  let groups: int = n / 8;
+  // padding count in the last group
+  let p: int = 0;
+  let j: int = n - 1;
+  while j >= n - 8 && s[j] == '='
+    invariant n - 9 <= j && j <= n - 1
+    decreases j
+  {
+    p = p + 1;
+    j = j - 1;
+  }
+  let lastbytes: int = -1;
+  if p == 0 { lastbytes = 5; }
+  if p == 1 { lastbytes = 4; }
+  if p == 3 { lastbytes = 3; }
+  if p == 4 { lastbytes = 2; }
+  if p == 6 { lastbytes = 1; }
+  if lastbytes < 0 { return [-1]; }
+  let datachars: int = n - p;
+  // every non-padding character must be in the alphabet (this also rules out '=' elsewhere)
+  for i in 0..datachars {
+    if b32val(s[i]) < 0 { return [-1]; }
+  }
+  // unused low bits of the last non-padding character must be zero
+  let c: int = 8 - p;
+  let unused: int = 5 * c - 8 * lastbytes;
+  let lastv: int = b32val(s[datachars - 1]);
+  if lastv % pow2(unused) != 0 { return [-1]; }
+  let total: int = (groups - 1) * 5 + lastbytes;
+  let out: [int] = [0; total];
+  let k: int = 0;
+  for g in 0..groups {
+    let acc: int = 0;
+    for t in 0..8 {
+      let idx: int = g * 8 + t;
+      let v: int = 0;
+      if idx < datachars { v = b32val(s[idx]); }
+      acc = acc * 32 + v;
+    }
+    let nb: int = 5;
+    if g == groups - 1 { nb = lastbytes; }
+    for b in 0..nb {
+      out[k] = (acc / pow2(8 * (4 - b))) % 256;
+      k = k + 1;
+    }
+  }
+  return out;
+}

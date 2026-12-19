@@ -1,0 +1,64 @@
+// Run-length decoding: groups of a decimal count (1..999, no leading zero)
+// followed by one printable non-digit character (33..126, not '0'..'9').
+pure fn is_digit(c: int) -> bool = 48 <= c && c <= 57;
+
+tested fn rle_decode(s: [int]) -> [int]
+  requires len(s) <= 60
+  requires forall k in 0..len(s): 0 <= s[k] && s[k] <= 127
+  ensures len(result) == 0 || result[0] == -1 || (33 <= result[0] && result[0] <= 126)
+{
+  let n: int = len(s);
+  // pass 1: validate and measure
+  let i: int = 0;
+  let total: int = 0;
+  while i < n
+    invariant 0 <= i && i <= n
+    decreases n - i
+  {
+    if !is_digit(s[i]) { return [-1]; }
+    if s[i] == 48 { return [-1]; }
+    let j: int = i;
+    let c: int = 0;
+    while j < n && is_digit(s[j])
+      invariant i <= j && j <= n
+      decreases n - j
+    {
+      if j - i >= 3 { return [-1]; }
+      c = c * 10 + (s[j] - 48);
+      j = j + 1;
+    }
+    if j >= n { return [-1]; }
+    if s[j] < 33 || s[j] > 126 { return [-1]; }
+    total = total + c;
+    i = j + 1;
+  }
+  // pass 2: fill (input already validated)
+  let out: [int] = [0; total];
+  let p: int = 0;
+  let q: int = 0;
+  while q < n
+    invariant 0 <= q && q <= n
+    decreases n - q
+  {
+    let cnt: int = 0;
+    while is_digit(s[q])
+      invariant 0 <= q && q < n
+      decreases n - q
+    {
+      cnt = cnt * 10 + (s[q] - 48);
+      q = q + 1;
+    }
+    let ch: int = s[q];
+    let r: int = 0;
+    while r < cnt
+      invariant 0 <= r && r <= cnt
+      decreases cnt - r
+    {
+      out[p] = ch;
+      p = p + 1;
+      r = r + 1;
+    }
+    q = q + 1;
+  }
+  return out;
+}

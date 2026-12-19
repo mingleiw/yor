@@ -1,0 +1,69 @@
+// x01: count code points in a byte sequence, or -1 if it is not valid UTF-8.
+
+pure fn in_range(x: int, lo: int, hi: int) -> bool = lo <= x && x <= hi;
+
+pure fn all_bytes(b: [int]) -> bool = forall k in 0..len(b): 0 <= b[k] && b[k] <= 255;
+
+// 1 when position i holds a byte in lo..hi, else 0 (also 0 past the end).
+tested fn byte_in(b: [int], i: int, lo: int, hi: int) -> bool
+  requires i >= 0
+  ensures result == (i < len(b) && in_range(b[i], lo, hi))
+{
+  if i >= len(b) { return false; }
+  return lo <= b[i] && b[i] <= hi;
+}
+
+tested fn utf8_count(b: [int]) -> int
+  requires all_bytes(b)
+  ensures result >= -1 && result <= len(b)
+  ensures len(b) == 0 ==> result == 0
+{
+  let n: int = len(b);
+  let i: int = 0;
+  let count: int = 0;
+  while i < n
+    invariant 0 <= i && i <= n
+    invariant 0 <= count && count <= i
+    decreases n - i
+  {
+    let c: int = b[i];
+    let size: int = 0;
+    let lo1: int = 128;
+    let hi1: int = 191;
+    if c >= 0 && c <= 127 {
+      size = 1;
+    } else if c >= 194 && c <= 223 {
+      size = 2;
+    } else if c == 224 {
+      size = 3;
+      lo1 = 160;
+    } else if (c >= 225 && c <= 236) || c == 238 || c == 239 {
+      size = 3;
+    } else if c == 237 {
+      size = 3;
+      hi1 = 159;
+    } else if c == 240 {
+      size = 4;
+      lo1 = 144;
+    } else if c >= 241 && c <= 243 {
+      size = 4;
+    } else if c == 244 {
+      size = 4;
+      hi1 = 143;
+    } else {
+      return -1;
+    }
+    if size >= 2 {
+      if !byte_in(b, i + 1, lo1, hi1) { return -1; }
+    }
+    if size >= 3 {
+      if !byte_in(b, i + 2, 128, 191) { return -1; }
+    }
+    if size >= 4 {
+      if !byte_in(b, i + 3, 128, 191) { return -1; }
+    }
+    i = i + size;
+    count = count + 1;
+  }
+  return count;
+}

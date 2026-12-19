@@ -1,0 +1,24 @@
+// floor cube root of a signed 64-bit integer
+proved fn icbrt(n: int) -> int
+  requires -9223372036854775808 <= n && n <= 9223372036854775807
+  ensures result * result * result <= n
+  ensures (result + 1) * (result + 1) * (result + 1) > n
+{
+  // invariant: lo^3 <= n < hi^3
+  let lo: int = -2097153;
+  let hi: int = 2097152;
+  while hi - lo > 1
+    invariant lo < hi
+    invariant lo * lo * lo <= n
+    invariant hi * hi * hi > n
+    decreases hi - lo
+  {
+    let mid: int = (lo + hi) / 2;
+    if mid * mid * mid <= n {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}

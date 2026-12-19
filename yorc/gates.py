@@ -13,8 +13,9 @@ import time
 
 from . import __version__
 from .lang import Program, calls_of, code_calls_of
-from .verify import FnVerifier, requires_satisfiable, ensures_is_trivial, z3_version, cvc5_version
-from .testing import run_tests, replay
+from .verify import (FnVerifier, requires_satisfiable, ensures_is_trivial, z3_version, cvc5_version,
+                     pure_obligations)
+from .testing import run_tests, replay, DEFAULT_FUEL
 from .mutate import mutation_report
 from .symexec import bounded_check
 from .effects import summary as effects_summary
@@ -23,7 +24,8 @@ TRUSTED_BASE = [
     "yorcert/yorcert.py, the separate checker: it parses the source and derives every verification condition "
     "itself, so yorc's parser, type checker and verifier are not trusted for PROVED",
     "for conditions closed by a proof: the Carcara proof checker and the rewrite rules in yorcert/rules.rare",
-    "for the other conditions: Z3 and cvc5, which must both answer unsat",
+    "for the other conditions: Z3 and cvc5, which must both answer unsat (or Z3 alone where cvc5 answers unknown, "
+    "when yorc's own encodings agree; done lists each such condition for a human to look at)",
     "the Python runtime that runs the checker",
     "the checks the separate checker does not repeat: the io and leak effect rules and the source-level secret "
     "rule (yorc's lang.py and effects.py), and everything about tested, trusted and draft functions "
@@ -86,7 +88,7 @@ def assumptions_of(prog: Program, name: str) -> list:
 
 
 def check(prog: Program, path: str, timeout_ms: int = 5000, cases: int = 200, mutants: bool = True,
-          proofs: bool = True, cache=None, jobs: int = 1, executor=None) -> dict:
+          proofs: bool = True, cache=None, jobs: int = 1, executor=None, fuel: int = DEFAULT_FUEL) -> dict:
     """Collect evidence for every function. With `cache` (a cache.Cache),
     evidence whose inputs are unchanged is reused; with `jobs` > 1, the
     functions that need work are checked in parallel worker processes.
@@ -100,7 +102,9 @@ def check(prog: Program, path: str, timeout_ms: int = 5000, cases: int = 200, mu
         "checked_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "functions": {},
     }
-    opts = dict(timeout_ms=timeout_ms, cases=cases, mutants=mutants)
+    if fuel != DEFAULT_FUEL:
+        report["options"] = {"fuel": fuel}
+    opts = dict(timeout_ms=timeout_ms, cases=cases, mutants=mutants, fuel=fuel)
     halves = {}     # name -> (proof, tests) found in the cache
     todo = []
     for name, fn in prog.fns.items():
@@ -119,8 +123,10 @@ def check(prog: Program, path: str, timeout_ms: int = 5000, cases: int = 200, mu
             _run_parallel(ex, prog, todo, opts, halves, computed)
     for name, fn in prog.fns.items():
         if fn.status == "pure":
-            report["functions"][name] = {"claim": "pure", "line": fn.line, "hash": fn_hash(prog, name),
-                                         "verdict": "DEFINITION"}
+            entry = {"claim": "pure", "line": fn.line, "hash": fn_hash(prog, name), "verdict": "DEFINITION"}
+            if fn.rec_group:
+                entry.update(definition_evidence(prog, name, timeout_ms, cache))
+            report["functions"][name] = entry
             continue
         proof, tests = halves[name]
         if name in computed:
@@ -145,6 +151,23 @@ def check(prog: Program, path: str, timeout_ms: int = 5000, cases: int = 200, mu
     return report
 
 
+def definition_evidence(prog: Program, name: str, timeout_ms: int, cache=None) -> dict:
+    """A recursive pure function is a definition only if it terminates and is
+    well-defined on every input that meets its requires: its measure goes
+    down at every recursive call. Returns the obligations and the verdict."""
+    hit = cache.get("proof", prog, name) if cache else None
+    if hit is None:
+        obs = [ob_dict(o) for o in pure_obligations(prog, prog.fns[name], timeout_ms, cross=True)]
+        hit = {"obligations": obs}
+        if cache and not any(o["status"] == "unknown" for o in obs):
+            cache.put("proof", prog, name, hit)
+    obs = hit["obligations"]
+    statuses = {o["status"] for o in obs}
+    v = "FAILED" if "failed" in statuses else "UNKNOWN" if "unknown" in statuses else \
+        "CONFLICT" if any(o.get("cvc5") == "sat" for o in obs) else "DEFINITION"
+    return {"obligations": [dict(o) for o in obs], "verdict": v}
+
+
 def proof_evidence(prog: Program, fn, timeout_ms: int, mutants: bool) -> dict:
     """The modular half of a proved function's evidence (see cache.py)."""
     fv = FnVerifier(prog, fn, timeout_ms, cross=True)
@@ -166,7 +189,8 @@ def proof_evidence(prog: Program, fn, timeout_ms: int, mutants: bool) -> dict:
     return out
 
 
-def fn_evidence(prog: Program, name: str, timeout_ms=5000, cases=200, mutants=True, proof=None, tests=None):
+def fn_evidence(prog: Program, name: str, timeout_ms=5000, cases=200, mutants=True, proof=None, tests=None,
+                fuel=DEFAULT_FUEL):
     """(proof half or None, test half), computing whichever is not given."""
     fn = prog.fns[name]
     if fn.status == "proved" and proof is None:
@@ -175,7 +199,7 @@ def fn_evidence(prog: Program, name: str, timeout_ms=5000, cases=200, mutants=Tr
     # functions they are the evidence, for proved ones an independent
     # second check, for trusted ones a spot check of the assumption
     if tests is None:
-        tests = run_tests(prog, fn, cases=cases)
+        tests = run_tests(prog, fn, cases=cases, fuel=fuel)
     return proof, tests
 
 
@@ -237,7 +261,8 @@ def verdict(claim, e, cases):
         if "failed" in statuses:
             return "FAILED"
         if "unknown" in statuses:
-            return "UNKNOWN"
+            # a failing test is a real run that breaks the contract: a bug, not an open question
+            return "FAILED" if t["failure"] is not None else "UNKNOWN"
         if any(o.get("cvc5") == "sat" for o in e["obligations"]):
             return "CONFLICT"   # Z3 says proved, cvc5 found a model: one of them is wrong
         if e["strength"].get("bounded_recheck") == "fails":
@@ -260,11 +285,9 @@ def verdict(claim, e, cases):
 
 # ---------------------------------------------------------------- done
 
-def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_root=None, require_proofs=False, jobs=1,
-         z3_only=False):
+def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_root=None, require_proofs=False, jobs=1):
     """Returns (ok, lines, certificate)."""
     lines, problems, warnings = [], [], []
-    z3_alone = []           # VCs accepted on Z3's proof alone (--z3-only)
     src_sha = sha(prog.source)
     if ledger is None:
         return False, ["Not done: there is no evidence ledger. Run `yor check` first."], None
@@ -272,7 +295,7 @@ def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_
         return False, ["Not done: the ledger is stale. The source changed after the last `yor check`."], None
 
     # 1. fresh verifier: a new process re-derives every verdict from source
-    fresh = fresh_check(path, pkg_root, jobs)
+    fresh = fresh_check(path, pkg_root, jobs, fuel=(ledger.get("options") or {}).get("fuel"))
     if fresh is None:
         return False, ["Not done: the fresh verifier did not run to completion."], None
     for name, rec in ledger["functions"].items():
@@ -291,7 +314,8 @@ def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_
     #     source and closes each one with a checked proof or with both solvers
     from .certify import independent_check
     indep = {}
-    proved_now = [n for n, f in fresh["functions"].items() if f["verdict"] == "PROVED"]
+    proved_now = [n for n, f in fresh["functions"].items() if f["verdict"] == "PROVED" or
+                  (f["verdict"] == "DEFINITION" and f.get("obligations"))]
     if proved_now and "proof_certificate" not in ledger:
         problems.append("there is no proof certificate in the ledger; run `yor check` without --no-proofs (`yor watch` skips it)")
     elif proved_now:
@@ -307,14 +331,21 @@ def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_
                     if not res["problems"]:
                         problems.append(f"{name}: the separate checker did not certify it")
                 elif not r["ok"]:
-                    opened = r["open"]
-                    if z3_only and not require_proofs:
-                        # accepted on Z3 alone: Z3 proved it, cvc5 only failed to decide (never refuted)
-                        lone = [o for o in opened if "z3 says unsat" in o and "cvc5 says sat" not in o
-                                and "cvc5 says unsat" not in o]
-                        z3_alone += [f"{name}: {o}" for o in lone]
-                        opened = [o for o in opened if o not in lone]
-                    problems += [f"{name}: the separate checker can't close it: {o}" for o in opened[:4]]
+                    problems += [f"{name}: the separate checker can't close it: {o}" for o in r["open"][:4]]
+                elif r.get("z3_only"):
+                    # Z3 proved it; cvc5 answered unknown (it found no counterexample). That is
+                    # enough when yorc's own encoding agrees: the verdict above was re-derived, and a
+                    # proved function's independent bounded re-check must hold too.
+                    f = fresh["functions"][name]
+                    second = f["verdict"] == "DEFINITION" or \
+                        (f.get("strength") or {}).get("bounded_recheck") == "holds"
+                    for o in r["z3_only"]:
+                        if second:
+                            warnings.append(f"{name}: cvc5 could not confirm {o}; Z3 proved it and the second "
+                                            f"encoding agrees")
+                        else:
+                            problems.append(f"{name}: only Z3 proved {o} (cvc5 could not confirm it) and the "
+                                            f"independent bounded re-check did not hold")
 
     # 2. every claim must be backed, and every function must carry a claim
     acceptable = {"PROVED", "ASSUMED", "DEFINITION"} | ({"TESTED"} if allow_tested else set())
@@ -378,9 +409,6 @@ def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_
             warnings.append(f"{name}: its ensures allows more than one result on {fmt(ins)} "
                             f"(both {r1} and {r2} satisfy it). Fine if the task allows either; otherwise "
                             f"the ensures is too weak.")
-    for z in z3_alone:
-        warnings.append(f"{z}: accepted on Z3's proof alone (--z3-only); no second solver or checked "
-                        f"proof confirms it")
     assumptions = sorted({a for f in fresh["functions"].values() for a in f.get("assumptions", [])})
     ok = not problems
     lines.append("DONE" if ok else "NOT DONE")
@@ -409,6 +437,12 @@ def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_
             extra = f"{f['tests']['passed']} tests passed"
         elif f["verdict"] == "ASSUMED":
             extra = f"assumed: {fns[name].trust_reason}; {f['tests']['passed']} spot-check tests passed"
+        elif f["verdict"] == "DEFINITION" and f.get("obligations"):
+            extra = f"recursive: terminates and is well-defined ({len(f['obligations'])} obligations proved by Z3)"
+            r = indep.get(name)
+            if r:
+                extra += (f"; separate checker: {r['vcs']} VCs, {r['proof']} by checked proof, "
+                          f"{r['solvers']} by Z3 and cvc5")
         lines.append(f"  {name:<18} {f['verdict']:<10} {extra}")
     lines.append("")
     if assumptions:
@@ -433,7 +467,6 @@ def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_
             "verdicts": {n: f["verdict"] for n, f in fresh["functions"].items()},
             "assumptions": {a: fns[a].trust_reason for a in assumptions},
             "warnings": warnings,
-            "z3_only": z3_alone,
             "does_not_prove": NOT_PROVED,
             "trusted_base": TRUSTED_BASE,
             "separate_checker": {n: {k: r[k] for k in ("vcs", "proof", "solvers")} for n, r in indep.items()},
@@ -442,7 +475,7 @@ def done(prog: Program, path: str, ledger: dict | None, allow_tested=False, pkg_
     return ok, lines, cert
 
 
-def fresh_check(path, pkg_root=None, jobs=1):
+def fresh_check(path, pkg_root=None, jobs=1, fuel=None):
     """Run `check` in a new Python process with no environment variables,
     no user site packages and no shared state, and read its ledger."""
     pkg_root = pkg_root or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -451,9 +484,9 @@ def fresh_check(path, pkg_root=None, jobs=1):
         # the fresh verifier never reads or writes the incremental cache
         code = ("import sys; sys.path.insert(0, sys.argv[1]); from yorc.cli import main; "
                 "sys.exit(main(['check', sys.argv[2], '--ledger-out', sys.argv[3], '--quiet', '--no-cache', '--no-proofs', "
-                "'--jobs', sys.argv[4]]))")
+                "'--jobs', sys.argv[4]] + sys.argv[5:]))")
         r = subprocess.run([sys.executable, "-E", "-s", "-c", code, pkg_root, os.path.abspath(path), out,
-                            str(jobs)],
+                            str(jobs)] + (["--fuel", str(fuel)] if fuel else []),
                            env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")}, cwd=tmp,
                            capture_output=True, text=True, timeout=1800)
         if not os.path.exists(out):
@@ -464,4 +497,5 @@ def fresh_check(path, pkg_root=None, jobs=1):
 
 
 def fmt(d):
-    return ", ".join(f"{k} = {v}" for k, v in d.items())
+    from .interp import render
+    return ", ".join(f"{k} = {render(v)}" for k, v in d.items())

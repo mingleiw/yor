@@ -1,0 +1,81 @@
+// LFU cache simulation.
+
+tested fn lfu(cap: int, ops: [int]) -> [int]
+  requires 0 <= cap && cap <= 10
+  requires len(ops) <= 90
+  ensures len(result) <= len(ops) / 3
+{
+  let keys: [int] = [0; 11];
+  let vals: [int] = [0; 11];
+  let cnts: [int] = [0; 11];
+  let used: [int] = [0; 11];
+  let size: int = 0;
+  let clock: int = 0;
+  let out: [int] = [0; len(ops) / 3];
+  let no: int = 0;
+  let i: int = 0;
+  while i + 2 < len(ops)
+    invariant 0 <= i
+    invariant 0 <= size && size <= cap
+    invariant 0 <= no && no <= i / 3 && no <= len(ops) / 3
+    invariant i % 3 == 0
+    decreases len(ops) - i
+  {
+    let op: int = ops[i];
+    let key: int = ops[i + 1];
+    let val: int = ops[i + 2];
+    clock = clock + 1;
+    // find the key
+    let pos: int = -1;
+    for p in 0..size {
+      if keys[p] == key { pos = p; }
+    }
+    if op == 1 {
+      if pos >= 0 {
+        out[no] = vals[pos];
+        cnts[pos] = cnts[pos] + 1;
+        used[pos] = clock;
+      } else {
+        out[no] = -1;
+      }
+      no = no + 1;
+    } else {
+      if op == 2 {
+        if pos >= 0 {
+          vals[pos] = val;
+          cnts[pos] = cnts[pos] + 1;
+          used[pos] = clock;
+        } else {
+          if cap > 0 {
+            if size == cap {
+              // evict smallest count, ties by least recently used
+              let v: int = 0;
+              for p2 in 1..size {
+                if cnts[p2] < cnts[v] || (cnts[p2] == cnts[v] && used[p2] < used[v]) {
+                  v = p2;
+                }
+              }
+              // move the last entry into slot v
+              keys[v] = keys[size - 1];
+              vals[v] = vals[size - 1];
+              cnts[v] = cnts[size - 1];
+              used[v] = used[size - 1];
+              size = size - 1;
+            }
+            keys[size] = key;
+            vals[size] = val;
+            cnts[size] = 1;
+            used[size] = clock;
+            size = size + 1;
+          }
+        }
+      }
+    }
+    i = i + 3;
+  }
+  let res: [int] = [0; no];
+  for q in 0..no {
+    res[q] = out[q];
+  }
+  return res;
+}

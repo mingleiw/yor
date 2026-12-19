@@ -38,7 +38,7 @@ The other commands, for when you need one part:
 | `python3 -m yorc explain F.yor [--json] [--fn NAME]` | every contract in English, and every problem with the smallest failing input, a trace, a next step, and sometimes a checked fix |
 | `python3 -m yorc done F.yor` | re-derive everything in a fresh process; prints `DONE` or `NOT DONE` with the blocking reasons (needs a current `check`) |
 | `python3 -m yorc run F.yor` | run `main()` with every contract checked at run time |
-| `python3 -m yorc test F.yor NAME` | property-test one function |
+| `python3 -m yorc test F.yor NAME` | property-test one function (`--fuel N`: steps per run, default 5,000,000) |
 | `python3 -m yorc watch F.yor` | re-check on every save (no proof certificate, so not enough for `done`) |
 | `python3 -m yorc build F.yor` | compile a done program to x86-64, check the machine code against the source, run it |
 
@@ -64,7 +64,7 @@ in your report instead of shipping a weaker ensures as if it were the spec.
 ## The language
 
 ```yor
-// a definition contracts can use: one expression, no recursion, no effects
+// a definition contracts can use: one expression, no effects
 pure fn occurs(a: [int], x: int, n: int) -> bool =
   exists k in 0..n: a[k] == x;
 
@@ -91,8 +91,20 @@ equals -1, then occurs(a, x, len(a)) is false, where occurs(a, x, len(a))
 means: for some index k of a, a[k] equals x".
 
 - **Types:** `int` (unbounded), `i64` (machine; every `+ - * /` is an overflow
-  check), `bool`, `[int]` (arrays, copied by value). `int` and `i64` never
-  mix in arithmetic; integer literals adapt.
+  check), `bool`, `[T]` for any T (`[int]`, `[bool]`, `[i64]`, `[[int]]`,
+  `[Point]`), `str` (the same as `[int]`), and records. Arrays and records
+  are copied by value. `int` and `i64` never mix in arithmetic; integer
+  literals adapt.
+- **Records:** `struct Point { x: int, y: int }` at top level (before or after
+  use). Build `Point { x: 1, y: 2 }`, read `p.x` / `ps[i].x` / `g[i][j]`, write
+  `p.x = e;` / `ps[i].x = e;` / `g[i][j] = e;` on a `let` (not a parameter).
+  `==` works on records of scalar fields. Return a record to return several
+  values. A loop that writes only some fields of a record keeps the others
+  (no invariant needed for them); a loop that writes array elements keeps the
+  array's length.
+- **Text:** `"abc"` is `[97, 98, 99]`, `'a'` is `97`, escapes `\n \t \0 \\ \" \'`.
+  Compare characters with char literals: `s[i] == ' '`, `'a' <= c && c <= 'z'`.
+  `print` of a string prints its codes; print characters or return the string.
 - **Claims** (one per function, before `fn`): `fn` (draft, no evidence),
   `tested fn` (200 random inputs that meet `requires`), `proved fn`,
   `trusted "reason" fn` (an assumption, reason required), `pure fn`. A
@@ -100,12 +112,31 @@ means: for some index k of a, a[k] equals x".
   proved, trusted or pure functions.
 - **Contracts** use the code's expression language plus `forall x in lo..hi: P`,
   `exists x in lo..hi: P` (half-open range), `P ==> Q`, and `result` (in
-  `ensures` only). Contracts may call only `pure` functions. Several
-  `requires`/`ensures` lines are joined with "and".
-- **Statements:** `let x: int = e;`, `x = e;`, `a[i] = e;`, `if c { } else { }`,
-  `while c invariant P decreases m { }`, `return e;`, `assert P;`,
-  `print(e);`, `panic("message");`, calls as statements.
-- **Arrays:** `[1, 2, 3]`, `[0; n]` (n zeros), `len(a)`, `a[i]`.
+  `ensures` only). Contracts may call only `pure` functions (recursive ones
+  included, see "Executable specs"). Several `requires`/`ensures` lines are
+  joined with "and".
+- **Expressions:** `if c then a else b` works everywhere (code, contracts,
+  invariants, pure bodies); only the taken branch is evaluated and checked,
+  so `if i < len(a) then a[i] else 0` is safe. The else branch runs to the
+  end of the expression: parenthesize it when something follows.
+- **Statements:** `let x: int = e;`, `x = e;`, `a[i] = e;`, `p.f = e;`, `g[i][j] = e;`, `if c { } else { }`,
+  `while c invariant P decreases m { }`, `for i in lo..hi invariant P { }`,
+  `return e;`, `assert P;`, `print(e);`, `print_text(s);` (a `str` as
+  characters), `panic("message");`, calls as statements.
+- **For loops:** `for i in lo..hi { }` runs i = lo, lo+1, ..., hi-1; the
+  bounds are read once and the body may not assign `i`. yor adds the bound
+  invariant `lo <= i <= hi` and the measure itself: write only what the loop
+  has computed so far, e.g. `invariant s == sum(a, i)`. After the loop `i`
+  equals `hi` (when `lo <= hi`). A second loop over the same name reuses it.
+- **Arrays:** `[1, 2, 3]`, `[0; n]` (n zeros), `[false; n]`, `[[0; m]; n]`
+  (an n by m grid), `[]` (takes the type it is used at), `len(a)`, `a[i]`.
+  To build a grid row by row, fill a `let row: [int] = [0; m];` and store it
+  with `g[i] = row;`: the solvers handle that more easily than nested writes.
+- **Not in yor (yet):** maps, sets, floats, `break`, induction proofs (see
+  "Executable specs"). Say what a contract can't state instead of faking it.
+  `yor build` compiles only int, i64, bool and `[int]` (strings included),
+  without if-expressions or calls to recursive pure fns at run time; other
+  programs stop at `done`.
 - **Rules that trip people up:** no shadowing (each `let` name is new in the
   function); parameters are read-only (copy into a `let`); `==>`, `forall`
   and `exists` are for contracts, invariants and asserts only; no chained
@@ -113,9 +144,64 @@ means: for some index k of a, a[k] equals x".
   (the remainder is never negative); a loop in a proved function needs
   `decreases` unless `diverge` is in its effects; recursion in a proved
   function needs `decreases` on the function.
+- **Names:** `io`, `effects`, `bound`, `secret`, `steps`, `depth`, `panic`,
+  `diverge`, `leak` and `then` are ordinary names outside a signature (`let depth = 0;`
+  works). `steps` means the ghost step counter only in a function that has
+  no variable named `steps`.
 - **Precedence:** `..` binds looser than `+` (`forall k in result + 1..len(a): ...`
   works). A `forall`/`exists` body runs to the end of the expression, so
   wrap the quantifier in parentheses when anything follows it.
+
+### Executable specs
+
+Write the brute-force reference you would otherwise write in Python as a
+(recursive) pure function, and promise `ensures result == ref(...)`. `check`
+then runs every property test against it, and tries to prove it:
+
+```yor
+pure fn count(a: [int], x: int, n: int) -> int
+  requires 0 <= n && n <= len(a)        // where callers may use it
+  decreases n                           // needed when it recurses
+  = if n <= 0 then 0 else count(a, x, n - 1) + (if a[n - 1] == x then 1 else 0);
+
+proved fn occurrences(a: [int], x: int) -> int
+  ensures result == count(a, x, len(a))
+{
+  let c: int = 0;
+  let i: int = 0;
+  while i < len(a)
+    invariant 0 <= i && i <= len(a)
+    invariant c == count(a, x, i)       // the loop has computed the reference so far
+    decreases len(a) - i
+  {
+    if a[i] == x { c = c + 1; }
+    i = i + 1;
+  }
+  return c;
+}
+```
+
+- A recursive pure fn needs `decreases`; yor proves the measure stays >= 0
+  and goes down at every recursive call, and that the body is well-defined
+  under its `requires` (it reports `FAILED` on the definition otherwise:
+  usually add a `requires` such as `0 <= n && n <= len(a)`).
+- Recurse on a prefix (`n - 1`) and write the loop invariant as
+  `acc == ref(a, i)`: the prover unfolds `ref(a, i + 1)` one step and the
+  proof usually goes through. Nested loops work the same way (see
+  `examples/specs.yor`: sums, counts, inversions).
+- The prover unfolds definitions; it does not do induction. A fact such as
+  "has(a, x, i + 1) implies has(a, x, len(a))" (needed after an early
+  `return true`) comes back `UNKNOWN`: state such promises with
+  `exists k in 0..len(a): a[k] == x` instead, and keep the recursive form
+  for accumulators.
+- If the proof needs induction the prover can't find (e.g. Kadane against a
+  max over all ranges), make the function `tested fn` with the same
+  `ensures`: every test still checks the result against the reference.
+- Tests run up to 5,000,000 steps per input (`--fuel N` on `check`, `test`
+  and `run`); a run that allocates more than 10 million array elements is
+  counted as too large, not as a failure. Simple bounds in `requires`
+  (`0 <= n && n <= 100`, `len(a) == len(b)`) are used to draw inputs, so
+  write them that way to avoid `WEAK`.
 
 ### Effects
 
@@ -187,16 +273,19 @@ Secret parameters are written `k: secret i64`.
   ```
   (Give a lemma a result its ensures pins down, like `result == x`, so the
   contract-strength check has something to test.)
+- **A fold in the ensures** (`result == sum(a, len(a))` with a recursive
+  pure fn) needs the same fold of the prefix as the loop invariant:
+  `invariant s == sum(a, i)`. `next` suggests it when it sees the shape.
 - **`UNKNOWN`** means a timeout, not a bug. `next` names the nonlinear terms
   it sees. Add an `assert` of the exact fact the step needs (for a quantified
   invariant, the instance at the index this pass touches), or try
   `--timeout-ms 20000` (slow: every open obligation and mutant may wait that
   long, and big timeouts use a lot of memory; add `--jobs 1` if a run dies).
-- **`done` needs two solvers.** A step Z3 proves but cvc5 can't decide shows
-  in `check` as `cvc5 says unknown ... [done blocks on this ...]`. Restate it
-  (usually with a lemma, as above). If that fails, `done --z3-only` (or
-  `next --z3-only`) accepts Z3's proof alone and lists each such step under
-  "For a human to look at"; say so in your report.
+- **cvc5 doesn't always agree.** A step Z3 proves but cvc5 can't decide shows
+  in `check` as `cvc5 says unknown`. `done` accepts it when the independent
+  bounded re-check also holds, and lists it under "For a human to look at";
+  report that line. If the re-check doesn't hold, restate the step (usually
+  with a lemma, as above).
 - A loop that writes `r[(i + k) % n]` (a scattered write) is far harder to
   prove than one that writes `r[i]` and reads from the scattered index.
   Prefer the second shape when the spec allows it.
@@ -206,13 +295,10 @@ Secret parameters are written `k: secret i64`.
 Don't spend runs guessing these; they are parse errors:
 
 - no casts (`int(x)`, `x as int`): not needed in contracts, see above;
-- no conditional expression (`c ? a : b`, `if` inside an expression): use an
-  if statement, or `(c ==> P) && (!c ==> Q)` in a contract;
+- no `c ? a : b`: write `if c then a else b`;
 - no `<==>`: use `(P) == (Q)` on booleans;
-- `pure fn` can't recurse and there is no `sum`/`count` operator, so a
-  contract can't define a fold (a sum, a count). If the task's spec is a
-  count or a sum, say in your report that yor can't state it yet; don't
-  pass off a weaker ensures as the spec.
+- no built-in `sum`/`count`: define a recursive `pure fn` with `decreases`
+  (see "Executable specs") and use it in the ensures and the invariant.
 
 ## Reading a verdict
 
@@ -222,9 +308,13 @@ Don't spend runs guessing these; they are parse errors:
 | `FAILED` | an obligation has a counterexample, or a tested function failed a test | `explain`, then see below |
 | `UNKNOWN` | the solver timed out | add an `assert` with an intermediate fact, a stronger invariant, or split the function |
 | `VACUOUS` | no input meets `requires` | the requires contradicts itself; loosen it |
-| `CONFLICT` | the tools disagree (proof vs test, Z3 vs cvc5) | re-run; if it repeats, report it; don't paper over it |
-| `WEAK` | a tested function: too few random inputs met `requires` | loosen the requires or test a wider function |
+| `CONFLICT` | the tools disagree (proof vs test, or cvc5 finds a counterexample Z3 missed) | re-run; if it repeats, report it; don't paper over it |
+| `WEAK` | a tested function: too few random inputs met `requires` (or finished) | write simple bounds (`lo <= x && x <= hi`, `len(a) == n`), loosen the requires, or raise `--fuel` |
 | `ASSUMED` / `ASSUMPTION REFUTED` | a trusted function; tests did / did not hold up | for refuted, the trusted contract is wrong |
+
+If cvc5 only times out (answers unknown) on a condition Z3 proved, `done`
+does not block: it lists "cvc5 could not confirm ..." under "For a human to
+look at". Mention it in your report.
 
 ## Reading a problem
 

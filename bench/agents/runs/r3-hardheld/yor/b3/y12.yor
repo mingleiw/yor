@@ -1,0 +1,50 @@
+// number of parts the greedy split needs when no part may exceed cap
+// (every element must be <= cap)
+tested fn parts_needed(a: [int], cap: int) -> int
+  requires len(a) >= 1
+  requires forall i in 0..len(a): 0 <= a[i] && a[i] <= cap
+  ensures 1 <= result && result <= len(a)
+{
+  let count: int = 1;
+  let cur: int = 0;
+  for i in 0..len(a)
+    invariant 1 <= count && count <= i + 1 && (i == 0 ==> count == 1)
+    invariant 0 <= cur && cur <= cap
+  {
+    if cur + a[i] > cap {
+      count = count + 1;
+      cur = a[i];
+    } else {
+      cur = cur + a[i];
+    }
+  }
+  return count;
+}
+
+tested fn min_max_partition(a: [int], k: int) -> int
+  requires 1 <= k && k <= len(a)
+  requires forall i in 0..len(a): 0 <= a[i]
+  ensures result >= 0
+{
+  let lo: int = 0;
+  let hi: int = 0;
+  for i in 0..len(a)
+    invariant 0 <= lo && lo <= hi
+  {
+    if a[i] > lo { lo = a[i]; }
+    hi = hi + a[i];
+  }
+  // answer lies in [lo, hi]; parts_needed(a, hi) == 1 <= k
+  while lo < hi
+    invariant 0 <= lo && lo <= hi
+    decreases hi - lo
+  {
+    let mid: int = (lo + hi) / 2;
+    if parts_needed(a, mid) <= k {
+      hi = mid;
+    } else {
+      lo = mid + 1;
+    }
+  }
+  return lo;
+}

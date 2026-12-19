@@ -211,7 +211,7 @@ def diff_test(prog, names, cases=40, seed=7, timeout=60):
             tries += 1
             args = []
             for _, t in f.params:
-                v = gen_value(rng, t)
+                v = gen_value(rng, t, prog.structs)
                 if t in (INT, I64) and isinstance(v, int):
                     v = max(min(v, 2 ** 40), -(2 ** 40)) if t == INT else v
                 args.append(v)

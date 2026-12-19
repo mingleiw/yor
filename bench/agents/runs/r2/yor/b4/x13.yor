@@ -1,0 +1,74 @@
+// Run-length decoding. Pass 1 validates and measures; pass 2 fills an
+// array of exactly the decoded length.
+
+pure fn is_digit(c: int) -> bool = 48 <= c && c <= 57;
+
+pure fn is_char(c: int) -> bool = 33 <= c && c <= 126 && !(48 <= c && c <= 57);
+
+// Total decoded length, or -1 if s is not a valid encoding.
+tested fn rle_length(s: [int]) -> int
+  ensures result >= -1
+{
+  let n: int = len(s);
+  let i: int = 0;
+  let total: int = 0;
+  while i < n
+    invariant 0 <= i && i <= n
+    invariant total >= 0
+    decreases n - i
+  {
+    if !is_digit(s[i]) { return -1; }   // count missing
+    if s[i] == 48 { return -1; }        // zero count or leading zero
+    let count: int = 0;
+    let digits: int = 0;
+    while i < n && is_digit(s[i])
+      invariant 0 <= i && i <= n
+      invariant count >= 0
+      decreases n - i
+    {
+      count = count * 10 + (s[i] - 48);
+      digits = digits + 1;
+      i = i + 1;
+    }
+    if digits > 3 || count < 1 || count > 999 { return -1; }
+    if i >= n { return -1; }            // character missing at the end
+    if !is_char(s[i]) { return -1; }    // character outside the allowed set
+    total = total + count;
+    i = i + 1;
+  }
+  return total;
+}
+
+tested fn rle_decode(s: [int]) -> [int]
+  ensures len(result) == 1 && result[0] == -1 || (forall k in 0..len(result): is_char(result[k]))
+{
+  let total: int = rle_length(s);
+  if total < 0 { return [-1]; }
+  let out: [int] = [0; total];
+  let n: int = len(s);
+  let i: int = 0;
+  let w: int = 0;
+  while i < n
+    invariant 0 <= i && i <= n
+    decreases n - i
+  {
+    let count: int = 0;
+    while i < n && is_digit(s[i])
+      invariant 0 <= i && i <= n
+      decreases n - i
+    {
+      count = count * 10 + (s[i] - 48);
+      i = i + 1;
+    }
+    let c: int = s[i];
+    let stop: int = w + count;
+    while w < stop
+      decreases stop - w
+    {
+      out[w] = c;
+      w = w + 1;
+    }
+    i = i + 1;
+  }
+  return out;
+}

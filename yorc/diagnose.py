@@ -12,7 +12,7 @@ import z3
 
 from .lang import (Program, Fn, Var, IntLit, Binary, Call, Len, While, If, Quant, Result, Print, INT, I64, BOOL,
                    ARR, show, walk_stmts, walk_expr)
-from .interp import Interp, TreeInterp, Violation, OutOfFuel, _Return
+from .interp import Interp, TreeInterp, Violation, OutOfFuel, _Return, vcopy
 from .testing import gen_value, allowed_stop
 from .verify import FnVerifier, ARR as VARR
 
@@ -222,7 +222,7 @@ class _Tracer(TreeInterp):
     def on_loop_head(self, s, env, fn):
         if self.top(fn):
             if self.samples is not None:
-                snap = {k: (list(v) if isinstance(v, list) else v) for k, v in env.items() if not k.startswith("\0")}
+                snap = {k: vcopy(v) for k, v in env.items() if not k.startswith("\0")}
                 self.samples.setdefault(s.line, []).append(snap)
             shown = ", ".join(f"{k} = {Interp.render(v)}" for k, v in env.items()
                               if not k.startswith("\0") and k not in dict(fn.params))
@@ -231,7 +231,7 @@ class _Tracer(TreeInterp):
     def stmt(self, s, env, fn):
         if not self.top(fn) or isinstance(s, (If, While)):
             return super().stmt(s, env, fn)
-        before = {k: (list(v) if isinstance(v, list) else v) for k, v in env.items()}
+        before = {k: vcopy(v) for k, v in env.items()}
         try:
             super().stmt(s, env, fn)
         except _Return as r:
@@ -274,7 +274,7 @@ def loop_samples(prog: Program, fn: Fn, runs=40, seed=3):
     samples, done, tried = {}, 0, 0
     while done < runs and tried < runs * 20:
         tried += 1
-        inputs = {p: gen_value(rng, t) for p, t in fn.params}
+        inputs = {p: gen_value(rng, t, prog.structs) for p, t in fn.params}
         if not _meets_requires(prog, fn, inputs):
             continue
         done += 1

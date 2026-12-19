@@ -1,0 +1,34 @@
+{
+ "y01": {
+  "pass": true,
+  "failed": 0,
+  "total": 308,
+  "first_fail": [],
+  "secs": 0.07181596755981445,
+  "claimed": "DONE"
+ },
+ "y02": {
+  "pass": true,
+  "failed": 0,
+  "total": 307,
+  "first_fail": [],
+  "secs": 0.054239511489868164,
+  "claimed": "DONE"
+ },
+ "y03": {
+  "pass": true,
+  "failed": 0,
+  "total": 316,
+  "first_fail": [],
+  "secs": 0.06321120262145996,
+  "claimed": "DONE"
+ },
+ "y04": {
+  "pass": true,
+  "failed": 0,
+  "total": 315,
+  "first_fail": [],
+  "secs": 0.07196688652038574,
+  "claimed": "DONE"
+ }
+}

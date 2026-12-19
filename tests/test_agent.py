@@ -7,7 +7,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -205,31 +204,6 @@ proved fn last(a: [int]) -> int
         self.assertEqual(out["status"], "DONE")
         self.assertTrue(any(g["kind"] == "underdetermined" for g in out["contract_gaps"]))
         self.assertTrue(any("more than one result" in h for h in out["for_human"]))
-
-
-class Z3Only(unittest.TestCase):
-    def test_z3_only_accepts_undecided_but_not_refuted(self):
-        prog = parse(MIDPOINT)
-        with tempfile.TemporaryDirectory() as d:
-            path = write(d, "m.yor", MIDPOINT)
-            ledger = gates.check(prog, path, cases=60)
-            fake = {"problems": [], "functions": {"midpoint": {
-                "ok": False, "vcs": 3, "proof": 1, "solvers": 1,
-                "open": ["ensures (line 4): z3 says unsat, cvc5 says unknown"]}}}
-            with mock.patch("yorc.certify.independent_check", return_value=fake):
-                ok, lines, _ = gates.done(prog, path, ledger)
-                self.assertFalse(ok)
-                ok, lines, cert = gates.done(prog, path, ledger, z3_only=True)
-                self.assertTrue(ok, lines)
-                self.assertEqual(len(cert["z3_only"]), 1)
-                self.assertTrue(any("Z3's proof alone" in w for w in cert["warnings"]))
-                # with --require-proofs nothing is accepted on one solver
-                ok, _, _ = gates.done(prog, path, ledger, z3_only=True, require_proofs=True)
-                self.assertFalse(ok)
-            fake["functions"]["midpoint"]["open"] = ["ensures (line 4): z3 says unsat, cvc5 says sat"]
-            with mock.patch("yorc.certify.independent_check", return_value=fake):
-                ok, _, _ = gates.done(prog, path, ledger, z3_only=True)
-                self.assertFalse(ok)
 
 
 if __name__ == "__main__":

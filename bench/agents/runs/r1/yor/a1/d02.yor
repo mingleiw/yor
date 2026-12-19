@@ -1,0 +1,35 @@
+pure fn nondecreasing(a: [int]) -> bool =
+  forall i in 0..len(a): forall j in i..len(a): a[i] <= a[j];
+
+proved fn count_inversions(a: [int]) -> int
+  ensures result >= 0
+  ensures result <= len(a) * len(a)
+  ensures result == 0 ==> nondecreasing(a)
+  ensures nondecreasing(a) ==> result == 0
+{
+  let n: int = len(a);
+  let c: int = 0;
+  let i: int = 0;
+  while i < n
+    invariant 0 <= i && i <= n
+    invariant 0 <= c && c <= i * n
+    invariant c == 0 ==> (forall p in 0..i: forall q in p..n: a[p] <= a[q])
+    invariant (forall p in 0..i: forall q in p..n: a[p] <= a[q]) ==> c == 0
+    decreases n - i
+  {
+    let j: int = i + 1;
+    let c0: int = c;
+    while j < n
+      invariant i + 1 <= j && j <= n
+      invariant c0 <= c && c <= c0 + (j - i - 1)
+      invariant c == 0 ==> (forall q in i..j: a[i] <= a[q])
+      invariant (forall q in i..j: a[i] <= a[q]) ==> c == c0
+      decreases n - j
+    {
+      if a[i] > a[j] { c = c + 1; }
+      j = j + 1;
+    }
+    i = i + 1;
+  }
+  return c;
+}

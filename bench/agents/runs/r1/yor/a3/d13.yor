@@ -1,0 +1,44 @@
+// count of x in a[0..n)
+tested fn count_of(a: [int], x: int) -> int
+  ensures result >= 0 && result <= len(a)
+{
+  let c: int = 0;
+  let i: int = 0;
+  while i < len(a)
+    invariant 0 <= i && i <= len(a)
+    invariant 0 <= c && c <= i
+    decreases len(a) - i
+  {
+    if a[i] == x { c = c + 1; }
+    i = i + 1;
+  }
+  return c;
+}
+
+tested fn majority(a: [int]) -> int
+  ensures result == -1 || (exists k in 0..len(a): a[k] == result)
+{
+  let n: int = len(a);
+  if n == 0 { return -1; }
+  // Boyer-Moore candidate
+  let cand: int = a[0];
+  let cnt: int = 0;
+  let i: int = 0;
+  while i < n
+    invariant 0 <= i && i <= n
+    decreases n - i
+  {
+    if cnt == 0 {
+      cand = a[i];
+      cnt = 1;
+    } else if a[i] == cand {
+      cnt = cnt + 1;
+    } else {
+      cnt = cnt - 1;
+    }
+    i = i + 1;
+  }
+  let c: int = count_of(a, cand);
+  if 2 * c > n { return cand; }
+  return -1;
+}

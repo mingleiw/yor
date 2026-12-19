@@ -16,40 +16,50 @@ to make sure the contract can fail. Every claim is a keyword the tools back.
 Run from the folder that contains `yorc/` (the yor repository), or set
 `PYTHONPATH` to it. Needs `python3 -m pip install z3-solver cvc5`.
 
+**One command does the whole loop: `python3 -m yorc next F.yor`.** It
+parses, checks (reusing cached evidence), and then either explains what is
+wrong or runs the `done` gate. It prints one JSON object:
+
+| `status` | Meaning | Read |
+|---|---|---|
+| `ERROR` | doesn't parse or type-check | `error`, `line`, `source_line`, `hint` |
+| `FIX` | a verdict failed | `problems` (each with `summary`, `input_text`, `what_happens`, `reproduced`, `next_step`, maybe `suggested_fix`) |
+| `NOT_DONE` | every verdict passed, `done` still blocks | `blocking` |
+| `DONE` | finished; certificate written | `for_human`, `contract_gaps`, `assumptions` |
+
+Every answer has `next`: one sentence saying what to edit now. Exit code is
+0 only for DONE. Add `--text` for a human-readable version.
+
+The other commands, for when you need one part:
+
 | Command | What it does |
 |---|---|
 | `python3 -m yorc check F.yor` | collect evidence for every function, write `F.ledger.json`; exit 1 on any failure |
-| `python3 -m yorc explain F.yor --json` | every contract in English, and every problem with the smallest failing input, what running it does, a trace, a next step, and sometimes a checked fix |
-| `python3 -m yorc explain F.yor` | the same as text, for people |
-| `python3 -m yorc done F.yor` | re-derive everything in a fresh process; prints `DONE` or `NOT DONE` with the blocking reasons |
+| `python3 -m yorc explain F.yor [--json] [--fn NAME]` | every contract in English, and every problem with the smallest failing input, a trace, a next step, and sometimes a checked fix |
+| `python3 -m yorc done F.yor` | re-derive everything in a fresh process; prints `DONE` or `NOT DONE` with the blocking reasons (needs a current `check`) |
 | `python3 -m yorc run F.yor` | run `main()` with every contract checked at run time |
 | `python3 -m yorc test F.yor NAME` | property-test one function |
-| `python3 -m yorc watch F.yor` | re-check on every save, reusing unchanged evidence; fast, but writes no proof certificate |
+| `python3 -m yorc watch F.yor` | re-check on every save (no proof certificate, so not enough for `done`) |
 | `python3 -m yorc build F.yor` | compile a done program to x86-64, check the machine code against the source, run it |
 
-`check` reuses evidence from `.yor-cache/` when nothing it depends on
-changed, so re-running it after a small edit is cheap. `done` needs the
-proof certificate that a full `check` writes (not `watch` or
-`check --no-proofs`), and `build` needs a current `done`. A built binary
-exits 70 where the source fails a runtime check, 71 when its heap is full,
-and 72 at `panic("...")`.
-
-`explain` uses the ledger from `check` when it is current, and otherwise
-runs a quicker check itself. Use `--fn NAME` to focus on one function.
+A built binary exits 70 where the source fails a runtime check, 71 when its
+heap is full, and 72 at `panic("...")`.
 
 ## The loop
 
-1. Write the function with its contract first, then the body.
-2. `check`. If every verdict is `PROVED` (or the claim you made), go to 5.
-3. `explain --json`. For each problem read `summary`, `input`,
-   `what_happens`, `reproduced` and `next_step`; apply `suggested_fix`
-   if present (it was verified by re-running the proof before it was offered).
-4. Fix the right thing (see "Reading a problem"), then go back to 2.
-5. `done`. Fix what it lists under "Blocking". Report what is under
-   "For a human to look at" instead of hiding it.
+1. Write the contract first (`requires`, `ensures`, `effects`), then the body
+   with loop invariants. Write the invariants you already know a proof needs
+   (bounds on the loop variable, what the scanned part satisfies, `len` of
+   arrays you build) before the first run: it saves a round trip.
+2. `next F.yor`. Do what `next` says. If `problems[0]` has `suggested_fix`,
+   it was verified by re-running the proof before it was offered: apply it.
+3. Repeat 2 until `status` is `DONE`. Then read `for_human` and
+   `contract_gaps` (see "Before you report").
 
 Never weaken a contract just to make a proof pass without saying so, and
-never mark something `trusted` to skip a proof you were asked to do.
+never mark something `trusted` to skip a proof you were asked to do. If the
+spec can't be stated in yor (see "What yor doesn't have"), say that plainly
+in your report instead of shipping a weaker ensures as if it were the spec.
 
 ## The language
 
@@ -137,6 +147,73 @@ panic and diverge; every other claim promises neither. `io` right after the
 signature and `bound steps <= e` are older spellings of the same entries.
 Secret parameters are written `k: secret i64`.
 
+## What a contract means
+
+- **Contracts are mathematics.** In `requires`, `ensures`, invariants,
+  `assert` and `pure fn` bodies, `i64` arithmetic never overflows: `x + y` on
+  two i64 is the true sum, and i64 and int values mix freely (also as
+  arguments to a `pure fn`). So "the sum clamped to [lo, hi], even when
+  x + y doesn't fit in i64" is just
+  `ensures (x + y < lo ==> result == lo) && (x + y > hi ==> result == hi)`.
+  Overflow is checked only in code.
+- In code, i64 limits are written with literals: `-9223372036854775807 - 1`
+  is i64 MIN and `9223372036854775807` is MAX (expressions of literals adapt
+  to i64 like a single literal).
+- `==` works on booleans: `ensures result == (exists k in 0..len(a): a[k] == x)`.
+- A range `lo..hi` with `hi <= lo` is empty, so `forall k in 0..n - 1: ...`
+  is fine for n = 0 and n = 1.
+- A contract must be defined on every input it can see: an index must be in
+  bounds and a divisor non-zero, guarded by the quantifier's range or an
+  implication (`len(a) > 0 ==> result == a[0]`). `check` reports an
+  unguarded one with the input that breaks it.
+- `if c { } else if d { } else { }` works in code.
+- `effects { }` (empty) and no effects clause mean the same for a `proved fn`:
+  it never panics and always terminates, so every overflow, index and
+  division in its body must be proved safe.
+
+## When a proof is hard
+
+- **`*`, `/` or `%` of two unknowns** (`r * r`, `x % y`, `k * t`) is where
+  solvers give up, especially inside loops or next to `forall`. Put each
+  such step in a small loop-free helper whose ensures states the fact (a
+  lemma), and call it just before the step that needs it; its ensures is
+  then a plain fact:
+  ```yor
+  proved fn divmod(x: int, d: int) -> int
+    requires d > 0
+    ensures result == x
+    ensures x == d * (x / d) + x % d && 0 <= x % d && x % d < d
+  { return x; }
+  ```
+  (Give a lemma a result its ensures pins down, like `result == x`, so the
+  contract-strength check has something to test.)
+- **`UNKNOWN`** means a timeout, not a bug. `next` names the nonlinear terms
+  it sees. Add an `assert` of the exact fact the step needs (for a quantified
+  invariant, the instance at the index this pass touches), or try
+  `--timeout-ms 20000` (slow: every open obligation and mutant may wait that
+  long, and big timeouts use a lot of memory; add `--jobs 1` if a run dies).
+- **`done` needs two solvers.** A step Z3 proves but cvc5 can't decide shows
+  in `check` as `cvc5 says unknown ... [done blocks on this ...]`. Restate it
+  (usually with a lemma, as above). If that fails, `done --z3-only` (or
+  `next --z3-only`) accepts Z3's proof alone and lists each such step under
+  "For a human to look at"; say so in your report.
+- A loop that writes `r[(i + k) % n]` (a scattered write) is far harder to
+  prove than one that writes `r[i]` and reads from the scattered index.
+  Prefer the second shape when the spec allows it.
+
+## What yor doesn't have (this version)
+
+Don't spend runs guessing these; they are parse errors:
+
+- no casts (`int(x)`, `x as int`): not needed in contracts, see above;
+- no conditional expression (`c ? a : b`, `if` inside an expression): use an
+  if statement, or `(c ==> P) && (!c ==> Q)` in a contract;
+- no `<==>`: use `(P) == (Q)` on booleans;
+- `pure fn` can't recurse and there is no `sum`/`count` operator, so a
+  contract can't define a fold (a sum, a count). If the task's spec is a
+  count or a sum, say in your report that yor can't state it yet; don't
+  pass off a weaker ensures as the spec.
+
 ## Reading a verdict
 
 | Verdict | Meaning | Do |
@@ -177,6 +254,16 @@ Each problem from `explain --json` has `reproduced`:
   Strengthen `ensures` until it decides the result on those inputs. `done`
   blocks when no broken body is ever rejected by the ensures. Survivors
   that `check` marks harmless (same behavior on every input) never block.
+- **`underdetermined`:** two different results both satisfy your ensures on
+  the input shown. Fine if the task allows either ("some index"); otherwise
+  the ensures is too weak, even if every broken body was rejected.
+- **Contract-strength line in `check`:** "9/10 broken bodies rejected (0 by
+  the ensures itself)" counts mutated bodies; one can be rejected by a loop
+  invariant, a bounds check or the ensures. "0 by the ensures itself" is not
+  a problem on its own: `done` blocks only when no broken body is ever
+  rejected by the ensures *and* some survive. A survivor marked `harmless`
+  behaves the same on every input. `undecided` means the solver timed out
+  deciding whether the mutant could pass, not that your contract is weak.
 - **`promises_nothing` / `vacuous`:** the ensures holds for every result, or
   the requires for no input. Rewrite it.
 - **`callee_precondition`:** a call may break the callee's `requires`. Prove
@@ -190,8 +277,9 @@ state violate? That fact is the missing invariant.
 
 ## Before you report
 
-- Run `done` and quote its first line (`DONE` / `NOT DONE`).
-- Say which functions are `trusted` (assumptions), and any warning under
-  "For a human to look at".
+- Quote `next`'s final `status` (`DONE`) or `done`'s first line.
+- Say which functions are `trusted` (assumptions), and every line under
+  `for_human` / "For a human to look at" (contract gaps the spec allows,
+  steps accepted on Z3 alone).
 - Show the contract in English (`explain --fn NAME`) so a reader can check
   it says what was asked.

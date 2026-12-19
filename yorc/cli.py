@@ -13,6 +13,10 @@ from .explain import explain, report as explain_report, render as explain_render
 from . import gates
 
 
+POOL_DIED = ("a checking process died before it finished, most likely out of memory (long solver timeouts on "
+             "hard obligations use a lot). Re-run with `--jobs 1`, or with a smaller --timeout-ms.")
+
+
 def load(path):
     with open(path) as fh:
         return parse(fh.read())
@@ -65,7 +69,9 @@ def print_check(report, out):
             w(f"   obligations: {k}/{n} proved by Z3, {both} of those also by cvc5\n")
             for o in e["obligations"]:
                 if o["status"] == "proved" and o.get("cvc5") not in ("unsat", None):
-                    w(f"      cvc5 says {o['cvc5']}: {o['kind']} (line {o['line']}): {o['text']}\n")
+                    w(f"      cvc5 says {o['cvc5']}: {o['kind']} (line {o['line']}): {o['text']}"
+                      f"  [done blocks on this: restate it so cvc5 proves it too, or accept Z3 alone with "
+                      f"`done --z3-only`]\n")
         s = e.get("strength")
         if s:
             if s["requires_satisfiable"] == "no":
@@ -85,6 +91,9 @@ def print_check(report, out):
                         if eq == "equivalent":
                             note = "harmless: same behavior on every input" + (
                                 " (runs of up to 4 loop iterations)" if m.get("equivalence_bounded") else "")
+                        elif eq == "different" and m["verdict"] == "undecided":
+                            note = ("behaves differently on " + fmt_inputs(m["differs_on"]) +
+                                    "; the solver timed out deciding whether the contract rejects it")
                         elif eq == "different":
                             note = "contract gap: behaves differently on " + fmt_inputs(m["differs_on"])
                         else:
@@ -160,7 +169,25 @@ def main(argv=None):
     d.add_argument("--require-proofs", action="store_true",
                    help="refuse unless every verification condition has a proof the proof checker accepts")
     d.add_argument("--jobs", type=int, default=default_jobs(), help="processes for the (always cold) fresh verifier")
+    d.add_argument("--z3-only", action="store_true",
+                   help="accept obligations Z3 proved and cvc5 could not decide (never refuted); "
+                        "each is listed under 'For a human to look at' and in the certificate")
+    nx = sub.add_parser("next", help="the agent loop in one command: check, then explain or done; prints JSON "
+                                     "with status ERROR / FIX / NOT_DONE / DONE and the next edit")
+    nx.add_argument("file")
+    nx.add_argument("--text", action="store_true", help="print for people instead of JSON")
+    nx.add_argument("--timeout-ms", type=int, default=5000)
+    nx.add_argument("--cases", type=int, default=200)
+    nx.add_argument("--no-cache", action="store_true")
+    nx.add_argument("--cache-dir")
+    nx.add_argument("--jobs", type=int, default=default_jobs())
+    nx.add_argument("--z3-only", action="store_true", help="as for done")
     args = ap.parse_args(argv)
+
+    if args.cmd == "next":
+        from .agentloop import run as run_next
+        args.no_mutants = False
+        return run_next(args)
 
     if args.cmd == "watch":
         from .watch import watch
@@ -170,13 +197,32 @@ def main(argv=None):
         prog = load(args.file)
     except YorError as err:
         print(f"{args.file}: {err}", file=sys.stderr)
+        from .agentloop import _hint
+        try:
+            with open(args.file) as fh:
+                src_lines = fh.read().splitlines()
+            text = src_lines[err.line - 1] if 0 < (getattr(err, "line", 0) or 0) <= len(src_lines) else ""
+        except OSError:
+            text = ""
+        h = _hint(str(err), text)
+        if h:
+            print(f"hint: {h}", file=sys.stderr)
+        return 2
+    except OSError as err:
+        print(f"{args.file}: can't read it ({err.strerror})", file=sys.stderr)
         return 2
 
     if args.cmd == "check":
         cache = None if args.no_cache else make_cache(args)
-        report = gates.check(prog, args.file, timeout_ms=args.timeout_ms, cases=args.cases,
-                             mutants=not args.no_mutants, proofs=not args.no_proofs, cache=cache,
-                             jobs=args.jobs)
+        try:
+            report = gates.check(prog, args.file, timeout_ms=args.timeout_ms, cases=args.cases,
+                                 mutants=not args.no_mutants, proofs=not args.no_proofs, cache=cache,
+                                 jobs=args.jobs)
+        except Exception as ex:
+            if type(ex).__name__ != "BrokenProcessPool":
+                raise
+            print(POOL_DIED, file=sys.stderr)
+            return 2
         out = args.ledger_out or ledger_path(args.file)
         with open(out, "w") as fh:
             json.dump(report, fh, indent=2, sort_keys=True)
@@ -261,7 +307,7 @@ def main(argv=None):
             with open(lp) as fh:
                 ledger = json.load(fh)
         ok, lines, cert = gates.done(prog, args.file, ledger, allow_tested=args.allow_tested,
-                                     require_proofs=args.require_proofs, jobs=args.jobs)
+                                     require_proofs=args.require_proofs, jobs=args.jobs, z3_only=args.z3_only)
         print("\n".join(lines))
         if ok:
             cp = os.path.splitext(args.file)[0] + ".done.json"

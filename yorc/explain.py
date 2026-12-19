@@ -300,6 +300,43 @@ def _clause_holds(prog, fn, ob, inputs, value):
     return None
 
 
+def nonlinear_terms(fn: Fn) -> list:
+    """(text, line) of every product, division or remainder of two non-constant
+    operands in the function's code and contracts: the usual cause of UNKNOWN."""
+    from .lang import Binary, IntLit, Unary, show, Expr, Stmt
+    out, seen = [], set()
+
+    def const(e):
+        return isinstance(e, IntLit) or (isinstance(e, Unary) and isinstance(e.arg, IntLit))
+
+    def walk(x, line):
+        if isinstance(x, list):
+            for y in x:
+                walk(y, line)
+            return
+        if isinstance(x, Stmt):
+            for v in vars(x).values():
+                walk(v, x.line)
+            return
+        if not isinstance(x, Expr):
+            return
+        ln = x.line or line
+        if isinstance(x, Binary) and x.op in ("*", "/", "%") and not (
+                const(x.right) or (x.op == "*" and const(x.left))):
+            t = show(x)
+            if t not in seen:
+                seen.add(t)
+                out.append((t, ln))
+        for v in vars(x).values():
+            if isinstance(v, (Expr, list)):
+                walk(v, ln)
+
+    for c in list(fn.requires) + list(fn.ensures):
+        walk(c.expr, c.line)
+    walk(fn.body or [], fn.line)
+    return out
+
+
 def diagnose_obligation(prog: Program, fn: Fn, ob: dict, suggest=True) -> dict:
     from . import diagnose as dg
     mid, summary = what_failed(ob)
@@ -309,8 +346,23 @@ def diagnose_obligation(prog: Program, fn: Fn, ob: dict, suggest=True) -> dict:
         p["kind"] = "undecided"
         p["summary"] = (f"{fn.name}: the solver could not decide `{ob['text']}` ({ob['kind']}, line {ob['line']}) "
                         f"within its time limit.")
-        p["next_step"] = ("Help the solver: add an assert with an intermediate fact just before line "
-                          f"{ob['line']}, strengthen a loop invariant, or split the function.")
+        nl = nonlinear_terms(fn)
+        if nl:
+            p["nonlinear"] = nl[:4]
+            terms = ", ".join(f"`{t}` (line {ln})" for t, ln in nl[:3])
+            p["next_step"] = (
+                f"This function multiplies or divides two unknowns ({terms}). Solvers have no complete method "
+                f"for that, so inside a loop or next to quantifiers they usually give up. Move each nonlinear "
+                f"step into a small loop-free helper whose ensures states the fact (a lemma), and call it just "
+                f"before line {ob['line']}: its ensures then becomes a plain fact the solver can use. "
+                f"Example: `proved fn divmod_fact(x: int, d: int) -> int requires d > 0 ensures result == x "
+                f"ensures x == d * (x / d) + x % d && 0 <= x % d && x % d < d {{ return x; }}`. If it is close, "
+                f"`check --timeout-ms 20000` gives the solvers more time.")
+        else:
+            p["next_step"] = ("Help the solver: add an `assert` of the exact fact it needs just before line "
+                              f"{ob['line']} (for a quantified invariant, the instance at the index this step "
+                              f"touches, e.g. `assert a[i] != x;`), strengthen a loop invariant, or split the "
+                              f"function. `check --timeout-ms 20000` gives the solvers more time.")
         return p
     original = ob.get("counterexample")
     found = dg.smallest_counterexample(prog, fn, ob)
@@ -409,7 +461,7 @@ def strength_problems(prog: Program, fn: Fn, entry: dict) -> list:
                                f"{fn.name} returns.",
                     "next_step": "Write an ensures that relates the result to the inputs."})
         return out
-    gaps = [m for m in s.get("mutants") or [] if m["verdict"] != "killed" and m.get("equivalence") == "different"]
+    gaps = [m for m in s.get("mutants") or [] if m["verdict"] == "survived" and m.get("equivalence") == "different"]
     if gaps:
         changes = []
         for m in gaps:
@@ -426,8 +478,23 @@ def strength_problems(prog: Program, fn: Fn, entry: dict) -> list:
                     "summary": f"{fn.name}: its contract doesn't pin down what it does: {n} changed "
                                f"bod{'ies' if n > 1 else 'y'} pass{'' if n > 1 else 'es'} every check, yet "
                                f"behave{'' if n > 1 else 's'} differently from yours.",
-                    "next_step": "Strengthen the ensures so it says what the result must be on inputs like these "
-                                 "(each line below is a wrong program your contract accepts)."})
+                    "next_step": "Each line below is a changed program your contract accepts. If the task really "
+                                 "allows either answer on that input (e.g. 'return some index'), leave it: done "
+                                 "lists it for a human but doesn't block. Otherwise strengthen the ensures so it "
+                                 "says what the result must be on inputs like these."})
+    if entry.get("verdict") == "PROVED" and not gaps:
+        from .verify import ensures_underdetermined
+        u = ensures_underdetermined(prog, fn)
+        if u:
+            ins, r1, r2 = u
+            out.append({"function": fn.name, "kind": "underdetermined", "line": fn.ensures[0].line,
+                        "input": ins, "input_text": fmt_inputs(ins), "results": [r1, r2],
+                        "summary": f"{fn.name}: its ensures allows more than one result for {fmt_inputs(ins)}: "
+                                   f"both {fmt_value(r1)} and {fmt_value(r2)} satisfy it.",
+                        "next_step": "If the task asks for one exact answer, the ensures is too weak: a wrong "
+                                     "program returning the other value would pass too. Strengthen it until "
+                                     "only the right result fits. If the task allows any of them (e.g. "
+                                     "'some index'), this is fine; done doesn't block on it."})
     return out
 
 

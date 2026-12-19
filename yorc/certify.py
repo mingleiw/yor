@@ -29,41 +29,26 @@ def checker_module():
 
 
 def cvc5_proof(text: str, timeout_ms: int):
-    """(answer, Alethe proof or None) from cvc5 on one VC. Tries without and
-    then with cvc5's extended array solver, which constant arrays need."""
+    """(answer, Alethe proof or None) from cvc5 on one VC. Tries each strategy
+    in verify.CVC5_LADDER (constant arrays turn on the extended array solver)."""
     try:
         import cvc5
     except ImportError:
         return "missing", None
+    from .verify import CVC5_LADDER, cvc5_ask
     answer = "error"
-    for exp in (False, True):
-        try:
-            tm = cvc5.TermManager()
-            s = cvc5.Solver(tm)
-            s.setOption("produce-proofs", "true")
-            s.setOption("proof-format-mode", "alethe")
-            s.setOption("proof-granularity", "dsl-rewrite")   # rewrites as named rules a proof checker can check
-            s.setOption("tlimit-per", str(timeout_ms))
-            if exp:
-                s.setOption("arrays-exp", "true")
-            sm = cvc5.SymbolManager(tm)
-            ip = cvc5.InputParser(s, sm)
-            ip.setStringInput(cvc5.InputLanguage.SMT_LIB_2_6, text, "vc")
-            answer = "error"
-            while True:
-                cmd = ip.nextCommand()
-                if cmd.isNull():
-                    break
-                out = cmd.invoke(s, sm).strip().split()
-                if out and out[0] in ("sat", "unsat", "unknown"):
-                    answer = out[0]
-            if answer == "unsat":
-                p = s.proofToString(s.getProof()[0], cvc5.ProofFormat.ALETHE)
-                return answer, p.decode() if isinstance(p, bytes) else p
-            if answer == "sat":
-                return answer, None
-        except Exception:
-            answer = "error"
+    for opts in CVC5_LADDER:
+        for exp in ((False, True) if not opts else (False,)):
+            try:
+                o = dict(opts, **({"arrays-exp": "true"} if exp else {}))
+                answer, s = cvc5_ask(text, timeout_ms, o, proofs=True)
+                if answer == "unsat":
+                    p = s.proofToString(s.getProof()[0], cvc5.ProofFormat.ALETHE)
+                    return answer, p.decode() if isinstance(p, bytes) else p
+                if answer == "sat":
+                    return answer, None
+            except Exception:
+                answer = "error"
     return answer, None
 
 

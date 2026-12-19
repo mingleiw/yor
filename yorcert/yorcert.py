@@ -313,7 +313,7 @@ class Parse:
         for o in ("==", "!=", "<=", ">=", "<", ">"):
             if self.is_(o):
                 line = self.take(o)[2]
-                e = ("bin", line, o, e, self.sum_())
+                e = ("bin", line, o, e, self.neg() if self.is_("!") else self.sum_())   # a == !b
                 if any(self.is_(x) for x in ("==", "!=", "<=", ">=", "<", ">")):
                     raise Reject(f"line {line}: chained comparison")
                 break

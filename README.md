@@ -24,6 +24,7 @@ See "What is proved, and what is still trusted" below.
 ```sh
 python3 -m pip install z3-solver cvc5   # tested with z3 5.5.0, cvc5 1.5.0, Python 3.13, gcc 13 on x86-64 Linux
 cargo install carcara --locked          # optional: the proof checker for proof certificates (tested with 1.2.0)
+python3 -m yorc next examples/loops.yor     # the agent loop in one command: check, then explain or done (JSON)
 python3 -m yorc check examples/loops.yor    # collect evidence, write examples/loops.ledger.json
 python3 -m yorc done examples/loops.yor     # re-derive it in a fresh process and gate on it
 python3 -m yorc explain examples/loops.yor  # every contract, effect and failure in plain English (--json for agents)

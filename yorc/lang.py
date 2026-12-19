@@ -594,7 +594,8 @@ class Parser:
         if any(self.at(op) for op in ("==", "!=", "<", "<=", ">", ">=")):
             t = self.peek()
             self.i += 1
-            e = Binary(t.text, e, self.additive(), line=t.line)
+            # `a == !b` reads as `a == (!b)`
+            e = Binary(t.text, e, self.not_expr() if self.at("!") else self.additive(), line=t.line)
             if any(self.at(op) for op in ("==", "!=", "<", "<=", ">", ">=")):
                 raise YorError("chained comparisons like a < b < c are ambiguous; write a < b && b < c", t.line)
         return e
@@ -726,6 +727,25 @@ def stmt_exprs(s):
             for x in v:
                 if isinstance(x, Expr):
                     yield x
+
+
+def _const_int(e) -> bool:
+    """An integer expression made only of literals (`5`, `-1`, `0 - 9223372036854775807 - 1`):
+    it adapts to i64 like a single literal does."""
+    if isinstance(e, IntLit):
+        return True
+    if isinstance(e, Unary):
+        return e.op == "-" and _const_int(e.arg)
+    if isinstance(e, Binary):
+        return e.op in ("+", "-", "*") and _const_int(e.left) and _const_int(e.right)
+    return False
+
+
+def _retype_i64(e):
+    e.ty = I64
+    for sub in (getattr(e, "arg", None), getattr(e, "left", None), getattr(e, "right", None)):
+        if sub is not None:
+            _retype_i64(sub)
 
 
 def calls_of(fn: Fn) -> set:
@@ -875,8 +895,8 @@ class Checker:
 
     def unify_lit(self, e, got, want, line, what):
         # integer literals adapt to i64
-        if want == I64 and got == INT and isinstance(e, (IntLit,)) or (want == I64 and got == INT and isinstance(e, Unary) and isinstance(e.arg, IntLit)):
-            e.ty = I64
+        if want == I64 and got == INT and _const_int(e):
+            _retype_i64(e)
             return I64
         self.expect(got, want, line, what)
         return want
@@ -973,7 +993,10 @@ class Checker:
             if callee.io and not fn.io:
                 raise YorError(f"'{fn.name}' calls io function '{e.name}' but isn't marked io", e.line)
             for arg, (_, pt) in zip(e.args, callee.params):
-                self.unify_lit(arg, sub(arg), pt, e.line, f"an argument to '{e.name}'")
+                at = sub(arg)
+                if spec and (at, pt) in ((INT, I64), (I64, INT)):
+                    continue    # contracts are mathematics: an i64 value is an integer there, and vice versa
+                self.unify_lit(arg, at, pt, e.line, f"an argument to '{e.name}'")
             if callee.ret == VOID and not isinstance(e, Call):
                 raise YorError(f"'{e.name}' returns nothing", e.line)
             return callee.ret
@@ -986,8 +1009,8 @@ class Checker:
             return a
         # an int literal adapts to i64
         for lit, other in ((e.left, b), (e.right, a)):
-            if other == I64 and (isinstance(lit, IntLit) or (isinstance(lit, Unary) and isinstance(lit.arg, IntLit))):
-                lit.ty = I64
+            if other == I64 and _const_int(lit):
+                _retype_i64(lit)
                 return I64
         if spec:
             return INT          # contracts are mathematics: i64 values are just integers there

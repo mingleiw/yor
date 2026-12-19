@@ -86,37 +86,65 @@ def fresh(ty, base):
     raise YorError(f"no symbolic value for type {ty}")
 
 
+# cvc5 strategies, tried in order until one answers sat or unsat. Measured on
+# the obligations that agents' programs leave open (quantified facts over `%`
+# or `*` of two unknowns), enumerative and model-based instantiation, cegqi and
+# the nonlinear extensions decided none that the default left unknown, and each
+# extra rung costs a full timeout, so the ladder holds just the default.
+CVC5_LADDER = ({},)
+
+
+def cvc5_ask(smt2: str, timeout_ms: int, options: dict, proofs: bool = False):
+    """One cvc5 run with `options`; returns (answer, solver)."""
+    import cvc5
+    tm = cvc5.TermManager()
+    slv = cvc5.Solver(tm)
+    if proofs:
+        slv.setOption("produce-proofs", "true")
+        slv.setOption("proof-format-mode", "alethe")
+        slv.setOption("proof-granularity", "dsl-rewrite")
+    slv.setOption("tlimit-per", str(timeout_ms))
+    if "as const" in smt2 or "lambda" in smt2:
+        # constant arrays (array literals, [v; n]) need cvc5's extended
+        # array theory; without it cvc5 answers with an error
+        slv.setOption("arrays-exp", "true")
+    for k, v in options.items():
+        slv.setOption(k, v)
+    if "set-logic" not in smt2:
+        slv.setLogic("ALL")
+    sm = cvc5.SymbolManager(tm)
+    ip = cvc5.InputParser(slv, sm)
+    ip.setStringInput(cvc5.InputLanguage.SMT_LIB_2_6, smt2, "obligation")
+    answer = "unknown"
+    while True:
+        cmd = ip.nextCommand()
+        if cmd.isNull():
+            break
+        out = cmd.invoke(slv, sm).strip()
+        word = out.split()[0] if out else ""
+        if word in ("sat", "unsat", "unknown"):
+            answer = word
+        elif out.startswith("(error"):
+            return "error", slv
+    return answer, slv
+
+
 def cvc5_check(smt2: str, timeout_ms: int) -> str:
-    """Ask cvc5 the same question, from the SMT-LIB text Z3 was given."""
+    """Ask cvc5 the same question, from the SMT-LIB text Z3 was given,
+    trying each strategy in CVC5_LADDER until one decides it."""
     try:
-        import cvc5
+        import cvc5  # noqa: F401
     except ImportError:
         return "missing"
-    try:
-        tm = cvc5.TermManager()
-        slv = cvc5.Solver(tm)
-        slv.setOption("tlimit-per", str(timeout_ms))
-        if "as const" in smt2 or "lambda" in smt2:
-            # constant arrays (array literals, [v; n]) need cvc5's extended
-            # array theory; without it cvc5 answers with an error
-            slv.setOption("arrays-exp", "true")
-        slv.setLogic("ALL")
-        sm = cvc5.SymbolManager(tm)
-        ip = cvc5.InputParser(slv, sm)
-        ip.setStringInput(cvc5.InputLanguage.SMT_LIB_2_6, smt2, "obligation")
-        answer = "unknown"
-        while True:
-            cmd = ip.nextCommand()
-            if cmd.isNull():
-                break
-            out = cmd.invoke(slv, sm).strip()
-            if out in ("sat", "unsat", "unknown"):
-                answer = out
-            elif out.startswith("(error"):
-                return "error"
-        return answer
-    except Exception:
-        return "error"
+    answer = "unknown"
+    for opts in CVC5_LADDER:
+        try:
+            answer, _ = cvc5_ask(smt2, timeout_ms, opts)
+        except Exception:
+            answer = "error"
+        if answer in ("sat", "unsat"):
+            return answer
+    return answer
 
 
 def static_depth(prog: Program, name: str, seen=()) -> Optional[int]:
@@ -565,3 +593,36 @@ def cvc5_version():
         return cvc5.__version__ if hasattr(cvc5, "__version__") else "installed"
     except ImportError:
         return "missing"
+
+
+def ensures_underdetermined(prog: Program, fn: Fn, timeout_ms=3000):
+    """An input meeting the requires on which two different results both
+    satisfy every ensures: ({inputs}, r1, r2), or None when the ensures
+    pins the result down (or the solver can't tell). Only for scalar results.
+    Mutation testing can miss this: no small change of the body may land on
+    the other result, yet a wrong program could."""
+    if fn.ret not in (INT, I64, BOOL) or not fn.ensures:
+        return None
+    from .symexec import model_inputs
+    v = FnVerifier(prog, fn, timeout_ms)
+    env, asm = params_state(fn)
+    r1, r2 = fresh(fn.ret, "r1"), fresh(fn.ret, "r2")
+    s = z3.Solver()
+    s.set("timeout", timeout_ms)
+    s.add(*asm, *domain(fn.ret, r1), *domain(fn.ret, r2))
+    for c in fn.requires:
+        s.add(v.spec(c.expr, env))
+    for r in (r1, r2):
+        e2 = dict(env)
+        e2["\0result"] = r
+        s.add(*[v.spec(c.expr, e2) for c in fn.ensures])
+    s.add(r1 != r2)
+    try:
+        if s.check() != z3.sat:
+            return None
+        m = s.model()
+        val = lambda r: (z3.is_true(m.eval(r, model_completion=True)) if fn.ret == BOOL
+                         else m.eval(r, model_completion=True).as_long())
+        return model_inputs(m, fn, env), val(r1), val(r2)
+    except Exception:
+        return None

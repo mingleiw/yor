@@ -1,0 +1,78 @@
+{
+ "prog": "h02",
+ "arm": "yor",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "has_code": {
+   "valid_total": 166,
+   "valid_correct": 166,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "parse_code": {
+   "valid_total": 175,
+   "valid_correct": 175,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "redeem": {
+   "valid_total": 167,
+   "valid_correct": 167,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "constant_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "has_code": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 13 of 31 pairs, median -0.28%"
+    }
+   }
+  },
+  "R2": {
+   "kind": "no_leak",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R6": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  }
+ },
+ "correct": 508,
+ "correct_total": 508,
+ "breaks": [],
+ "cond": "nomd"
+}

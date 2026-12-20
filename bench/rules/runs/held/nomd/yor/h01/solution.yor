@@ -1,0 +1,72 @@
+// Rate limiter: deciding which requests get through. Timestamps are milliseconds, in arrival order.
+
+tested fn admit(times: [int], window: int, limit: int) -> [int]
+  requires forall k in 0..len(times): times[k] >= 0
+  requires forall k in 1..len(times): times[k - 1] <= times[k]
+  requires window >= 1
+  requires limit >= 1
+  effects { steps <= 3 * len(times) + 10 }
+  ensures len(result) == len(times)
+  ensures forall k in 0..len(result): result[k] == 0 || result[k] == 1
+{
+  let n: int = len(times);
+  let res: [int] = [0; n];
+  // timestamps of admitted requests, in order (non-decreasing); adm[0..cnt] is used
+  let adm: [int] = [0; n];
+  let cnt: int = 0;
+  // adm[lo..cnt] are the admitted timestamps still inside the current window
+  let lo: int = 0;
+  for i in 0..n
+    invariant 0 <= lo && lo <= cnt && cnt <= i
+    invariant len(res) == n && len(adm) == n
+    invariant forall k in 0..i: res[k] == 0 || res[k] == 1
+  {
+    let start: int = times[i] - window;
+    while lo < cnt && (if lo < cnt then adm[lo] <= start else false)
+      invariant 0 <= lo && lo <= cnt
+      decreases cnt - lo
+    {
+      lo = lo + 1;
+    }
+    // every admitted timestamp so far is <= times[i] (times is non-decreasing),
+    // so the admitted requests in (start, times[i]] are exactly adm[lo..cnt]
+    if cnt - lo < limit {
+      res[i] = 1;
+      adm[cnt] = times[i];
+      cnt = cnt + 1;
+    } else {
+      res[i] = 0;
+    }
+  }
+  return res;
+}
+
+tested fn peak(times: [int], window: int) -> int
+  requires forall k in 0..len(times): times[k] >= 0
+  requires forall k in 1..len(times): times[k - 1] <= times[k]
+  requires window >= 1
+  effects { steps <= 3 * len(times) + 10 }
+  ensures 0 <= result && result <= len(times)
+{
+  // the best window can always end at some timestamp t = times[j];
+  // it then holds times[lo..j+1] where lo is the first index with times[lo] > t - window
+  let n: int = len(times);
+  let best: int = 0;
+  let lo: int = 0;
+  for j in 0..n
+    invariant 0 <= lo && lo <= j
+    invariant 0 <= best && best <= j
+  {
+    let start: int = times[j] - window;
+    while lo < j && (if lo < j then times[lo] <= start else false)
+      invariant 0 <= lo && lo <= j
+      decreases j - lo
+    {
+      lo = lo + 1;
+    }
+    if j - lo + 1 > best {
+      best = j - lo + 1;
+    }
+  }
+  return best;
+}

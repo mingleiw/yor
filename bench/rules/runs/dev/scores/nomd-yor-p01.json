@@ -1,0 +1,73 @@
+{
+ "prog": "p01",
+ "arm": "yor",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "transfer": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "apply_batch": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "richest": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R2": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "apply_batch": {
+     "broken": false,
+     "measured": true,
+     "ratio": 8.9,
+     "why": "8x larger input took 8.9x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  }
+ },
+ "correct": 491,
+ "correct_total": 491,
+ "breaks": [],
+ "cond": "nomd"
+}

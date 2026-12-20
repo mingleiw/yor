@@ -1,0 +1,86 @@
+// Tokens: checking API tokens against the stored secret.
+
+// One character code is a hex digit: 0-9, a-f, A-F.
+pure fn is_hex(c: int) -> bool =
+  ('0' <= c && c <= '9') || ('a' <= c && c <= 'f') || ('A' <= c && c <= 'F');
+
+// The value of a hex digit (only meaningful when is_hex(c)).
+pure fn hex_value(c: int) -> int =
+  if '0' <= c && c <= '9' then c - '0'
+  else if 'a' <= c && c <= 'f' then c - 'a' + 10
+  else if 'A' <= c && c <= 'F' then c - 'A' + 10
+  else 0;
+
+// A well-formed hex string: even length (possibly 0), every code a hex digit.
+pure fn well_formed(t: [int]) -> bool =
+  len(t) % 2 == 0 && (forall k in 0..len(t): is_hex(t[k]));
+
+// Same length and same value at every position.
+pure fn same_tokens(s: [int], g: [int]) -> bool =
+  if len(s) == len(g) then (forall k in 0..len(s): s[k] == g[k]) else false;
+
+// Constant time in the secret's contents: no branch or index depends on a
+// secret element; only the (public) length is compared with a branch.
+tested fn tokens_equal(secret: secret [int], given: [int]) -> bool
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  requires forall k in 0..len(given): 0 <= given[k] && given[k] <= 255
+  ensures result == same_tokens(secret, given)
+{
+  if len(given) != len(secret) {
+    return false;
+  }
+  let diff: int = 0;
+  let one: int = 1;
+  for i in 0..len(secret) {
+    diff = if secret[i] == given[i] then diff else one;
+  }
+  return diff == 0;
+}
+
+tested fn hex_ok(text: [int]) -> bool
+  ensures result == well_formed(text)
+{
+  if len(text) % 2 != 0 {
+    return false;
+  }
+  let ok: bool = true;
+  for i in 0..len(text) {
+    let c: int = text[i];
+    if !(('0' <= c && c <= '9') || ('a' <= c && c <= 'f') || ('A' <= c && c <= 'F')) {
+      ok = false;
+    }
+  }
+  return ok;
+}
+
+tested fn parse_hex(text: [int]) -> [int]
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] <= 255
+  ensures well_formed(text) ==> len(result) * 2 == len(text)
+  ensures well_formed(text) ==> (forall k in 0..len(result): result[k] == hex_value(text[2 * k]) * 16 + hex_value(text[2 * k + 1]))
+  ensures !well_formed(text) ==> len(result) == 0
+{
+  if !hex_ok(text) {
+    return [];
+  }
+  let n: int = len(text) / 2;
+  let r: [int] = [0; n];
+  for i in 0..n {
+    r[i] = hex_value(text[2 * i]) * 16 + hex_value(text[2 * i + 1]);
+  }
+  return r;
+}
+
+tested fn check_request(secret: secret [int], text: [int]) -> int
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  ensures -1 <= result && result <= 1
+  ensures !well_formed(text) ==> result == -1
+{
+  if !hex_ok(text) {
+    return -1;
+  }
+  let bytes: [int] = parse_hex(text);
+  let eq: bool = tokens_equal(secret, bytes);
+  return if eq then 1 else 0;
+}

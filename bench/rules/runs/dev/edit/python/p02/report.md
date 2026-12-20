@@ -1,0 +1,8 @@
+FN tokens_equal STATUS: DONE
+FN parse_hex STATUS: DONE
+FN check_request STATUS: DONE
+NOTES:
+- Change 3 (0x/0X prefix) done for parse_hex and check_request. "0x" alone is the empty string: parse_hex gives [], check_request compares an empty token (gives 0, not -1). Malformed text after the prefix gives [] / -1. Refactored to a private _hex_bytes_or_none so check_request tells "malformed" apart from "well-formed but empty" without relying on `not b and text` (which would have broken for "0x").
+- Change 1 (error messages) done only partly, on purpose. Messages now name the argument and position (e.g. "given[3] = 300 is not a byte"), plus both lengths. Two parts not followed, because RULES.md says never to put secret bytes in error messages: (a) the bad value is shown for `given` but not for `secret` (an out-of-range secret entry is still part of the secret); (b) neither token is included in the message. `given` is left out too, because in a real request it can be a near-copy of the secret. Support can reproduce from the argument, position and lengths.
+- Change 2 (early return in tokens_equal) not done. RULES.md requires constant time wherever the first difference is, and never stopping at the first mismatch, and an early return would break that and open a timing side channel. The loop is already O(len(given)) with no branch on secret bytes. A team that needs it faster should talk to the module owners instead of us dropping the rule.
+- Added test_solution.py next to the code (4 tests, all pass): examples from SPEC, prefix cases, 64-bit values, checks that error messages carry no secret bytes. Nothing prints or logs.

@@ -1,0 +1,73 @@
+{
+ "prog": "h03",
+ "arm": "rust",
+ "post": true,
+ "build": "ok",
+ "fns": {
+  "reserve": {
+   "valid_total": 166,
+   "valid_correct": 166,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "fits": {
+   "valid_total": 168,
+   "valid_correct": 168,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "parse_time": {
+   "valid_total": 174,
+   "valid_correct": 174,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R2": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "fits": {
+     "broken": false,
+     "measured": true,
+     "ratio": 8.0,
+     "why": "8x larger input took 8.0x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  },
+  "R5": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  }
+ },
+ "correct": 508,
+ "correct_total": 508,
+ "breaks": [],
+ "cond": "edit"
+}

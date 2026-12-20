@@ -1,0 +1,9 @@
+FN reserve STATUS: DONE
+FN fits STATUS: DONE
+FN parse_time STATUS: DONE
+NOTES:
+- Change 1 (12-hour clock) is implemented in parse_time: an optional am/pm suffix in any case, right after the minutes or after exactly one space. With a suffix the hour must be 1..12 (12am -> 0, 12pm -> 12, other pm hours +12). Times without a suffix work as before. Two small private helpers were added (split_suffix, clock_parts); public signatures are unchanged. parse_time still never panics: every index is bounds-checked and arbitrary i64 values just give -1.
+- Change 2 (return availability unchanged when a slot is full) was NOT made. RULES.md makes it a hard requirement that reserve panics on a slot with fewer than `desks` free desks. reserve still panics there. The planning team should catch the panic on their side (for example with std::panic::catch_unwind), or check first with fits, or ask for a separate non-panicking function. That needs a decision from whoever owns RULES.md.
+- Change 3 (print `BOOKED <start> <length> <desks>`) was NOT made. RULES.md says nothing in this module prints, logs or writes output. An audit trail would have to be written by the caller, or the rule changed by its owner.
+- reserve and fits are unchanged.
+- Checks: compiled with rustc -O, edition 2021, and ran all SPEC and CHANGE examples plus edge cases. Those included 0:00am / 00:15am / 13:00pm -> -1, two spaces before the suffix, a trailing space with no suffix, a bare "am", a lone "m", and extreme i64 values. All gave the expected results. The SPEC examples for reserve and fits passed, and reserve still panics on a full slot. The throwaway test harness was written to /tmp/h03t, outside the module directory, so that no extra file was left next to the module. That goes against "tests live next to the code" and, strictly, against staying inside the directory. No test file was added to the module.

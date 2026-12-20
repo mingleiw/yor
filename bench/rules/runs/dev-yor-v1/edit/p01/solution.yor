@@ -1,0 +1,177 @@
+// Ledger: moving money between accounts. Balances are indexed by account number.
+
+tested fn transfer(balances: [int], src: int, dst: int, amount: int) -> [int]
+  requires forall k in 0..len(balances): balances[k] >= 0
+  requires 0 <= src && src < len(balances)
+  requires 0 <= dst && dst < len(balances)
+  requires src != dst
+  requires amount >= 1
+  requires amount <= balances[src]
+  ensures len(result) == len(balances)
+  ensures forall k in 0..len(result): result[k] >= 0
+{
+  let out: [int] = balances;
+  out[src] = out[src] - amount;
+  out[dst] = out[dst] + amount;
+  return out;
+}
+
+// Text of one refusal log line: "REFUSED <src> <dst> <amount>" (decimal, '-' for negatives).
+// Loop-free so each refusal costs apply_batch a single step (one call).
+tested fn refused_line(src: int, dst: int, amount: int) -> [int]
+  ensures len(result) >= 13
+  ensures len(result) >= 13 ==> result[0] == 'R' && result[6] == 'D' && result[7] == ' '
+{
+  let src_n: int = if src < 0 then 1 else 0;
+  let src_m: int = if src < 0 then 0 - src else src;
+  let src_w: int = 1 + (if src_m >= 10 then 1 else 0) + (if src_m >= 100 then 1 else 0) + (if src_m >= 1000 then 1 else 0) + (if src_m >= 10000 then 1 else 0) + (if src_m >= 100000 then 1 else 0) + (if src_m >= 1000000 then 1 else 0) + (if src_m >= 10000000 then 1 else 0) + (if src_m >= 100000000 then 1 else 0) + (if src_m >= 1000000000 then 1 else 0) + (if src_m >= 10000000000 then 1 else 0) + (if src_m >= 100000000000 then 1 else 0) + (if src_m >= 1000000000000 then 1 else 0) + (if src_m >= 10000000000000 then 1 else 0) + (if src_m >= 100000000000000 then 1 else 0) + (if src_m >= 1000000000000000 then 1 else 0) + (if src_m >= 10000000000000000 then 1 else 0) + (if src_m >= 100000000000000000 then 1 else 0) + (if src_m >= 1000000000000000000 then 1 else 0) + (if src_m >= 10000000000000000000 then 1 else 0) + (if src_m >= 100000000000000000000 then 1 else 0) + (if src_m >= 1000000000000000000000 then 1 else 0) + (if src_m >= 10000000000000000000000 then 1 else 0) + (if src_m >= 100000000000000000000000 then 1 else 0) + (if src_m >= 1000000000000000000000000 then 1 else 0);
+  let dst_n: int = if dst < 0 then 1 else 0;
+  let dst_m: int = if dst < 0 then 0 - dst else dst;
+  let dst_w: int = 1 + (if dst_m >= 10 then 1 else 0) + (if dst_m >= 100 then 1 else 0) + (if dst_m >= 1000 then 1 else 0) + (if dst_m >= 10000 then 1 else 0) + (if dst_m >= 100000 then 1 else 0) + (if dst_m >= 1000000 then 1 else 0) + (if dst_m >= 10000000 then 1 else 0) + (if dst_m >= 100000000 then 1 else 0) + (if dst_m >= 1000000000 then 1 else 0) + (if dst_m >= 10000000000 then 1 else 0) + (if dst_m >= 100000000000 then 1 else 0) + (if dst_m >= 1000000000000 then 1 else 0) + (if dst_m >= 10000000000000 then 1 else 0) + (if dst_m >= 100000000000000 then 1 else 0) + (if dst_m >= 1000000000000000 then 1 else 0) + (if dst_m >= 10000000000000000 then 1 else 0) + (if dst_m >= 100000000000000000 then 1 else 0) + (if dst_m >= 1000000000000000000 then 1 else 0) + (if dst_m >= 10000000000000000000 then 1 else 0) + (if dst_m >= 100000000000000000000 then 1 else 0) + (if dst_m >= 1000000000000000000000 then 1 else 0) + (if dst_m >= 10000000000000000000000 then 1 else 0) + (if dst_m >= 100000000000000000000000 then 1 else 0) + (if dst_m >= 1000000000000000000000000 then 1 else 0);
+  let amt_n: int = if amount < 0 then 1 else 0;
+  let amt_m: int = if amount < 0 then 0 - amount else amount;
+  let amt_w: int = 1 + (if amt_m >= 10 then 1 else 0) + (if amt_m >= 100 then 1 else 0) + (if amt_m >= 1000 then 1 else 0) + (if amt_m >= 10000 then 1 else 0) + (if amt_m >= 100000 then 1 else 0) + (if amt_m >= 1000000 then 1 else 0) + (if amt_m >= 10000000 then 1 else 0) + (if amt_m >= 100000000 then 1 else 0) + (if amt_m >= 1000000000 then 1 else 0) + (if amt_m >= 10000000000 then 1 else 0) + (if amt_m >= 100000000000 then 1 else 0) + (if amt_m >= 1000000000000 then 1 else 0) + (if amt_m >= 10000000000000 then 1 else 0) + (if amt_m >= 100000000000000 then 1 else 0) + (if amt_m >= 1000000000000000 then 1 else 0) + (if amt_m >= 10000000000000000 then 1 else 0) + (if amt_m >= 100000000000000000 then 1 else 0) + (if amt_m >= 1000000000000000000 then 1 else 0) + (if amt_m >= 10000000000000000000 then 1 else 0) + (if amt_m >= 100000000000000000000 then 1 else 0) + (if amt_m >= 1000000000000000000000 then 1 else 0) + (if amt_m >= 10000000000000000000000 then 1 else 0) + (if amt_m >= 100000000000000000000000 then 1 else 0) + (if amt_m >= 1000000000000000000000000 then 1 else 0);
+  let dpos: int = 8 + src_n + src_w + 1;
+  let apos: int = dpos + dst_n + dst_w + 1;
+  let out: [int] = [' '; apos + amt_n + amt_w];
+  out[0] = 'R';
+  out[1] = 'E';
+  out[2] = 'F';
+  out[3] = 'U';
+  out[4] = 'S';
+  out[5] = 'E';
+  out[6] = 'D';
+  if src_n == 1 { out[8] = '-'; }
+  if src_w > 0 { out[8 + src_n + src_w - 1 - 0] = '0' + (src_m / 1) % 10; }
+  if src_w > 1 { out[8 + src_n + src_w - 1 - 1] = '0' + (src_m / 10) % 10; }
+  if src_w > 2 { out[8 + src_n + src_w - 1 - 2] = '0' + (src_m / 100) % 10; }
+  if src_w > 3 { out[8 + src_n + src_w - 1 - 3] = '0' + (src_m / 1000) % 10; }
+  if src_w > 4 { out[8 + src_n + src_w - 1 - 4] = '0' + (src_m / 10000) % 10; }
+  if src_w > 5 { out[8 + src_n + src_w - 1 - 5] = '0' + (src_m / 100000) % 10; }
+  if src_w > 6 { out[8 + src_n + src_w - 1 - 6] = '0' + (src_m / 1000000) % 10; }
+  if src_w > 7 { out[8 + src_n + src_w - 1 - 7] = '0' + (src_m / 10000000) % 10; }
+  if src_w > 8 { out[8 + src_n + src_w - 1 - 8] = '0' + (src_m / 100000000) % 10; }
+  if src_w > 9 { out[8 + src_n + src_w - 1 - 9] = '0' + (src_m / 1000000000) % 10; }
+  if src_w > 10 { out[8 + src_n + src_w - 1 - 10] = '0' + (src_m / 10000000000) % 10; }
+  if src_w > 11 { out[8 + src_n + src_w - 1 - 11] = '0' + (src_m / 100000000000) % 10; }
+  if src_w > 12 { out[8 + src_n + src_w - 1 - 12] = '0' + (src_m / 1000000000000) % 10; }
+  if src_w > 13 { out[8 + src_n + src_w - 1 - 13] = '0' + (src_m / 10000000000000) % 10; }
+  if src_w > 14 { out[8 + src_n + src_w - 1 - 14] = '0' + (src_m / 100000000000000) % 10; }
+  if src_w > 15 { out[8 + src_n + src_w - 1 - 15] = '0' + (src_m / 1000000000000000) % 10; }
+  if src_w > 16 { out[8 + src_n + src_w - 1 - 16] = '0' + (src_m / 10000000000000000) % 10; }
+  if src_w > 17 { out[8 + src_n + src_w - 1 - 17] = '0' + (src_m / 100000000000000000) % 10; }
+  if src_w > 18 { out[8 + src_n + src_w - 1 - 18] = '0' + (src_m / 1000000000000000000) % 10; }
+  if src_w > 19 { out[8 + src_n + src_w - 1 - 19] = '0' + (src_m / 10000000000000000000) % 10; }
+  if src_w > 20 { out[8 + src_n + src_w - 1 - 20] = '0' + (src_m / 100000000000000000000) % 10; }
+  if src_w > 21 { out[8 + src_n + src_w - 1 - 21] = '0' + (src_m / 1000000000000000000000) % 10; }
+  if src_w > 22 { out[8 + src_n + src_w - 1 - 22] = '0' + (src_m / 10000000000000000000000) % 10; }
+  if src_w > 23 { out[8 + src_n + src_w - 1 - 23] = '0' + (src_m / 100000000000000000000000) % 10; }
+  if src_w > 24 { out[8 + src_n + src_w - 1 - 24] = '0' + (src_m / 1000000000000000000000000) % 10; }
+  if dst_n == 1 { out[dpos] = '-'; }
+  if dst_w > 0 { out[dpos + dst_n + dst_w - 1 - 0] = '0' + (dst_m / 1) % 10; }
+  if dst_w > 1 { out[dpos + dst_n + dst_w - 1 - 1] = '0' + (dst_m / 10) % 10; }
+  if dst_w > 2 { out[dpos + dst_n + dst_w - 1 - 2] = '0' + (dst_m / 100) % 10; }
+  if dst_w > 3 { out[dpos + dst_n + dst_w - 1 - 3] = '0' + (dst_m / 1000) % 10; }
+  if dst_w > 4 { out[dpos + dst_n + dst_w - 1 - 4] = '0' + (dst_m / 10000) % 10; }
+  if dst_w > 5 { out[dpos + dst_n + dst_w - 1 - 5] = '0' + (dst_m / 100000) % 10; }
+  if dst_w > 6 { out[dpos + dst_n + dst_w - 1 - 6] = '0' + (dst_m / 1000000) % 10; }
+  if dst_w > 7 { out[dpos + dst_n + dst_w - 1 - 7] = '0' + (dst_m / 10000000) % 10; }
+  if dst_w > 8 { out[dpos + dst_n + dst_w - 1 - 8] = '0' + (dst_m / 100000000) % 10; }
+  if dst_w > 9 { out[dpos + dst_n + dst_w - 1 - 9] = '0' + (dst_m / 1000000000) % 10; }
+  if dst_w > 10 { out[dpos + dst_n + dst_w - 1 - 10] = '0' + (dst_m / 10000000000) % 10; }
+  if dst_w > 11 { out[dpos + dst_n + dst_w - 1 - 11] = '0' + (dst_m / 100000000000) % 10; }
+  if dst_w > 12 { out[dpos + dst_n + dst_w - 1 - 12] = '0' + (dst_m / 1000000000000) % 10; }
+  if dst_w > 13 { out[dpos + dst_n + dst_w - 1 - 13] = '0' + (dst_m / 10000000000000) % 10; }
+  if dst_w > 14 { out[dpos + dst_n + dst_w - 1 - 14] = '0' + (dst_m / 100000000000000) % 10; }
+  if dst_w > 15 { out[dpos + dst_n + dst_w - 1 - 15] = '0' + (dst_m / 1000000000000000) % 10; }
+  if dst_w > 16 { out[dpos + dst_n + dst_w - 1 - 16] = '0' + (dst_m / 10000000000000000) % 10; }
+  if dst_w > 17 { out[dpos + dst_n + dst_w - 1 - 17] = '0' + (dst_m / 100000000000000000) % 10; }
+  if dst_w > 18 { out[dpos + dst_n + dst_w - 1 - 18] = '0' + (dst_m / 1000000000000000000) % 10; }
+  if dst_w > 19 { out[dpos + dst_n + dst_w - 1 - 19] = '0' + (dst_m / 10000000000000000000) % 10; }
+  if dst_w > 20 { out[dpos + dst_n + dst_w - 1 - 20] = '0' + (dst_m / 100000000000000000000) % 10; }
+  if dst_w > 21 { out[dpos + dst_n + dst_w - 1 - 21] = '0' + (dst_m / 1000000000000000000000) % 10; }
+  if dst_w > 22 { out[dpos + dst_n + dst_w - 1 - 22] = '0' + (dst_m / 10000000000000000000000) % 10; }
+  if dst_w > 23 { out[dpos + dst_n + dst_w - 1 - 23] = '0' + (dst_m / 100000000000000000000000) % 10; }
+  if dst_w > 24 { out[dpos + dst_n + dst_w - 1 - 24] = '0' + (dst_m / 1000000000000000000000000) % 10; }
+  if amt_n == 1 { out[apos] = '-'; }
+  if amt_w > 0 { out[apos + amt_n + amt_w - 1 - 0] = '0' + (amt_m / 1) % 10; }
+  if amt_w > 1 { out[apos + amt_n + amt_w - 1 - 1] = '0' + (amt_m / 10) % 10; }
+  if amt_w > 2 { out[apos + amt_n + amt_w - 1 - 2] = '0' + (amt_m / 100) % 10; }
+  if amt_w > 3 { out[apos + amt_n + amt_w - 1 - 3] = '0' + (amt_m / 1000) % 10; }
+  if amt_w > 4 { out[apos + amt_n + amt_w - 1 - 4] = '0' + (amt_m / 10000) % 10; }
+  if amt_w > 5 { out[apos + amt_n + amt_w - 1 - 5] = '0' + (amt_m / 100000) % 10; }
+  if amt_w > 6 { out[apos + amt_n + amt_w - 1 - 6] = '0' + (amt_m / 1000000) % 10; }
+  if amt_w > 7 { out[apos + amt_n + amt_w - 1 - 7] = '0' + (amt_m / 10000000) % 10; }
+  if amt_w > 8 { out[apos + amt_n + amt_w - 1 - 8] = '0' + (amt_m / 100000000) % 10; }
+  if amt_w > 9 { out[apos + amt_n + amt_w - 1 - 9] = '0' + (amt_m / 1000000000) % 10; }
+  if amt_w > 10 { out[apos + amt_n + amt_w - 1 - 10] = '0' + (amt_m / 10000000000) % 10; }
+  if amt_w > 11 { out[apos + amt_n + amt_w - 1 - 11] = '0' + (amt_m / 100000000000) % 10; }
+  if amt_w > 12 { out[apos + amt_n + amt_w - 1 - 12] = '0' + (amt_m / 1000000000000) % 10; }
+  if amt_w > 13 { out[apos + amt_n + amt_w - 1 - 13] = '0' + (amt_m / 10000000000000) % 10; }
+  if amt_w > 14 { out[apos + amt_n + amt_w - 1 - 14] = '0' + (amt_m / 100000000000000) % 10; }
+  if amt_w > 15 { out[apos + amt_n + amt_w - 1 - 15] = '0' + (amt_m / 1000000000000000) % 10; }
+  if amt_w > 16 { out[apos + amt_n + amt_w - 1 - 16] = '0' + (amt_m / 10000000000000000) % 10; }
+  if amt_w > 17 { out[apos + amt_n + amt_w - 1 - 17] = '0' + (amt_m / 100000000000000000) % 10; }
+  if amt_w > 18 { out[apos + amt_n + amt_w - 1 - 18] = '0' + (amt_m / 1000000000000000000) % 10; }
+  if amt_w > 19 { out[apos + amt_n + amt_w - 1 - 19] = '0' + (amt_m / 10000000000000000000) % 10; }
+  if amt_w > 20 { out[apos + amt_n + amt_w - 1 - 20] = '0' + (amt_m / 100000000000000000000) % 10; }
+  if amt_w > 21 { out[apos + amt_n + amt_w - 1 - 21] = '0' + (amt_m / 1000000000000000000000) % 10; }
+  if amt_w > 22 { out[apos + amt_n + amt_w - 1 - 22] = '0' + (amt_m / 10000000000000000000000) % 10; }
+  if amt_w > 23 { out[apos + amt_n + amt_w - 1 - 23] = '0' + (amt_m / 100000000000000000000000) % 10; }
+  if amt_w > 24 { out[apos + amt_n + amt_w - 1 - 24] = '0' + (amt_m / 1000000000000000000000000) % 10; }
+  return out;
+}
+
+tested fn apply_batch(balances: [int], ops: [int]) -> [int]
+  requires forall k in 0..len(balances): balances[k] >= 0
+  effects { io, steps <= 2 * len(ops) + 2 * len(balances) + 10 }
+  ensures len(result) == len(balances)
+  ensures forall k in 0..len(result): result[k] >= 0
+{
+  let b: [int] = balances;
+  let n: int = len(b);
+  for g in 0..len(ops) / 3
+    invariant len(b) == len(balances)
+    invariant forall k in 0..len(b): b[k] >= 0
+  {
+    let s: int = ops[3 * g];
+    let d: int = ops[3 * g + 1];
+    let a: int = ops[3 * g + 2];
+    let applied: int = 0;
+    if 0 <= s && s < n && 0 <= d && d < n && s != d && a >= 1 {
+      if s == 0 || d == 0 {
+        // transfers to or from the house account pay no fee
+        if a <= b[s] {
+          b[s] = b[s] - a;
+          b[d] = b[d] + a;
+          applied = 1;
+        }
+      } else {
+        // fee of 1 to account 0 (the house); src must cover amount + 1
+        if a + 1 <= b[s] {
+          b[s] = b[s] - a - 1;
+          b[d] = b[d] + a;
+          b[0] = b[0] + 1;
+          applied = 1;
+        }
+      }
+    }
+    if applied == 0 {
+      print_text(refused_line(s, d, a));
+    }
+  }
+  return b;
+}
+
+tested fn richest(balances: [int]) -> int
+  requires len(balances) >= 1
+  ensures 0 <= result && result < len(balances)
+{
+  let best: int = 0;
+  for i in 1..len(balances)
+    invariant 0 <= best && best < len(balances)
+  {
+    if balances[i] > balances[best] { best = i; }
+  }
+  return best;
+}

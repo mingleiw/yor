@@ -1,0 +1,77 @@
+// Desk booking: free desks in each 15-minute slot of the day (slot 0 starts at 00:00).
+
+tested fn reserve(avail: [int], start: int, length: int, desks: int) -> [int]
+  requires forall k in 0..len(avail): avail[k] >= 0
+  requires 0 <= start && start < len(avail)
+  requires 1 <= length && length <= len(avail) - start
+  requires 1 <= desks && desks <= avail[start]
+  requires forall k in start..start + length: avail[k] >= desks
+  ensures len(result) == len(avail)
+  ensures forall k in 0..len(result): result[k] >= 0
+  ensures forall k in 0..len(result): result[k] == (if start <= k && k < start + length then avail[k] - desks else avail[k])
+{
+  let r: [int] = avail;
+  for k in start..start + length {
+    r[k] = r[k] - desks;
+  }
+  return r;
+}
+
+tested fn fits(avail: [int], length: int, desks: int) -> [int]
+  requires forall k in 0..len(avail): avail[k] >= 0
+  requires length >= 1
+  requires desks >= 1
+  effects { steps <= 4 * len(avail) + 10 }
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] + length <= len(avail)
+  ensures forall k in 1..len(result): result[k - 1] < result[k]
+  ensures forall k in 0..len(result): (forall t in result[k]..result[k] + length: avail[t] >= desks)
+{
+  // first pass: count the starts, using the length of the current run of slots with enough desks
+  let n: int = len(avail);
+  let cnt: int = 0;
+  let run: int = 0;
+  for i in 0..n {
+    if avail[i] >= desks { run = run + 1; } else { run = 0; }
+    if run >= length { cnt = cnt + 1; }
+  }
+  // second pass: fill them in increasing order
+  let out: [int] = [0; cnt];
+  let pos: int = 0;
+  let run2: int = 0;
+  for j in 0..n {
+    if avail[j] >= desks { run2 = run2 + 1; } else { run2 = 0; }
+    if run2 >= length {
+      if pos < cnt {
+        out[pos] = j - length + 1;
+        pos = pos + 1;
+      }
+    }
+  }
+  return out;
+}
+
+pure fn is_digit(c: int) -> bool = '0' <= c && c <= '9';
+
+tested fn parse_time(text: [int]) -> int
+  ensures -1 <= result && result <= 95
+{
+  let n: int = len(text);
+  let hour: int = -1;
+  let m: int = -1;
+  if n == 4 {
+    if is_digit(text[0]) && text[1] == ':' && is_digit(text[2]) && is_digit(text[3]) {
+      hour = text[0] - '0';
+      m = 3;
+    }
+  } else if n == 5 {
+    if is_digit(text[0]) && is_digit(text[1]) && text[2] == ':' && is_digit(text[3]) && is_digit(text[4]) {
+      hour = 10 * (text[0] - '0') + (text[1] - '0');
+      m = 4;
+    }
+  }
+  if hour < 0 || hour > 23 { return -1; }
+  let minutes: int = 10 * (text[m - 1] - '0') + (text[m] - '0');
+  if minutes > 59 { return -1; }
+  if minutes % 15 != 0 { return -1; }
+  return 4 * hour + minutes / 15;
+}

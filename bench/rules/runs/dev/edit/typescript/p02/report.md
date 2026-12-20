@@ -1,0 +1,8 @@
+FN tokens_equal STATUS: DONE
+FN parse_hex STATUS: DONE
+FN check_request STATUS: DONE
+NOTES:
+- Change 3 (0x/0X prefix): done. parse_hex("0x0aff") = [10, 255]; "0x" alone is the empty string, so parse_hex gives [] and check_request gives 0 (not -1). "0x0", "0xzz" are malformed -> [] / -1. check_request now uses an internal decoder that returns null for malformed text, so it no longer confuses "empty but valid" with "malformed".
+- Change 1 (error messages): done only partly, on purpose. Errors now name the argument and, for `given`, the position, the bad value and given's length. They do NOT include the tokens or any secret value, and for `secret` they give no position or value: RULES.md forbids revealing secret bytes in any output, and finding the position of a bad secret value would mean branching on secret bytes. Support should be told the tokens cannot go in the message.
+- Change 2 (early return in tokens_equal): NOT done. RULES.md requires the comparison to take the same time wherever the first difference is; returning at the first mismatch is a timing leak. The loop still runs over all of `given` (time depends only on given's length). The secret range check was made branch-free (x >> 8n accumulated) with one throw at the end.
+- Tests: added solution.test.ts next to the code (spec examples, prefix cases, huge 64-bit codes, throw cases, and a check that error messages do not contain a secret byte). It needs two `declare` lines for console/process since there is no @types/node. Compiled with the required tsc flags and ran under node: all pass. solution.ts compiles alone with no errors.

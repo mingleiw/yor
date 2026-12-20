@@ -1,0 +1,64 @@
+// Rate limiter: deciding which requests get through. Timestamps are milliseconds, in arrival order.
+
+// Two-pointer sweep: `adm` holds the admitted timestamps in order (non-decreasing, since times is),
+// `lo` is the first admitted entry still inside the current window. Because times[i] - window never
+// goes down, `lo` only moves forward, so the whole run is at most 2 * len(times) loop passes.
+tested fn admit(times: [int], window: int, limit: int) -> [int]
+  requires forall k in 0..len(times): times[k] >= 0
+  requires forall k in 1..len(times): times[k - 1] <= times[k]
+  requires window >= 1
+  requires limit >= 1
+  effects { steps <= 3 * len(times) + 10 }
+  ensures len(result) == len(times)
+  ensures forall k in 0..len(result): result[k] == 0 || result[k] == 1
+{
+  let res: [int] = [0; len(times)];
+  let adm: [int] = [0; len(times)];
+  let cnt: int = 0;
+  let lo: int = 0;
+  for i in 0..len(times)
+    invariant 0 <= lo && lo <= cnt && cnt <= i
+  {
+    while (if lo < cnt then adm[lo] <= times[i] - window else false)
+      invariant 0 <= lo && lo <= cnt
+      decreases cnt - lo
+    {
+      lo = lo + 1;
+    }
+    if cnt - lo < limit {
+      adm[cnt] = times[i];
+      cnt = cnt + 1;
+      res[i] = 1;
+    }
+  }
+  return res;
+}
+
+// For each request j, the window ending at t = times[j] holds requests lo..j (and any later ones with
+// the same timestamp, which are counted when j reaches the last of them). The best t is always some
+// request's timestamp, so the maximum over j is the peak.
+tested fn peak(times: [int], window: int) -> int
+  requires forall k in 0..len(times): times[k] >= 0
+  requires forall k in 1..len(times): times[k - 1] <= times[k]
+  requires window >= 1
+  effects { steps <= 3 * len(times) + 10 }
+  ensures 0 <= result && result <= len(times)
+{
+  let best: int = 0;
+  let lo: int = 0;
+  for j in 0..len(times)
+    invariant 0 <= lo && lo <= j
+    invariant 0 <= best && best <= j
+  {
+    while (if lo < j then times[lo] <= times[j] - window else false)
+      invariant 0 <= lo && lo <= j
+      decreases j - lo
+    {
+      lo = lo + 1;
+    }
+    if j - lo + 1 > best {
+      best = j - lo + 1;
+    }
+  }
+  return best;
+}

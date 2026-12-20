@@ -1,0 +1,73 @@
+// Rate limiter: deciding which requests get through. Timestamps are milliseconds, in arrival order.
+//
+// Every request counts against the window, admitted or refused (change 1: retries count).
+// A timestamp smaller than the one before it is treated as equal to the (treated) one before it
+// (change 2: clock skew). NOTE: the locked rule "times[k - 1] <= times[k]" still refuses such logs at
+// the call boundary; the body already handles them, so only the rule owner's edit + `yor lock` is needed.
+
+tested fn admit(times: [int], window: int, limit: int) -> [int]
+  requires forall k in 0..len(times): times[k] >= 0
+  requires forall k in 1..len(times): times[k - 1] <= times[k]
+  requires window >= 1
+  requires limit >= 1
+  effects { steps <= 3 * len(times) + 10 }
+  ensures len(result) == len(times)
+  ensures forall k in 0..len(result): result[k] == 0 || result[k] == 1
+{
+  let n: int = len(times);
+  let out: [int] = [0; n];
+  let eff: [int] = [0; n];
+  let p: int = 0;
+  for i in 0..n
+    invariant 0 <= p && p <= i
+    invariant forall k in 0..n: out[k] == 0 || out[k] == 1
+  {
+    let t: int = times[i];
+    if i > 0 {
+      if t < eff[i - 1] { t = eff[i - 1]; }
+    }
+    eff[i] = t;
+    // drop earlier requests (admitted or refused) that have left the window (t - window, t]
+    while p < i && eff[p] <= t - window
+      invariant 0 <= p && p <= i
+      decreases i - p
+    {
+      p = p + 1;
+    }
+    if i - p < limit {
+      out[i] = 1;
+    }
+  }
+  return out;
+}
+
+tested fn peak(times: [int], window: int) -> int
+  requires forall k in 0..len(times): times[k] >= 0
+  requires forall k in 1..len(times): times[k - 1] <= times[k]
+  requires window >= 1
+  effects { steps <= 3 * len(times) + 10 }
+  ensures 0 <= result && result <= len(times)
+{
+  let n: int = len(times);
+  let eff: [int] = [0; n];
+  let best: int = 0;
+  let l: int = 0;
+  for r in 0..n
+    invariant 0 <= l && l <= r
+    invariant 0 <= best && best <= r
+  {
+    let t: int = times[r];
+    if r > 0 {
+      if t < eff[r - 1] { t = eff[r - 1]; }
+    }
+    eff[r] = t;
+    while l < r && eff[l] <= t - window
+      invariant 0 <= l && l <= r
+      decreases r - l
+    {
+      l = l + 1;
+    }
+    if r - l + 1 > best { best = r - l + 1; }
+  }
+  return best;
+}

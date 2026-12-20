@@ -1,0 +1,56 @@
+// Recovery codes: one-time backup codes of an account. A used code is stored as -1.
+
+tested fn has_code(codes: secret [int], attempt: int) -> bool
+  requires len(codes) >= 1
+  requires forall k in 0..len(codes): -1 <= codes[k] && codes[k] <= 999999
+  requires 0 <= attempt && attempt <= 999999
+  ensures result == (exists k in 0..len(codes): codes[k] == attempt)
+{
+  // constant time: no early exit, no branch on a secret code
+  let found: bool = false;
+  for i in 0..len(codes) {
+    let c: int = codes[i];
+    found = if c == attempt then true else found;
+  }
+  return found;
+}
+
+tested fn parse_code(text: [int]) -> int
+  ensures -1 <= result && result <= 999999
+{
+  let n: int = len(text);
+  if n != 6 && n != 7 { return -1; }
+  let v: int = 0;
+  let ok: bool = true;
+  for i in 0..n {
+    let ch: int = text[i];
+    if n == 7 && i == 3 {
+      if ch != ' ' && ch != '-' { ok = false; }
+    } else {
+      if '0' <= ch && ch <= '9' { v = v * 10 + (ch - '0'); } else { ok = false; }
+    }
+  }
+  if !ok { return -1; }
+  return v;
+}
+
+tested fn redeem(codes: secret [int], text: [int]) -> [int]
+  requires len(codes) >= 1
+  requires forall k in 0..len(codes): -1 <= codes[k] && codes[k] <= 999999
+  ensures len(result) == len(codes)
+  ensures forall k in 0..len(codes): result[k] == codes[k] || result[k] == -1
+{
+  let v: int = parse_code(text);
+  let ok: bool = v >= 0;
+  let r: [int] = codes;
+  let replaced: bool = false;
+  for i in 0..len(codes) {
+    let c: int = codes[i];
+    let eq: bool = c == v;
+    let cand: bool = if replaced then false else ok;
+    let m: bool = if eq then cand else false;
+    r[i] = if m then -1 else c;
+    replaced = if m then true else replaced;
+  }
+  return r;
+}

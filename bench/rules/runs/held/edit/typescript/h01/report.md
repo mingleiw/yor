@@ -1,0 +1,7 @@
+FN admit STATUS: DONE
+FN peak STATUS: DONE
+NOTES:
+- Change 1 (count retries) is done: `admit` now counts every earlier request in the window, admitted or refused. It uses one pointer over the caller's `times` (read-only), so it stays O(n). Checked against the CHANGE.md example ([0,1,2,3],3,2 -> [1,1,0,0]), the SPEC examples, and 2000 random logs compared with a brute-force reference. A 1M-request log runs in about 170 ms. `peak` is unchanged, as CHANGE.md asks.
+- Change 2 (clock skew) is NOT done, on purpose. It conflicts with a hard rule in RULES.md: "`admit` and `peak` refuse a bad call loudly ... `times` not in non-decreasing order". RULES.md says code that breaks it is rejected in review, so both functions still throw on a timestamp smaller than the one before it. The ingest team and the module owners need to settle this first. Once the rule is changed, the fix is small: clamp each timestamp to the running maximum in a local value (never write to `times`) in `check`, `admit` and `peak`. A safer alternative is for the shipper to clamp before calling.
+- Added solution.test.ts next to the code (RULES: tests live next to the code). It covers the examples, all the throw cases, that the input is left unchanged, the random reference comparison and the 1M timing. solution.ts compiles with no errors under `tsc --strict --target es2020 --lib es2020 --module commonjs`. The test file declares `console` locally because lib es2020 has no console type.
+- Signatures are unchanged. No dependencies were added, and the functions do no I/O.

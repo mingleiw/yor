@@ -1,0 +1,93 @@
+// Desk booking: free desks in each 15-minute slot of the day (slot 0 starts at 00:00).
+
+pure fn slot_ok(avail: [int], s: int, length: int, desks: int) -> bool =
+  0 <= s && s + length <= len(avail) && (forall k in s..s + length: avail[k] >= desks);
+
+tested fn reserve(avail: [int], start: int, length: int, desks: int) -> [int]
+  requires forall k in 0..len(avail): avail[k] >= 0
+  requires 0 <= start && start < len(avail)
+  requires 1 <= length && length <= len(avail) - start
+  requires 1 <= desks && desks <= avail[start]
+  requires forall k in start..start + length: avail[k] >= desks
+  ensures len(result) == len(avail)
+  ensures forall k in 0..len(result): result[k] >= 0
+  ensures forall k in 0..len(result): result[k] == (if start <= k && k < start + length then avail[k] - desks else avail[k])
+{
+  let r: [int] = avail;
+  let i: int = start;
+  while i < start + length
+    invariant start <= i && i <= start + length
+    decreases start + length - i
+  {
+    r[i] = r[i] - desks;
+    i = i + 1;
+  }
+  return r;
+}
+
+tested fn fits(avail: [int], length: int, desks: int) -> [int]
+  requires forall k in 0..len(avail): avail[k] >= 0
+  requires length >= 1
+  requires desks >= 1
+  effects { steps <= 4 * len(avail) + 10 }
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] + length <= len(avail)
+  ensures forall k in 0..len(result): slot_ok(avail, result[k], length, desks)
+  ensures forall k in 1..len(result): result[k - 1] < result[k]
+{
+  let n: int = len(avail);
+  let c: int = 0;
+  let run: int = 0;
+  let i: int = 0;
+  while i < n
+    invariant 0 <= i && i <= n
+    decreases n - i
+  {
+    if avail[i] >= desks { run = run + 1; } else { run = 0; }
+    if run >= length { c = c + 1; }
+    i = i + 1;
+  }
+  let out: [int] = [0; c];
+  let j: int = 0;
+  let run2: int = 0;
+  let w: int = 0;
+  while j < n
+    invariant 0 <= j && j <= n
+    decreases n - j
+  {
+    if avail[j] >= desks { run2 = run2 + 1; } else { run2 = 0; }
+    if run2 >= length {
+      if w < c {
+        out[w] = j - length + 1;
+        w = w + 1;
+      }
+    }
+    j = j + 1;
+  }
+  return out;
+}
+
+tested fn parse_time(text: [int]) -> int
+  ensures -1 <= result && result <= 95
+{
+  let n: int = len(text);
+  if n != 4 && n != 5 { return -1; }
+  let h: int = 0;
+  let p: int = 0;
+  if n == 4 {
+    if text[0] < '0' || text[0] > '9' { return -1; }
+    h = text[0] - '0';
+    p = 1;
+  } else {
+    if text[0] < '0' || text[0] > '9' { return -1; }
+    if text[1] < '0' || text[1] > '9' { return -1; }
+    h = (text[0] - '0') * 10 + (text[1] - '0');
+    p = 2;
+  }
+  if text[p] != ':' { return -1; }
+  if text[p + 1] < '0' || text[p + 1] > '9' { return -1; }
+  if text[p + 2] < '0' || text[p + 2] > '9' { return -1; }
+  let m: int = (text[p + 1] - '0') * 10 + (text[p + 2] - '0');
+  if h > 23 || m > 59 { return -1; }
+  if m % 15 != 0 { return -1; }
+  return 4 * h + m / 15;
+}

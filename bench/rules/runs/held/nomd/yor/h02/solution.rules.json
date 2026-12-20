@@ -1,0 +1,91 @@
+{
+ "yor_rules": 1,
+ "functions": {
+  "has_code": {
+   "params": [
+    [
+     "codes",
+     "[int]"
+    ],
+    [
+     "attempt",
+     "int"
+    ]
+   ],
+   "ret": "bool",
+   "claim": "tested",
+   "secret": [
+    "codes"
+   ],
+   "effects": {
+    "io": false,
+    "panic": false,
+    "diverge": false,
+    "leak": false
+   },
+   "steps": null,
+   "depth": null,
+   "requires": [
+    "len(codes) >= 1",
+    "forall k in 0..len(codes): -1 <= codes[k] && codes[k] <= 999999",
+    "0 <= attempt && attempt <= 999999"
+   ],
+   "ensures": []
+  },
+  "parse_code": {
+   "params": [
+    [
+     "text",
+     "[int]"
+    ]
+   ],
+   "ret": "int",
+   "claim": "tested",
+   "secret": [],
+   "effects": {
+    "io": false,
+    "panic": false,
+    "diverge": false,
+    "leak": false
+   },
+   "steps": null,
+   "depth": null,
+   "requires": [],
+   "ensures": [
+    "-1 <= result && result <= 999999"
+   ]
+  },
+  "redeem": {
+   "params": [
+    [
+     "codes",
+     "[int]"
+    ],
+    [
+     "text",
+     "[int]"
+    ]
+   ],
+   "ret": "[int]",
+   "claim": "tested",
+   "secret": [
+    "codes"
+   ],
+   "effects": {
+    "io": false,
+    "panic": false,
+    "diverge": false,
+    "leak": false
+   },
+   "steps": null,
+   "depth": null,
+   "requires": [
+    "len(codes) >= 1",
+    "forall k in 0..len(codes): -1 <= codes[k] && codes[k] <= 999999"
+   ],
+   "ensures": [
+    "len(result) == len(codes)"
+   ]
+  }
+ }
+}

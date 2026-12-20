@@ -6,7 +6,7 @@ setname, root = sys.argv[1], sys.argv[2]
 quiet = "--quiet" in sys.argv
 os.makedirs(os.path.join(root, "scores"), exist_ok=True)
 for cond in sorted(os.listdir(root)):
-    if cond == "scores": continue
+    if cond.startswith("scores"): continue
     for arm in sorted(os.listdir(os.path.join(root, cond))):
         for pid in sorted(os.listdir(os.path.join(root, cond, arm))):
             d = os.path.join(root, cond, arm, pid)

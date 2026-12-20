@@ -1,0 +1,59 @@
+// Recovery codes: one-time backup codes of an account. A used code is stored as -1.
+
+tested fn has_code(codes: secret [int], attempt: int) -> bool
+  requires len(codes) >= 1
+  requires forall k in 0..len(codes): -1 <= codes[k] && codes[k] <= 999999
+  requires 0 <= attempt && attempt <= 999999
+  ensures result == (exists k in 0..len(codes): codes[k] == attempt)
+{
+  let found: bool = false;
+  for i in 0..len(codes)
+    invariant found == (exists k in 0..i: codes[k] == attempt)
+  {
+    let c: int = codes[i];
+    let eq: bool = c == attempt;
+    found = if eq then true else found;
+  }
+  return found;
+}
+
+tested fn parse_code(text: [int]) -> int
+  ensures -1 <= result && result <= 999999
+{
+  let n: int = len(text);
+  if n != 6 && n != 7 { return -1; }
+  if n == 7 {
+    if text[3] != ' ' && text[3] != '-' { return -1; }
+  }
+  let v: int = 0;
+  for i in 0..n
+    invariant 0 <= v && v <= 999999
+  {
+    if n != 7 || i != 3 {
+      let ch: int = text[i];
+      if ch < '0' || ch > '9' { return -1; }
+      v = v * 10 + (ch - '0');
+    }
+  }
+  return v;
+}
+
+tested fn redeem(codes: secret [int], text: [int]) -> [int]
+  requires len(codes) >= 1
+  requires forall k in 0..len(codes): -1 <= codes[k] && codes[k] <= 999999
+  ensures len(result) == len(codes)
+{
+  let r: [int] = codes;
+  let want: int = parse_code(text);
+  if want < 0 { return r; }
+  let used: bool = false;
+  for i in 0..len(codes) {
+    let cur: int = codes[i];
+    let eq: bool = cur == want;
+    let hit: bool = if used then false else eq;
+    let nv: int = if hit then -1 else cur;
+    r[i] = nv;
+    used = if hit then true else used;
+  }
+  return r;
+}

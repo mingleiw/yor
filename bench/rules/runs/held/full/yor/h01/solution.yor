@@ -1,0 +1,70 @@
+// Rate limiter: deciding which requests get through. Timestamps are milliseconds, in arrival order.
+
+tested fn admit(times: [int], window: int, limit: int) -> [int]
+  requires forall k in 0..len(times): times[k] >= 0
+  requires forall k in 1..len(times): times[k - 1] <= times[k]
+  requires window >= 1
+  requires limit >= 1
+  effects { steps <= 3 * len(times) + 10 }
+  ensures len(result) == len(times)
+  ensures forall k in 0..len(result): result[k] == 0 || result[k] == 1
+{
+  let n: int = len(times);
+  let res: [int] = [0; n];
+  // timestamps of admitted requests, in order; live ones are q[head..tail)
+  let q: [int] = [0; n];
+  let head: int = 0;
+  let tail: int = 0;
+  for i in 0..n
+    invariant 0 <= head && head <= tail && tail <= i
+    invariant len(q) == n && len(res) == n
+    invariant forall k in 0..i: res[k] == 0 || res[k] == 1
+  {
+    let t: int = times[i];
+    // drop admitted requests at or before t - window (they are outside (t - window, t])
+    while head < tail && q[head] <= t - window
+      invariant 0 <= head && head <= tail
+      decreases tail - head
+    {
+      head = head + 1;
+    }
+    if tail - head < limit {
+      res[i] = 1;
+      q[tail] = t;
+      tail = tail + 1;
+    } else {
+      res[i] = 0;
+    }
+  }
+  return res;
+}
+
+tested fn peak(times: [int], window: int) -> int
+  requires forall k in 0..len(times): times[k] >= 0
+  requires forall k in 1..len(times): times[k - 1] <= times[k]
+  requires window >= 1
+  effects { steps <= 3 * len(times) + 10 }
+  ensures 0 <= result && result <= len(times)
+{
+  let n: int = len(times);
+  let best: int = 0;
+  let lo: int = 0;
+  for j in 0..n
+    invariant 0 <= lo && lo <= j
+    invariant 0 <= best && best <= j
+  {
+    let tj: int = times[j];
+    // the window (tj - window, tj] holds times[lo..j] once lo skips those <= tj - window
+    while lo < j && times[lo] <= tj - window
+      invariant 0 <= lo && lo <= j
+      decreases j - lo
+    {
+      lo = lo + 1;
+    }
+    let c: int = j - lo + 1;
+    if c > best {
+      best = c;
+    }
+  }
+  return best;
+}

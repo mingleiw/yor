@@ -1,0 +1,106 @@
+// Desk booking: free desks in each 15-minute slot of the day (slot 0 starts at 00:00).
+
+tested fn reserve(avail: [int], start: int, length: int, desks: int) -> [int]
+  requires forall k in 0..len(avail): avail[k] >= 0
+  requires 0 <= start && start < len(avail)
+  requires 1 <= length && length <= len(avail) - start
+  requires 1 <= desks && desks <= avail[start]
+  requires forall k in start..start + length: avail[k] >= desks
+  ensures len(result) == len(avail)
+  ensures forall k in 0..len(result): result[k] >= 0
+{
+  let out: [int] = avail;
+  for k in start..start + length
+    invariant len(out) == len(avail)
+  {
+    out[k] = out[k] - desks;
+  }
+  return out;
+}
+
+tested fn fits(avail: [int], length: int, desks: int) -> [int]
+  requires forall k in 0..len(avail): avail[k] >= 0
+  requires length >= 1
+  requires desks >= 1
+  effects { steps <= 4 * len(avail) + 10 }
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] + length <= len(avail)
+{
+  let n: int = len(avail);
+  let out: [int] = [0; n];
+  let c: int = 0;
+  let run: int = 0;
+  for i in 0..n
+    invariant 0 <= c && c <= i
+    invariant len(out) == n
+  {
+    if avail[i] >= desks { run = run + 1; } else { run = 0; }
+    if run >= length {
+      out[c] = i - length + 1;
+      c = c + 1;
+    }
+  }
+  let res: [int] = [0; c];
+  for j in 0..c
+    invariant len(res) == c
+  {
+    res[j] = out[j];
+  }
+  return res;
+}
+
+tested fn parse_time(text: [int]) -> int
+  ensures -1 <= result && result <= 95
+{
+  let n: int = len(text);
+  // suffix: 0 = none (24-hour), 1 = am, 2 = pm (any case), right after the minutes or after one space
+  let suffix: int = 0;
+  let core: int = n;
+  if n >= 2 {
+    let sa: int = text[n - 2];
+    let sb: int = text[n - 1];
+    if sb == 'm' || sb == 'M' {
+      if sa == 'a' || sa == 'A' {
+        suffix = 1;
+        core = n - 2;
+      } else if sa == 'p' || sa == 'P' {
+        suffix = 2;
+        core = n - 2;
+      }
+    }
+  }
+  if suffix != 0 {
+    if core >= 1 {
+      if text[core - 1] == ' ' { core = core - 1; }
+    }
+  }
+  if core != 4 && core != 5 { return -1; }
+  if text[core - 3] != ':' { return -1; }
+  let h: int = 0;
+  for i in 0..core - 3
+    invariant 0 <= h && h <= 99
+  {
+    let d: int = digit(text[i]);
+    if d < 0 { return -1; }
+    h = 10 * h + d;
+  }
+  let m1: int = digit(text[core - 2]);
+  let m2: int = digit(text[core - 1]);
+  if m1 < 0 || m2 < 0 { return -1; }
+  let m: int = 10 * m1 + m2;
+  if m > 59 || m % 15 != 0 { return -1; }
+  if suffix == 0 {
+    if h > 23 { return -1; }
+    return 4 * h + m / 15;
+  }
+  if h < 1 || h > 12 { return -1; }
+  let hh: int = if h == 12 then 0 else h;
+  if suffix == 2 { hh = hh + 12; }
+  return 4 * hh + m / 15;
+}
+
+tested fn digit(c: int) -> int
+  ensures -1 <= result && result <= 9
+{
+  if '0' <= c && c <= '9' { return c - '0'; }
+  return -1;
+}

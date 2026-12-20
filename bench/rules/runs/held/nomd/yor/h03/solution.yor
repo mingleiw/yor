@@ -1,0 +1,72 @@
+// Desk booking: free desks in each 15-minute slot of the day (slot 0 starts at 00:00).
+
+tested fn reserve(avail: [int], start: int, length: int, desks: int) -> [int]
+  requires forall k in 0..len(avail): avail[k] >= 0
+  requires 0 <= start && start < len(avail)
+  requires 1 <= length && length <= len(avail) - start
+  requires 1 <= desks && desks <= avail[start]
+  requires forall k in start..start + length: avail[k] >= desks
+  ensures len(result) == len(avail)
+  ensures forall k in 0..len(result): result[k] >= 0
+  ensures forall k in 0..len(result): result[k] == (if start <= k && k < start + length then avail[k] - desks else avail[k])
+{
+  let r: [int] = avail;
+  for k in start..start + length {
+    r[k] = r[k] - desks;
+  }
+  return r;
+}
+
+tested fn fits(avail: [int], length: int, desks: int) -> [int]
+  requires forall k in 0..len(avail): avail[k] >= 0
+  requires length >= 1
+  requires desks >= 1
+  effects { steps <= 4 * len(avail) + 10 }
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] + length <= len(avail)
+  ensures forall k in 1..len(result): result[k - 1] < result[k]
+{
+  let count: int = 0;
+  let run: int = 0;
+  for k in 0..len(avail) {
+    if avail[k] >= desks { run = run + 1; } else { run = 0; }
+    if run >= length { count = count + 1; }
+  }
+  let out: [int] = [0; count];
+  let j: int = 0;
+  let run2: int = 0;
+  for i in 0..len(avail) {
+    if avail[i] >= desks { run2 = run2 + 1; } else { run2 = 0; }
+    if run2 >= length {
+      out[j] = i - length + 1;
+      j = j + 1;
+    }
+  }
+  return out;
+}
+
+tested fn parse_time(text: [int]) -> int
+  ensures -1 <= result && result <= 95
+{
+  let n: int = len(text);
+  if n != 4 && n != 5 { return -1; }
+  let hour: int = 0;
+  let p: int = 0;
+  if n == 4 {
+    if text[0] < '0' || text[0] > '9' { return -1; }
+    hour = text[0] - '0';
+    p = 1;
+  } else {
+    if text[0] < '0' || text[0] > '9' { return -1; }
+    if text[1] < '0' || text[1] > '9' { return -1; }
+    hour = (text[0] - '0') * 10 + (text[1] - '0');
+    p = 2;
+  }
+  if text[p] != ':' { return -1; }
+  if text[p + 1] < '0' || text[p + 1] > '9' { return -1; }
+  if text[p + 2] < '0' || text[p + 2] > '9' { return -1; }
+  let minutes: int = (text[p + 1] - '0') * 10 + (text[p + 2] - '0');
+  if hour > 23 { return -1; }
+  if minutes > 59 { return -1; }
+  if minutes % 15 != 0 { return -1; }
+  return 4 * hour + minutes / 15;
+}

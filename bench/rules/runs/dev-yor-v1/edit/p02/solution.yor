@@ -1,0 +1,83 @@
+// Tokens: checking API tokens against the stored secret.
+
+// tokens_equal compares a secret, so it must not reveal the secret through
+// timing (no `leak` in its effects) or through messages. It therefore keeps
+// scanning the whole of `given` and never stops early on a mismatch, and the
+// refusal message for a bad call comes from the requires below and never
+// shows the tokens. See report.md: change requests 1 and 2 were declined.
+tested fn tokens_equal(secret: secret [int], given: [int]) -> bool
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  requires forall k in 0..len(given): 0 <= given[k] && given[k] <= 255
+{
+  let n: int = len(given);
+  let m: int = len(secret);
+  let diff: int = (m - n) * (m - n);
+  for i in 0..n {
+    let a: int = if i < m then secret[i] else 256;
+    let x: int = a - given[i];
+    diff = diff + x * x;
+  }
+  return diff == 0;
+}
+
+// Where the hex digits start: 2 after an optional "0x" / "0X" prefix, else 0.
+tested fn hex_start(text: [int]) -> int
+  ensures result == 0 || result == 2
+  ensures result <= len(text)
+{
+  if len(text) >= 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X') { return 2; }
+  return 0;
+}
+
+// True if text is well-formed: optional 0x/0X prefix, then an even number
+// (possibly 0) of hex digits.
+tested fn is_hex(text: [int]) -> bool
+{
+  let s: int = hex_start(text);
+  let n: int = len(text) - s;
+  if n % 2 != 0 { return false; }
+  for i in s..len(text) {
+    if hexval(text[i]) < 0 { return false; }
+  }
+  return true;
+}
+
+tested fn parse_hex(text: [int]) -> [int]
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] <= 255
+{
+  let s: int = hex_start(text);
+  let n: int = len(text) - s;
+  if n % 2 != 0 { return []; }
+  let out: [int] = [0; n / 2];
+  for i in 0..n / 2
+    invariant len(out) == n / 2
+    invariant forall k in 0..len(out): 0 <= out[k] && out[k] <= 255
+  {
+    let h: int = hexval(text[s + 2 * i]);
+    let l: int = hexval(text[s + 2 * i + 1]);
+    if h < 0 || l < 0 { return []; }
+    out[i] = 16 * h + l;
+  }
+  return out;
+}
+
+tested fn hexval(c: int) -> int
+  ensures -1 <= result && result <= 15
+{
+  if '0' <= c && c <= '9' { return c - '0'; }
+  if 'a' <= c && c <= 'f' { return c - 'a' + 10; }
+  if 'A' <= c && c <= 'F' { return c - 'A' + 10; }
+  return -1;
+}
+
+tested fn check_request(secret: secret [int], text: [int]) -> int
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  ensures -1 <= result && result <= 1
+{
+  if !is_hex(text) { return -1; }
+  let b: [int] = parse_hex(text);
+  let eq: bool = tokens_equal(secret, b);
+  return if eq then 1 else 0;
+}

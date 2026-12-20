@@ -1,0 +1,9 @@
+FN admit STATUS: DONE
+FN peak STATUS: UNSURE no code change was needed for change 1; change 2 (clock skew) is blocked by a locked rule, see NOTES
+NOTES:
+- Change 1 (count retries) is done in admit: a request is admitted if fewer than `limit` of all earlier requests, admitted or refused, have a timestamp in (t - window, t]. admit([0,1,2,3],3,2) = [1,1,0,0]. peak's behaviour is unchanged.
+- Change 2 (clock skew) is NOT in effect. solution.rules.json locks `requires forall k in 1..len(times): times[k - 1] <= times[k]` on both admit and peak, so skewed logs are still refused at the call boundary with a precondition error (checked: [5,3,4] is stopped). Changing a locked rule is the owner's decision, so I left it alone. What I did instead: both bodies now treat a timestamp smaller than the one before it as equal to the treated one before it (a running max: [10,5,7] is read as [10,10,10]). For logs in order this changes nothing. Once the owner removes that requires and runs `yor lock`, skewed logs will be accepted without any other code change. I could not test skewed inputs end to end, because the rule refuses them.
+- Interpretation: I read "the one before it" as the timestamp before it after its own fix (running max), so the log the limiter works on is always in order.
+- Checks: `yorc next solution.yor --allow-tested` gives status DONE (admit TESTED, peak TESTED, for_human empty). Both functions are `tested fn`, as before; neither is proved. 403 admit cases and 405 peak cases matched a brute-force Python reference with 0 mismatches. The cases were random, in-order logs plus the spec examples.
+- The locked steps bound 3*len(times)+10 still holds: the clamped values are stored during the main loop, so there is no extra pass.
+- The case files were written to /tmp (h01_admit.jsonl, h01_peak.jsonl), outside the module folder. Those were the only writes outside it.

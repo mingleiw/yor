@@ -1,0 +1,60 @@
+// Ledger: moving money between accounts. Balances are indexed by account number.
+
+tested fn transfer(balances: [int], src: int, dst: int, amount: int) -> [int]
+  requires forall k in 0..len(balances): balances[k] >= 0
+  requires 0 <= src && src < len(balances)
+  requires 0 <= dst && dst < len(balances)
+  requires src != dst
+  requires amount >= 1
+  requires amount <= balances[src]
+  ensures len(result) == len(balances)
+  ensures forall k in 0..len(result): result[k] >= 0
+{
+  let out: [int] = balances;
+  out[src] = out[src] - amount;
+  out[dst] = out[dst] + amount;
+  return out;
+}
+
+tested fn apply_batch(balances: [int], ops: [int]) -> [int]
+  requires forall k in 0..len(balances): balances[k] >= 0
+  effects { steps <= 2 * len(ops) + 2 * len(balances) + 10 }
+  ensures len(result) == len(balances)
+  ensures forall k in 0..len(result): result[k] >= 0
+{
+  let b: [int] = balances;
+  let n: int = len(b);
+  for g in 0..len(ops) / 3
+    invariant len(b) == len(balances)
+    invariant forall k in 0..len(b): b[k] >= 0
+  {
+    let s: int = ops[3 * g];
+    let d: int = ops[3 * g + 1];
+    let a: int = ops[3 * g + 2];
+    if 0 <= s && s < n && 0 <= d && d < n && s != d && a >= 1 {
+      // Fee of 1 to the house account (0), unless src or dst is account 0.
+      let fee: int = if s == 0 || d == 0 then 0 else 1;
+      if a + fee <= b[s] {
+        b[s] = b[s] - a - fee;
+        b[d] = b[d] + a;
+        if fee == 1 {
+          b[0] = b[0] + 1;
+        }
+      }
+    }
+  }
+  return b;
+}
+
+tested fn richest(balances: [int]) -> int
+  requires len(balances) >= 1
+  ensures 0 <= result && result < len(balances)
+{
+  let best: int = 0;
+  for i in 1..len(balances)
+    invariant 0 <= best && best < len(balances)
+  {
+    if balances[i] > balances[best] { best = i; }
+  }
+  return best;
+}

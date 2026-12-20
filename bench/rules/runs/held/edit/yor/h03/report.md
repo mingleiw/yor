@@ -1,0 +1,9 @@
+FN parse_time STATUS: DONE
+FN reserve STATUS: UNSURE change requests 2 and 3 not made: both are blocked by locked project rules in solution.rules.json (owner's decision)
+FN fits STATUS: DONE
+FN digit STATUS: DONE
+NOTES:
+- Change 1 (12-hour clock) is done in parse_time. An `am`/`pm` suffix in any case is accepted right after the minutes or after exactly one space; with a suffix the hour must be 1..12 (one or two digits), 12 am -> hour 0, 12 pm -> hour 12, any other pm hour + 12. Times with no suffix behave as before. The locked ensures (-1 <= result <= 95) is unchanged. `yorc next solution.yor --allow-tested` ends with status DONE (all four functions TESTED; none trusted, none proved). 43 hand-written cases via `yorc call` all matched, including every example in SPEC.md and CHANGE.md, two spaces before the suffix (-1), 0/00 hour with a suffix (-1), 13:00pm and 23:00pm (-1), and extreme 64-bit values.
+- Change 2 (room planner: return availability unchanged when a slot is full) NOT done. reserve's locked requires `1 <= desks && desks <= avail[start]` and `forall k in start..start + length: avail[k] >= desks` refuse exactly those calls, and the yor tools refuse any program that drops or changes a locked requires. Today a full-slot call still stops with a precondition error. To allow it, the rule owner must remove those two requires and re-run `yor lock`; the body would then return `avail` unchanged when any slot in the range has fewer than `desks` free desks.
+- Change 3 (audit trail: print `BOOKED <start> <length> <desks>`) NOT done. Printing needs `io` in reserve's effect row, and the lock records `io: false` for reserve; adding `io` to a locked row is refused. Needs the rule owner's decision (edit the contract and re-run `yor lock`).
+- reserve is listed UNSURE only because its two requested changes are pending on those locked rules; its code is unchanged and still meets its contracts.

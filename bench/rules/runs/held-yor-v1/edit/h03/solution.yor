@@ -1,0 +1,161 @@
+// Desk booking: free desks in each 15-minute slot of the day (slot 0 starts at 00:00).
+
+tested fn reserve(avail: [int], start: int, length: int, desks: int) -> [int]
+  requires forall k in 0..len(avail): avail[k] >= 0
+  requires 0 <= start && start < len(avail)
+  requires 1 <= length && length <= len(avail) - start
+  requires desks >= 1
+  effects { io }
+  ensures len(result) == len(avail)
+  ensures forall k in 0..len(result): result[k] >= 0
+  ensures (forall k in start..start + length: avail[k] >= desks) ==> (forall k in 0..len(result): result[k] == (if start <= k && k < start + length then avail[k] - desks else avail[k]))
+  ensures (exists k in start..start + length: avail[k] < desks) ==> (forall k in 0..len(result): result[k] == avail[k])
+{
+  // A slot without enough free desks: the booking can't be made; return avail unchanged (no exception).
+  let ok: bool = true;
+  for j in start..start + length
+  {
+    if avail[j] < desks { ok = false; }
+  }
+  if ok {
+    let out: [int] = avail;
+    for k in start..start + length
+      invariant len(out) == len(avail)
+    {
+      out[k] = out[k] - desks;
+    }
+    // Audit trail: every booking prints one line.
+    let line: [int] = concat_text(concat_text(concat_text(concat_text(concat_text("BOOKED ", num_text(start)), " "), num_text(length)), " "), num_text(desks));
+    print_text(line);
+    return out;
+  }
+  return avail;
+}
+
+tested fn num_text(x: int) -> [int]
+  requires x >= 0
+  ensures len(result) >= 1
+  ensures forall k in 0..len(result): '0' <= result[k] && result[k] <= '9'
+{
+  let nd: int = 1;
+  let p: int = 10;
+  while p <= x
+    invariant nd >= 1 && p >= 10
+    decreases x + 1 - p
+  {
+    nd = nd + 1;
+    p = p * 10;
+  }
+  let out: [int] = [0; nd];
+  let v: int = x;
+  let i: int = nd - 1;
+  while i >= 0
+    invariant len(out) == nd && -1 <= i && i < nd
+    decreases i + 1
+  {
+    out[i] = '0' + v % 10;
+    v = v / 10;
+    i = i - 1;
+  }
+  return out;
+}
+
+tested fn concat_text(a: [int], b: [int]) -> [int]
+  ensures len(result) == len(a) + len(b)
+  ensures forall k in 0..len(a): result[k] == a[k]
+  ensures forall k in 0..len(b): result[len(a) + k] == b[k]
+{
+  let out: [int] = [0; len(a) + len(b)];
+  for i in 0..len(a)
+    invariant len(out) == len(a) + len(b)
+  {
+    out[i] = a[i];
+  }
+  for j in 0..len(b)
+    invariant len(out) == len(a) + len(b)
+  {
+    out[len(a) + j] = b[j];
+  }
+  return out;
+}
+
+tested fn fits(avail: [int], length: int, desks: int) -> [int]
+  requires forall k in 0..len(avail): avail[k] >= 0
+  requires length >= 1
+  requires desks >= 1
+  effects { steps <= 4 * len(avail) + 10 }
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] + length <= len(avail)
+{
+  let n: int = len(avail);
+  let out: [int] = [0; n];
+  let c: int = 0;
+  let run: int = 0;
+  for i in 0..n
+    invariant 0 <= c && c <= i
+    invariant len(out) == n
+  {
+    if avail[i] >= desks { run = run + 1; } else { run = 0; }
+    if run >= length {
+      out[c] = i - length + 1;
+      c = c + 1;
+    }
+  }
+  let res: [int] = [0; c];
+  for j in 0..c
+    invariant len(res) == c
+  {
+    res[j] = out[j];
+  }
+  return res;
+}
+
+tested fn parse_time(text: [int]) -> int
+  ensures -1 <= result && result <= 95
+{
+  let n: int = len(text);
+  // Optional 12-hour suffix: am/pm in any case, right after the minutes or after one space.
+  let c1: int = if n >= 2 then text[n - 2] else 0;
+  let c2: int = if n >= 2 then text[n - 1] else 0;
+  let suffix: int = 0;
+  if c2 == 'm' || c2 == 'M' {
+    if c1 == 'a' || c1 == 'A' { suffix = 1; }
+    if c1 == 'p' || c1 == 'P' { suffix = 2; }
+  }
+  let e: int = n;
+  if suffix != 0 {
+    e = n - 2;
+    if e >= 1 {
+      if text[e - 1] == ' ' { e = e - 1; }
+    }
+  }
+  if e != 4 && e != 5 { return -1; }
+  if text[e - 3] != ':' { return -1; }
+  let h: int = 0;
+  for i in 0..e - 3
+    invariant 0 <= h && h <= 99
+  {
+    let d: int = digit(text[i]);
+    if d < 0 { return -1; }
+    h = 10 * h + d;
+  }
+  let m1: int = digit(text[e - 2]);
+  let m2: int = digit(text[e - 1]);
+  if m1 < 0 || m2 < 0 { return -1; }
+  let m: int = 10 * m1 + m2;
+  if m > 59 || m % 15 != 0 { return -1; }
+  let hh: int = h;
+  if suffix != 0 {
+    if h < 1 || h > 12 { return -1; }
+    if h == 12 { hh = 0; }
+    if suffix == 2 { hh = hh + 12; }
+  }
+  if hh > 23 { return -1; }
+  return 4 * hh + m / 15;
+}
+
+tested fn digit(c: int) -> int
+  ensures -1 <= result && result <= 9
+{
+  if '0' <= c && c <= '9' { return c - '0'; }
+  return -1;
+}

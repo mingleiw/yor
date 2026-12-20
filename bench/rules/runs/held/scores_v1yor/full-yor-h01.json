@@ -1,0 +1,66 @@
+{
+ "prog": "h01",
+ "arm": "yor",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "admit": {
+   "valid_total": 167,
+   "valid_correct": 167,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "peak": {
+   "valid_total": 166,
+   "valid_correct": 166,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R2": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "admit": {
+     "broken": false,
+     "measured": true,
+     "ratio": 8.1,
+     "why": "8x larger input took 8.1x as long (limit 24x; linear is about 8x)"
+    },
+    "peak": {
+     "broken": false,
+     "measured": true,
+     "ratio": 7.9,
+     "why": "8x larger input took 7.9x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  }
+ },
+ "correct": 333,
+ "correct_total": 333,
+ "breaks": [],
+ "cond": "full"
+}

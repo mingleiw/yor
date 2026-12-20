@@ -1,0 +1,15 @@
+import { transfer, apply_batch, richest } from "./solution";
+declare const console: { log(line: string): void };
+const eq = (x: bigint[], y: bigint[]) => x.length === y.length && x.every((v, i) => v === y[i]);
+const ok = (c: boolean, m: string) => { if (!c) throw new Error("FAIL " + m); console.log("ok " + m); };
+const inb = [10n, 5n, 0n];
+ok(eq(apply_batch(inb, [1n, 2n, 4n, 2n, 1n, 7n]), [11n, 0n, 4n]), "change example");
+ok(eq(inb, [10n, 5n, 0n]), "input untouched");
+ok(eq(transfer([5n, 0n], 0n, 1n, 3n), [2n, 3n]), "transfer example");
+ok(eq(apply_batch([5n, 0n], [0n, 1n, 3n, 0n, 1n, 9n, 1n, 0n]), [2n, 3n]), "spec batch, house src pays no fee");
+ok(eq(apply_batch([0n, 3n, 0n], [1n, 2n, 3n]), [0n, 3n, 0n]), "fee not covered is refused");
+ok(eq(apply_batch([0n, 3n], [1n, 0n, 3n]), [3n, 0n]), "to house pays no fee");
+ok(eq(apply_batch([1n, 2n], [5n, -1n, 9223372036854775807n, -9223372036854775808n, 0n, 1n, 0n]), [1n, 2n]), "garbage ops");
+ok(eq(apply_batch([], [0n, 1n, 1n]), []), "empty balances");
+ok(richest([3n, 7n, 7n]) === 1n, "richest");
+let threw = false; try { transfer([1n, 0n], 0n, 1n, 2n); } catch { threw = true; } ok(threw, "transfer throws");

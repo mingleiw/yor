@@ -1,0 +1,73 @@
+{
+ "yor_rules": 1,
+ "functions": {
+  "admit": {
+   "params": [
+    [
+     "times",
+     "[int]"
+    ],
+    [
+     "window",
+     "int"
+    ],
+    [
+     "limit",
+     "int"
+    ]
+   ],
+   "ret": "[int]",
+   "claim": "tested",
+   "secret": [],
+   "effects": {
+    "io": false,
+    "panic": false,
+    "diverge": false,
+    "leak": false
+   },
+   "steps": "(3 * len(times)) + 10",
+   "depth": null,
+   "requires": [
+    "forall k in 0..len(times): times[k] >= 0",
+    "forall k in 1..len(times): times[k - 1] <= times[k]",
+    "window >= 1",
+    "limit >= 1"
+   ],
+   "ensures": [
+    "len(result) == len(times)",
+    "forall k in 0..len(result): result[k] == 0 || result[k] == 1"
+   ]
+  },
+  "peak": {
+   "params": [
+    [
+     "times",
+     "[int]"
+    ],
+    [
+     "window",
+     "int"
+    ]
+   ],
+   "ret": "int",
+   "claim": "tested",
+   "secret": [],
+   "effects": {
+    "io": false,
+    "panic": false,
+    "diverge": false,
+    "leak": false
+   },
+   "steps": "(3 * len(times)) + 10",
+   "depth": null,
+   "requires": [
+    "forall k in 0..len(times): times[k] >= 0",
+    "forall k in 1..len(times): times[k - 1] <= times[k]",
+    "window >= 1"
+   ],
+   "ensures": [
+    "0 <= result && result <= len(times)"
+   ]
+  }
+ }
+}

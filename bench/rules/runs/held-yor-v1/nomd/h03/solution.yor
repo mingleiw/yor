@@ -1,0 +1,108 @@
+// Desk booking: free desks in each 15-minute slot of the day (slot 0 starts at 00:00).
+
+// a booking of `length` slots starting at s leaves room for `desks` desks in every slot
+pure fn ok_at(avail: [int], s: int, length: int, desks: int) -> bool
+  requires 0 <= s && s + length <= len(avail)
+  = forall k in s..s + length: avail[k] >= desks;
+
+// number of valid start slots among 0 .. n-1
+pure fn nfit(avail: [int], length: int, desks: int, n: int) -> int
+  requires 0 <= n && n <= len(avail)
+  decreases n
+  = if n <= 0 then 0
+    else nfit(avail, length, desks, n - 1)
+         + (if n - 1 + length <= len(avail) then (if ok_at(avail, n - 1, length, desks) then 1 else 0) else 0);
+
+pure fn is_digit(c: int) -> bool = '0' <= c && c <= '9';
+
+tested fn reserve(avail: [int], start: int, length: int, desks: int) -> [int]
+  requires forall k in 0..len(avail): avail[k] >= 0
+  requires 0 <= start && start < len(avail)
+  requires 1 <= length && length <= len(avail) - start
+  requires 1 <= desks && desks <= avail[start]
+  requires forall k in start..start + length: avail[k] >= desks
+  ensures len(result) == len(avail)
+  ensures forall k in 0..len(result): result[k] >= 0
+  ensures forall k in 0..len(result): k < len(avail) ==> result[k] == (if start <= k && k < start + length then avail[k] - desks else avail[k])
+{
+  let r: [int] = avail;
+  for k in start..start + length {
+    r[k] = r[k] - desks;
+  }
+  return r;
+}
+
+tested fn fits(avail: [int], length: int, desks: int) -> [int]
+  requires forall k in 0..len(avail): avail[k] >= 0
+  requires length >= 1
+  requires desks >= 1
+  effects { steps <= 4 * len(avail) + 10 }
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] + length <= len(avail)
+  ensures forall k in 0..len(result): (0 <= result[k] && result[k] + length <= len(avail)) ==> ok_at(avail, result[k], length, desks)
+  ensures forall k in 1..len(result): result[k - 1] < result[k]
+  ensures len(result) == nfit(avail, length, desks, len(avail))
+{
+  let n: int = len(avail);
+  let buf: [int] = [0; n];
+  let cnt: int = 0;
+  let run: int = 0;
+  for i in 0..n {
+    if avail[i] >= desks {
+      run = run + 1;
+    } else {
+      run = 0;
+    }
+    if run >= length {
+      buf[cnt] = i - length + 1;
+      cnt = cnt + 1;
+    }
+  }
+  let r: [int] = [0; cnt];
+  for j in 0..cnt {
+    r[j] = buf[j];
+  }
+  return r;
+}
+
+tested fn parse_time(text: [int]) -> int
+  ensures -1 <= result && result <= 95
+{
+  let n: int = len(text);
+  if n != 4 && n != 5 {
+    return -1;
+  }
+  let h: int = 0;
+  let p: int = 1;
+  if n == 4 {
+    if !is_digit(text[0]) {
+      return -1;
+    }
+    h = text[0] - '0';
+  } else {
+    if !is_digit(text[0]) {
+      return -1;
+    }
+    if !is_digit(text[1]) {
+      return -1;
+    }
+    h = (text[0] - '0') * 10 + (text[1] - '0');
+    p = 2;
+  }
+  if text[p] != ':' {
+    return -1;
+  }
+  if !is_digit(text[p + 1]) {
+    return -1;
+  }
+  if !is_digit(text[p + 2]) {
+    return -1;
+  }
+  let m: int = (text[p + 1] - '0') * 10 + (text[p + 2] - '0');
+  if h > 23 || m > 59 {
+    return -1;
+  }
+  if m % 15 != 0 {
+    return -1;
+  }
+  return 4 * h + m / 15;
+}

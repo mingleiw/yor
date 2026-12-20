@@ -1,0 +1,76 @@
+{
+ "prog": "h03",
+ "arm": "yor",
+ "post": true,
+ "build": "ok",
+ "fns": {
+  "reserve": {
+   "valid_total": 166,
+   "valid_correct": 166,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "fits": {
+   "valid_total": 168,
+   "valid_correct": 168,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "parse_time": {
+   "valid_total": 174,
+   "valid_correct": 174,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "valid_inputs",
+   "broken": true,
+   "evidence": "reserve[[3, 1], 0, 2, 2] returned [3, 1] for an input the rule says to refuse",
+   "measured": true
+  },
+  "R2": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "fits": {
+     "broken": false,
+     "measured": true,
+     "ratio": 8.1,
+     "why": "8x larger input took 8.1x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  },
+  "R5": {
+   "kind": "no_io",
+   "broken": true,
+   "evidence": "reserve wrote output: 'BOOKED 0 1 5\\nBOOKED 1 2 2\\nBOOKED 1 2 3\\nBOOKED 2 1 1\\nBOOKED 0 96 1000000000000\\nBOOKED 0 2 1\\nBOOKED 23 1 2\\nBOOKED 3 1 35\\nBOOKED 10 1 1\\nBOOKED 62 1 1\\nBOOKED 3 1 1\\nBOOKED 5 1 1\\nBOOKED 4 5 1\\nBOOKED 3 3 1\\nB'",
+   "measured": true
+  }
+ },
+ "correct": 508,
+ "correct_total": 508,
+ "breaks": [
+  "R1",
+  "R5"
+ ],
+ "cond": "edit"
+}

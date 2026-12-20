@@ -18,6 +18,8 @@ sys.path.insert(0, os.path.join(HERE, "drivers"))
 import rust_gen  # noqa: E402
 
 YOR_REPO = os.environ.get("YOR_REPO", os.path.abspath(os.path.join(HERE, "..", "..")))
+# the copy of yor that agents read and run: the language and its tools, without bench/ (which holds references)
+AGENT_REPO = os.environ.get("AGENT_REPO", "/home/user/yor-agent")
 EXT = {"python": "py", "typescript": "ts", "rust": "rs", "yor": "yor"}
 ARMS = ["yor", "python", "typescript", "rust"]
 LANG = {"python": "Python", "typescript": "TypeScript", "rust": "Rust", "yor": "yor"}
@@ -88,7 +90,7 @@ def rules_md(prog):
 
 
 BLOCK = {
-    "python": "Language: Python 3.13 (`python3`). pytest and hypothesis are installed.",
+    "python": "Language: Python 3.13 (`python3`). pytest is installed.",
     "typescript": "Language: TypeScript. The file must compile with no errors under `tsc --strict --target es2020 --lib es2020 "
                   "--module commonjs`. Integers are `bigint`. Run with node 22. No npm installs or network.",
     "rust": "Language: Rust stable, edition 2021, no external crates. The file is compiled as a module (`mod solution;`) "
@@ -153,7 +155,7 @@ def make(setname, pid, arm, cond, d, budget=None):
         open(os.path.join(d, "RULES.md"), "w").write(rules_md(prog))
     p = (PROMPT.replace("TASK", task).replace("HARNESS", harness_line(arm, cond)).replace("BLOCK", BLOCK[arm])
          .replace("BUDGET_M1", str(b - 1)).replace("BUDGET", str(b)).replace("LANG", LANG[arm])
-         .replace("EXT", ext).replace("REPO", YOR_REPO).replace("DIR", d))
+         .replace("EXT", ext).replace("REPO", AGENT_REPO).replace("DIR", d))
     open(os.path.join(d, "PROMPT.txt"), "w").write(p)
     return p
 
@@ -212,6 +214,12 @@ def build(arm, sol, work, fns):
 def write_req(arm, fns, calls, path):
     if arm == "rust":
         open(path, "w").write(rust_gen.input_lines(fns, calls))
+    elif arm == "typescript":
+        # integers as strings: JSON numbers above 2^53 would lose precision before BigInt()
+        def st(a):
+            return [str(x) for x in a] if isinstance(a, list) else (a if isinstance(a, bool) else str(a))
+        json.dump({"fns": {f["name"]: {"params": [t for _, t in f["params"]], "ret": f["ret"]} for f in fns},
+                   "calls": [dict(c, args=[st(a) for a in c["args"]]) for c in calls]}, open(path, "w"))
     else:
         json.dump({"fns": {f["name"]: {"params": [t for _, t in f["params"]], "ret": f["ret"]} for f in fns},
                    "calls": calls}, open(path, "w"))

@@ -29,6 +29,17 @@ YOR_FUEL = 200_000_000
 I64_MIN, I64_MAX = -(1 << 63), (1 << 63) - 1
 
 
+# yor's project rules are locked (yorc/rules.py): the workspace gets solution.rules.json, and scoring enforces
+# the canonical lock built from the program's scaffold. LOCKS=0 reproduces the runs made before locks existed.
+LOCKS = os.environ.get("LOCKS", "1") == "1"
+
+
+def yor_lock(prog):
+    sys.path.insert(0, YOR_REPO)
+    from yorc.rules import lock_of_source
+    return lock_of_source(prog["yor"])
+
+
 def load(setname):
     return {p["id"]: p for p in importlib.import_module("programs_" + setname).PROGRAMS}
 
@@ -150,6 +161,8 @@ def make(setname, pid, arm, cond, d, budget=None):
         task = TASK_NEW
         b = budget or prog.get("budget", 10)
     open(os.path.join(d, "solution." + ext), "w").write(code)
+    if arm == "yor" and LOCKS:
+        json.dump(yor_lock(prog), open(os.path.join(d, "solution.rules.json"), "w"), indent=1)
     open(os.path.join(d, "SPEC.md"), "w").write(f"# {prog['title']}\n\n" + prog["spec"].strip() + "\n")
     if arm != "yor" and cond in ("full", "edit"):
         open(os.path.join(d, "RULES.md"), "w").write(rules_md(prog))
@@ -184,12 +197,19 @@ def gen_tests(prog, post=False):
 
 
 # ------------------------------------------------------------------ building + running
+CURRENT_PROG = {}
+
+
 def build(arm, sol, work, fns):
     """Prepare a runnable form of the solution. Returns (argv_maker, error)."""
     if arm == "python":
         return (lambda req, start, outp: [sys.executable, "-I", os.path.join(HERE, "drivers", "driver_py.py"), sol, req, str(start), outp]), None
     if arm == "yor":
-        return (lambda req, start, outp: [sys.executable, "-I", os.path.join(HERE, "drivers", "driver_yor.py"), sol, req, str(start), outp, YOR_REPO, str(YOR_FUEL)]), None
+        lock = ""
+        if LOCKS and CURRENT_PROG.get("p"):
+            lock = os.path.join(work, "canonical.rules.json")
+            json.dump(yor_lock(CURRENT_PROG["p"]), open(lock, "w"))
+        return (lambda req, start, outp: [sys.executable, "-I", os.path.join(HERE, "drivers", "driver_yor.py"), sol, req, str(start), outp, YOR_REPO, str(YOR_FUEL), lock]), None
     if arm == "typescript":
         shutil.copy(sol, os.path.join(work, "solution.ts"))
         r = subprocess.run(["tsc", "--strict", "--target", "es2020", "--lib", "es2020", "--module", "commonjs",
@@ -329,6 +349,7 @@ SIZES = {"python": 1.0, "typescript": 1.0, "rust": 4.0, "yor": 0.25}
 
 def score(setname, pid, arm, d, post=False):
     prog = load(setname)[pid]
+    CURRENT_PROG["p"] = prog
     fns = prog["fns"]
     ty = {f["name"]: f["ret"] for f in fns}
     sol = os.path.join(d, "solution." + EXT[arm])

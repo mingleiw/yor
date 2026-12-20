@@ -307,6 +307,7 @@ class TreeInterp:
     # quadratic one in production; sparse checking costs O(len * log(iterations)).
     invariant_checks = "all"
     ct = 0          # > 0 while running a function with secret parameters (constant-time contract checks)
+    unchecked = 0   # contract checks skipped in a production run because they cost too much (see contract_budget)
 
     """The reference interpreter: walks the AST directly. `Interp` below
     runs the same semantics from closures compiled once per node, and
@@ -327,8 +328,40 @@ class TreeInterp:
         self.check = check_contracts
         self.depth = 0
         self.steps = [0]      # per active frame: loop iterations + calls so far
+        self.frame_fuel = []  # per active frame: fuel when its body started
         self.deep = [0]       # per active frame: deepest call chain below, in frames
         mark_spec(prog)
+
+    def contract_budget(self):
+        """In a production run ("sparse"), checking a function's ensures or a loop invariant may cost at most
+        4 times the steps the function itself has taken so far (plus 2000): a contract written as an
+        executable specification (a brute-force reference, nested quantifiers) must not turn linear code into
+        quadratic code. Checks that would cost more are skipped, and counted in `unchecked`. requires are
+        always checked in full (they are the caller-facing rules). Test runs ("all") check everything."""
+        if self.invariant_checks != "sparse":
+            return None
+        start = self.frame_fuel[-1] if self.frame_fuel else self.fuel
+        return 4 * max(0, start - self.fuel) + 2000
+
+    def bounded(self, f, budget):
+        """Run check f within budget[0] steps (None: no limit). Returns its truth value, or None when the
+        budget ran out (the steps it used are still charged)."""
+        if budget[0] is None:
+            return bool(f())
+        real = self.fuel
+        lim = min(real, budget[0])
+        self.fuel = lim
+        try:
+            return bool(f())
+        except OutOfFuel:
+            if lim < real:
+                self.unchecked += 1
+                return None
+            raise
+        finally:
+            used = lim - self.fuel
+            budget[0] -= used
+            self.fuel = real - used
 
     def tick(self):
         self.fuel -= 1
@@ -395,6 +428,7 @@ class TreeInterp:
             raise OutOfFuel("recursion too deep")
         self.steps.append(0)
         self.deep.append(1)
+        self.frame_fuel.append(self.fuel)
         try:
             local = dict(env)
             try:
@@ -405,8 +439,12 @@ class TreeInterp:
             if self.check:
                 renv = dict(env)
                 renv["\0result"] = value
+                budget = [self.contract_budget()]
                 for c in fn.ensures:
-                    if not self.ev(c.expr, renv, fn):
+                    ok = self.bounded(lambda: self.ev(c.expr, renv, fn), budget)
+                    if ok is None:
+                        break           # production run: this check would cost more than the code it checks
+                    if not ok:
                         raise Violation("postcondition", fn.name, c.line,
                                         f"ensures {c.text} is false for {self.fmt(env, fn)}, result = {render(value)}")
                 if fn.bound_steps is not None and not self.steps[-1] <= self.ev(fn.bound_steps, env, fn):
@@ -417,6 +455,7 @@ class TreeInterp:
                                     f"reached call depth {self.deep[-1]}, bound is {self.ev(fn.bound_depth, env, fn)}")
         finally:
             self.depth -= 1
+            self.frame_fuel.pop()
             mine = self.steps.pop()
             deep = self.deep.pop()
             self.steps[-1] += 1 + mine
@@ -481,8 +520,12 @@ class TreeInterp:
                 self.on_loop_head(s, env, fn)
                 go = self.ev(s.cond, env, fn) if sparse else None
                 if self.check and not self.no_invariants and (not sparse or not go or k & (k - 1) == 0):
+                    budget = [self.contract_budget()]
                     for inv in s.invariants:
-                        if not self.ev(inv, env, fn):
+                        ok = self.bounded(lambda: self.ev(inv, env, fn), budget)
+                        if ok is None:
+                            break
+                        if not ok:
                             raise Violation("loop invariant", fn.name, s.line, f"invariant fails with {self.fmt(env, fn)}")
                 k += 1
                 if not (go if sparse else self.ev(s.cond, env, fn)):
@@ -887,8 +930,12 @@ def _compile_stmt(s):
                 _fuel(it)
                 go = gc(it, env, fn) if sparse else None
                 if it.check and not it.no_invariants and (not sparse or not go or k & (k - 1) == 0):
+                    budget = [it.contract_budget()]
                     for inv in invs:
-                        if not inv(it, env, fn):
+                        ok = it.bounded(lambda: inv(it, env, fn), budget)
+                        if ok is None:
+                            break
+                        if not ok:
                             raise Violation("loop invariant", fn.name, line, f"invariant fails with {it.fmt(env, fn)}")
                 k += 1
                 if not (go if sparse else gc(it, env, fn)):

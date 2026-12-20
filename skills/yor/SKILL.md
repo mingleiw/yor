@@ -272,6 +272,25 @@ between literals or variables: `return if eq then 1 else 0;`. A failed
 check never shows a secret's value in its message. `io`, `effects`, `steps`, `then`
 and the other entry names are ordinary names outside a signature.
 
+### Locked project rules
+
+A module may come with `F.rules.json`, written by `yor lock F.yor`. It turns
+the contracts in F.yor into project rules: every command that loads F.yor
+refuses a program that drops or changes a locked `requires` or `ensures`,
+unmarks a `secret` parameter, adds `io`, `panic`, `diverge` or `leak` to an
+effect row, changes a locked `steps`/`depth` bound, lowers a claim or edits a
+locked `pure fn`. Adding code, functions, ensures or a stronger claim is
+fine. If a request can only be met by changing a locked contract, keep the
+contract, do the rest, and say in your report which rule blocks it: changing
+a rule is its owner's decision (they edit the contract and run `yor lock`).
+
+### Run-time cost of checks
+
+`run` and `call` (production runs) check every `requires`; an `ensures` or
+loop invariant is checked only while its cost stays within 4 times the steps
+the function took (plus 2000), so an executable spec never makes linear code
+quadratic. `next`, `test` and `done` check everything.
+
 ## Reading a verdict
 
 | Verdict | Meaning | Do |

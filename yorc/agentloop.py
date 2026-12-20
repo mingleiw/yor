@@ -184,6 +184,8 @@ def _run_once(args):
         src = fh.read()
     try:
         prog = parse(src)
+        from .rules import enforce
+        enforce(prog, path)      # locked project rules (F.rules.json), if any
     except YorError as err:
         line = getattr(err, "line", 0) or 0
         text = src.splitlines()[line - 1] if 0 < line <= len(src.splitlines()) else ""
@@ -191,7 +193,11 @@ def _run_once(args):
         h = _hint(str(err), text)
         if h:
             out["hint"] = h
-        out["next"] = h or "Fix the syntax or type error on that line."
+        if "locked project rule" in str(err):
+            out["next"] = ("Put the locked contract back exactly as it was and meet the request another way; if it "
+                           "can't be met without changing the rule, say so in your report.")
+        else:
+            out["next"] = h or "Fix the syntax or type error on that line."
         return emit(2)
 
     from .cli import make_cache

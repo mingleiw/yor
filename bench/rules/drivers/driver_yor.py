@@ -19,8 +19,12 @@ def enc(x, d=0):
     return {"t": "yor:" + type(x).__name__, "r": safe(lambda: repr(x))[:200]}
 from yorc.lang import parse
 from yorc.interp import Interp
+LOCK = sys.argv[7] if len(sys.argv) > 7 else ""
 try:
     prog = parse(open(sol).read())
+    if LOCK:                       # the project's canonical rules lock (what CI would enforce)
+        from yorc.rules import enforce
+        enforce(prog, lock=json.load(open(LOCK)))
 except BaseException as e:
     emit({"load": "error", "err": type(e).__name__ + ": " + safe(lambda: e)}); os._exit(0)
 emit({"load": "ok"})

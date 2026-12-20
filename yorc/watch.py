@@ -57,6 +57,8 @@ def _run_once(args, cache, pool, ledger, mtime, prev, out):
     try:
         with open(args.file) as fh:
             prog = parse(fh.read())
+            from .rules import enforce
+            enforce(prog, args.file)
     except YorError as err:
         out.write(f"{args.file}: {err}\n")
         out.flush()

@@ -20,7 +20,10 @@ POOL_DIED = ("a checking process died before it finished, most likely out of mem
 
 def load(path):
     with open(path) as fh:
-        return parse(fh.read())
+        prog = parse(fh.read())
+    from .rules import enforce
+    enforce(prog, path)          # locked project rules (F.rules.json), if any
+    return prog
 
 
 def ledger_path(path):
@@ -143,6 +146,8 @@ def print_check(report, out):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="yor", description="yor: a contract-checked language with evidence gates")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    lk = sub.add_parser("lock", help="lock the module's contracts as project rules (writes F.rules.json)")
+    lk.add_argument("file")
     c = sub.add_parser("check", help="collect evidence for every claim and write the ledger")
     c.add_argument("file")
     c.add_argument("--ledger-out")
@@ -229,6 +234,14 @@ def main(argv=None):
         from .watch import watch
         return watch(args)
 
+    if args.cmd == "lock":
+        from .rules import lock_of_source, lock_path
+        with open(args.file) as fh:
+            lk = lock_of_source(fh.read())
+        with open(lock_path(args.file), "w") as fh:
+            json.dump(lk, fh, indent=1)
+        print(f"locked {len(lk['functions'])} functions' contracts in {lock_path(args.file)}")
+        return 0
     try:
         prog = load(args.file)
     except YorError as err:

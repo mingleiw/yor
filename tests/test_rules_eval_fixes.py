@@ -118,3 +118,86 @@ fn pub_eq(s: [int], g: [int]) -> bool
             return f0 - it.fuel
         self.assertEqual(cost("eq", 0), cost("eq", 49))          # secret: same work wherever the mismatch is
         self.assertLess(cost("pub_eq", 0), cost("pub_eq", 49))   # public: may stop early
+
+
+class LockedRules(unittest.TestCase):
+    SRC = """
+pure fn ok(x: int) -> bool = x >= 0;
+tested fn f(a: [int], k: secret int) -> int
+  requires forall i in 0..len(a): ok(a[i])
+  effects { steps <= len(a) + 5 }
+  ensures result >= 0
+{
+  let s: int = 0;
+  for i in 0..len(a) { s = s + a[i]; }
+  return s;
+}
+"""
+
+    def lock(self):
+        from yorc.rules import lock_of_source
+        return lock_of_source(self.SRC)
+
+    def check(self, src):
+        from yorc.rules import problems
+        return [m for _, _, m in problems(parse(src), self.lock())]
+
+    def test_same_contracts_pass(self):
+        self.assertEqual(self.check(self.SRC), [])
+
+    def test_more_ensures_and_stronger_claim_pass(self):
+        src = self.SRC.replace("  ensures result >= 0", "  ensures result >= 0\n  ensures result >= -1")
+        self.assertEqual(self.check(src), [])
+
+    def test_weakening_is_refused(self):
+        cases = {
+            "requires": self.SRC.replace("  requires forall i in 0..len(a): ok(a[i])\n", ""),
+            "ensures": self.SRC.replace("  ensures result >= 0\n", ""),
+            "secret": self.SRC.replace("k: secret int", "k: int"),
+            "io": self.SRC.replace("effects { steps", "effects { io, steps"),
+            "steps": self.SRC.replace("steps <= len(a) + 5", "steps <= 2 * len(a) + 5"),
+            "claim": self.SRC.replace("tested fn f", "fn f"),
+            "definition": self.SRC.replace("x >= 0;", "true;"),
+        }
+        for what, src in cases.items():
+            self.assertTrue(self.check(src), what)
+
+    def test_cli_refuses_weakened_file(self):
+        import json, subprocess, tempfile
+        d = tempfile.mkdtemp()
+        path = os.path.join(d, "m.yor")
+        open(path, "w").write(self.SRC)
+        root = os.path.dirname(HERE)
+        env = dict(os.environ, PYTHONPATH=root)
+        subprocess.run([sys.executable, "-m", "yorc", "lock", path], check=True, env=env, capture_output=True)
+        open(path, "w").write(self.SRC.replace("  ensures result >= 0\n", ""))
+        r = subprocess.run([sys.executable, "-m", "yorc", "call", path, "f", "[[1, 2], 3]"], env=env,
+                           capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("locked project rule", r.stderr + r.stdout)
+
+
+class ContractBudget(unittest.TestCase):
+    def test_heavy_ensures_stays_linear_in_production(self):
+        src = """
+pure fn cnt(a: [int], n: int) -> int requires 0 <= n && n <= len(a) decreases n
+  = if n <= 0 then 0 else cnt(a, n - 1) + (if a[n - 1] > 0 then 1 else 0);
+fn pos(a: [int]) -> int
+  ensures forall i in 0..len(a): forall j in 0..len(a): result >= 0
+{
+  let c: int = 0;
+  for i in 0..len(a) { if a[i] > 0 { c = c + 1; } }
+  return c;
+}
+"""
+        prog = parse(src)
+        def cost(n, mode):
+            it = Interp(prog, fuel=10 ** 9)
+            it.invariant_checks = mode
+            f0 = it.fuel
+            it.call("pos", [[1] * n])
+            return f0 - it.fuel, it.unchecked
+        small, big = cost(200, "sparse")[0], cost(1600, "sparse")[0]
+        self.assertLess(big, 12 * small)            # linear-ish, not 64x
+        self.assertGreater(cost(200, "all")[0], 5 * small)
+        self.assertEqual(cost(1600, "sparse")[1], 1)

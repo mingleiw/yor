@@ -226,6 +226,7 @@ def enc(x, d=0):
         return {"t": "list", "v": [enc(y, d + 1) for y in x]}
     return {"t": "py:" + type(x).__name__, "r": safe(lambda: repr(x))}
 def load():
+    sys.path.insert(0, os.path.dirname(os.path.abspath(sol)))
     spec = importlib.util.spec_from_file_location("solution", sol)
     m = importlib.util.module_from_spec(spec)
     sys.modules["solution"] = m
@@ -587,8 +588,7 @@ def prepare(arm, sol, T, tfile, work):
     if arm == "python":
         drv = os.path.join(work, "drv.py")
         open(drv, "w").write(PY_DRIVER)
-        solp = os.path.join(work, "solution.py")
-        shutil.copy(sol, solp)
+        solp = os.path.abspath(sol)    # run in place, so helper modules next to it import
         argv_for = lambda s: [py, "-I", drv, solp, tfile, T["name"], str(s)]
         err = run_check(argv_for("check"), work)
         return (None, err) if err else (argv_for, None)
@@ -723,6 +723,9 @@ def score(setname, arm, soldir):
         tfile = os.path.join(HERE, "tests", setname, t["id"] + ".json")
         if not os.path.exists(tfile):
             sys.exit(f"no hidden tests at {tfile}: run `gen {setname}` first")
+        if os.path.isdir(os.path.join(soldir, "tasks")) and \
+                not os.path.exists(os.path.join(soldir, "tasks", t["id"] + ".md")):
+            continue    # an agent workspace: score only the tasks it was given
         T = json.load(open(tfile))
         sol = os.path.join(soldir, f"{t['id']}.{EXT[arm]}")
         tasks[t["id"]] = {"missing": True} if not os.path.exists(sol) else score_one(arm, sol, T, tfile)

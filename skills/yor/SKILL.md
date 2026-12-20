@@ -54,6 +54,25 @@ no proof certificate, so not enough for `done`), `build F.yor` (compile a
 done program to x86-64 and check the machine code; exit 70 at a failed
 runtime check, 71 heap full, 72 `panic`).
 
+### Trying inputs: `call`
+
+`call F.yor NAME '[arg1, arg2]' ...` runs one function on each JSON array of
+arguments, with every contract checked, and prints one JSON line per input:
+`{"ok": true, "result": ...}` or `{"ok": false, "stopped": "precondition", ...}`.
+No `main()` and no file per test: to check your code against a reference,
+write the inputs (with `"expect"` from your reference) one per line and pipe
+them in, all in one tool call:
+
+```
+python3 gen.py | python3 -m yorc call F.yor NAME --cases - --failures-only
+```
+
+where each line is `[args...]` or `{"args": [...], "expect": value}`, and
+`"expect": "stop"` means the input must be refused (a failed `requires` or
+`panic`). It exits 1 if any input mismatched. A draft `fn` may always panic
+and diverge, so you never need an effects clause on drafts or on a test
+`main` (a stated row on a draft is not checked).
+
 ## The language
 
 ```yor

@@ -93,3 +93,24 @@ brings no gain. Then the held-out set, once, with the final yor.
 ## Log of changes
 
 (none yet)
+- Round 1 (dev, condition "told", 2026-12-19/20): a usage limit stopped 11 of the 16 agents mid-run; their
+  workspaces were wiped and 5 were rerun, giving 1 complete agent per (language, batch) plus 3 extra agents
+  (Python b0, TypeScript b0, Rust b1), all scored. Because of the usage limit, every later round uses
+  1 agent per (language, batch) (8 agents per set and condition) instead of 2.
+- Harness fix after round 1, applied to every arm: Python solutions now run in place, so a helper module
+  next to the solution imports (one Python agent put shared checks in `_common.py`; the prompt allows
+  helpers). Before the fix its 4 tasks scored as "did not load".
+- Round 1 result: every language 100% of valid inputs correct and 100% of invalid inputs refused loudly,
+  0 silent outcomes, on 2101-3159 valid and 1025-1535 invalid inputs per language. Told that inputs may
+  break the rules, every agent validated every rule. Tool calls per agent (incl. reading the prompt, and
+  for yor the manual): Python 4-6, TypeScript 5, Rust 4-7, yor 7-8; wall time: Python 52-64 s, TypeScript
+  63-68 s, Rust 62-67 s, yor 135-164 s. yor agents tested by generating one `main()` file per input.
+- Fixes to yor after round 1 (dev only): `yor call F.yor NAME` runs one function on many JSON inputs with
+  contracts checked (with "expect" values and "stop" for inputs that must be refused), so differential
+  testing is one command; a draft fn's effect row always includes panic and diverge (a draft that stated
+  `effects { panic }` could not call a draft helper with a loop). SKILL.md documents both.
+- Added condition "untold" (decided after round 1, before any untold run): the same prompt without the
+  paragraph about invalid inputs ("You are scored only on correctness: a hidden test suite ... calls your
+  function on many inputs, including tricky edge cases"). It measures what agents in each language do by
+  default with a spec that lists preconditions. Same scoring rule; reported separately; condition "told"
+  stays the primary, pre-registered comparison. Both conditions run once on the held-out set.

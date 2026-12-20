@@ -44,7 +44,10 @@ class EffectRows(unittest.TestCase):
         a = parse("fn f(x: int) io bound steps <= 3 { print(x); }").fns["f"]
         b = parse("fn f(x: int) effects { io, steps <= 3 } { print(x); }").fns["f"]
         self.assertEqual(effects.row(a), ["io", "panic", "diverge", "steps <= 3"])   # a draft may panic and diverge
-        self.assertEqual(effects.row(b), ["io", "steps <= 3"])                      # an explicit row says exactly
+        # nothing in a draft is checked, so even a stated row includes panic and diverge
+        self.assertEqual(effects.row(b), ["io", "panic", "diverge", "steps <= 3"])
+        c = parse("tested fn f(x: int) effects { io, steps <= 3 } { print(x); }").fns["f"]
+        self.assertEqual(effects.row(c), ["io", "steps <= 3"])                      # checked claims: exactly the row
 
     def test_claim_sets_the_default_row(self):
         prog = parse("fn d(x: int) -> int { return x; }\n"

@@ -169,6 +169,15 @@ def main(argv=None):
     r = sub.add_parser("run", help="run main() with every contract checked")
     r.add_argument("file")
     r.add_argument("--fuel", type=int, default=DEFAULT_FUEL, help=f"most steps the run may take (default {DEFAULT_FUEL:,})")
+    cl = sub.add_parser("call", help="call one function on given inputs with every contract checked; one JSON "
+                                     "line per input (for checking your code against a reference)")
+    cl.add_argument("file")
+    cl.add_argument("fn")
+    cl.add_argument("args", nargs="*", help="each a JSON array of arguments, e.g. '[[1, 2, 3], 5]'")
+    cl.add_argument("--cases", help="a file (or - for stdin) with one input per line: a JSON array of arguments, "
+                                    "or {\"args\": [...], \"expect\": value}")
+    cl.add_argument("--fuel", type=int, default=DEFAULT_FUEL, help=f"most steps per input (default {DEFAULT_FUEL:,})")
+    cl.add_argument("--failures-only", action="store_true", help="print only inputs that stopped or mismatched")
     t = sub.add_parser("test", help="property-test one function")
     t.add_argument("file")
     t.add_argument("fn")
@@ -282,6 +291,9 @@ def main(argv=None):
             print(f"stopped: {v}", file=sys.stderr)
             return 1
 
+    if args.cmd == "call":
+        return run_call(prog, args)
+
     if args.cmd == "test":
         fn = prog.fns.get(args.fn)
         if fn is None or fn.status == "pure":
@@ -350,3 +362,65 @@ def main(argv=None):
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+def run_call(prog, args) -> int:
+    """`yor call F.yor NAME [ARGS...] [--cases FILE]`: run NAME on each input with
+    every contract checked and print one JSON object per input:
+      {"case": k, "ok": true, "result": v}                       it returned v
+      {"case": k, "ok": false, "stopped": "precondition", ...}   a check failed (loudly)
+    With "expect" in an input, also "match": true/false. Exit 1 if any input
+    mismatched its expect; stopped runs count as mismatches only when an expect
+    is given (write "expect": "stop" for an input that must be refused)."""
+    fn = prog.fns.get(args.fn)
+    if fn is None:
+        print(json.dumps({"error": f"no function named '{args.fn}'"}))
+        return 2
+    cases = []
+    for a in args.args:
+        cases.append({"args": json.loads(a)})
+    if args.cases:
+        fh = sys.stdin if args.cases == "-" else open(args.cases)
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            c = json.loads(line)
+            cases.append(c if isinstance(c, dict) else {"args": c})
+    n_ret = n_stop = n_bad = 0
+    for k, c in enumerate(cases):
+        a = c["args"]
+        if not isinstance(a, list) or len(a) != len(fn.params):
+            out = {"case": k, "ok": False, "stopped": "bad input",
+                   "message": f"{args.fn} takes {len(fn.params)} arguments; give them as a JSON array"}
+            print(json.dumps(out))
+            n_bad += 1
+            continue
+        out = {"case": k}
+        try:
+            v = Interp(prog, fuel=args.fuel).call(args.fn, a)
+            out.update(ok=True, result=v)
+            n_ret += 1
+        except Violation as e:
+            out.update(ok=False, stopped=e.kind, line=e.line, message=str(e))
+            n_stop += 1
+        except OutOfFuel as e:
+            out.update(ok=False, stopped="out of fuel", message=str(e) or f"more than {args.fuel:,} steps")
+            n_stop += 1
+        except RecursionError:
+            out.update(ok=False, stopped="too deep", message="calls nested too deeply for the interpreter")
+            n_stop += 1
+        if "expect" in c:
+            exp = c["expect"]
+            out["match"] = (not out["ok"]) if exp == "stop" else (out["ok"] and out["result"] == exp
+                                                                  and type(out["result"]) is type(exp))
+            if not out["match"]:
+                out["args"], out["expect"] = a, exp
+                n_bad += 1
+        if not args.failures_only or not out["ok"] or out.get("match") is False:
+            if "args" not in out and len(json.dumps(a)) <= 300:
+                out["args"] = a
+            print(json.dumps(out, default=_jsonable))
+    print(f"{len(cases)} inputs: {n_ret} returned, {n_stop} stopped by a check"
+          + (f", {n_bad} did not match their expect" if any("expect" in c for c in cases) else ""), file=sys.stderr)
+    return 1 if n_bad else 0

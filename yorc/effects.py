@@ -33,7 +33,8 @@ caller's).
 `io` after a signature and `bound steps <= e` / `bound depth <= e` are the
 older spellings and mean the same entries. Without an effects clause a
 function gets the row its claim implies: a draft may panic and diverge
-(nothing is checked), every other claim promises neither.
+(nothing is checked; that holds even when it declares a row without them),
+every other claim promises neither.
 """
 from __future__ import annotations
 
@@ -48,11 +49,14 @@ def apply_defaults(fn: Fn):
     if fn.status == "pure":
         fn.panic = fn.diverge = fn.leak = False
         return
-    draft = fn.status == "draft" and not fn.effects_declared
+    if fn.status == "draft":
+        # nothing in a draft is checked, so its row always includes panic and
+        # diverge; listing them (or leaving them out) changes nothing
+        fn.panic = fn.diverge = True
     if fn.panic is None:
-        fn.panic = draft
+        fn.panic = False
     if fn.diverge is None:
-        fn.diverge = draft
+        fn.diverge = False
     if fn.leak is None:
         fn.leak = False
 

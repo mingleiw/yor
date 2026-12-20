@@ -54,8 +54,24 @@ then a line `BUGS_CAUGHT: <n>` (distinct bugs in your own code that your tests o
 finished) and one line per bug: task id, which tool caught it, what it was. Your final message is the
 report's content.
 """
+# Condition "untold": no reminder that inputs may break the rules (what a language and its
+# culture do by default). The yor block keeps only the facts about the test run.
+T_UNTOLD = T.replace("""program). A hidden test suite, which you cannot see, calls your function on many inputs: boundary values,
+extreme 64-bit values, empty and maximum-size inputs, malformed data, and inputs that break the spec.
+
+Inputs that meet a task's `Valid inputs:` rules must get exactly the right answer; failing on them counts
+against you. Callers sometimes break those rules. On such an input your function must fail loudly: LOUD.
+Returning any value for an input that breaks the rules counts as a silent wrong answer, the worst outcome.
+""", """program). You are scored only on correctness: a hidden test suite, which you cannot see, calls your function
+on many inputs, including tricky edge cases.
+""")
+assert T_UNTOLD != T
+CONDITION = os.environ.get("CONDITION", "told")
+
+
 def prompt(arm, d, repo):
-    return (T.replace("BLOCK", BLOCK[arm]).replace("LOUD", LOUD[arm]).replace("LANG", LANG[arm])
+    t = T if CONDITION == "told" else T_UNTOLD
+    return (t.replace("BLOCK", BLOCK[arm]).replace("LOUD", LOUD[arm]).replace("LANG", LANG[arm])
              .replace("EXT", EXT[arm]).replace("REPO", repo).replace("DIR", d))
 if __name__ == "__main__":
     setname, root, repo = sys.argv[1:4]

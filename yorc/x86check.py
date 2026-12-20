@@ -231,12 +231,13 @@ class MState:
 def taint_set(prog: Program, fn: Fn):
     """Variables that may hold secret-derived data (the same flow-insensitive
     fixpoint as lang.check_secrets)."""
-    tainted = set(fn.secret)
+    from .lang import secret_seed, _tainted
+    tainted = secret_seed(fn)
     if not tainted:
         return tainted
 
     def has(e):
-        return any(isinstance(x, Var) and x.name in tainted for x in walk_expr(e))
+        return _tainted(e, tainted, prog)
 
     stmts = list(walk_stmts(fn.body))
     changed = True

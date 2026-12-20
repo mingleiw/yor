@@ -72,7 +72,9 @@ function with parameters and no `requires`.
 ### Trying inputs: `call`
 
 `call F.yor NAME '[arg1, arg2]' ...` runs one function on each JSON array of
-arguments, with every contract checked, and prints one JSON line per input:
+arguments, with every contract checked (as `run` does, loop invariants are
+checked at loop entry, at exit and at passes 1, 2, 4, 8, ...; `next`, `test`
+and `done` check them at every pass), and prints one JSON line per input:
 `{"ok": true, "result": ...}` or `{"ok": false, "stopped": "precondition", ...}`.
 No `main()` and no file per test: to check your code against a reference,
 write the inputs (with `"expect"` from your reference) one per line and pipe
@@ -263,7 +265,11 @@ caller's row must include its callees' `panic`, `diverge` and `io` (and
 `leak` when it passes them a secret). `effects { }` and no clause mean the
 same for a `proved fn`: it never panics and always terminates. `io` right
 after the signature and `bound steps <= e` are older spellings. Secret
-parameters are written `k: secret i64`. `io`, `effects`, `steps`, `then`
+parameters are written `k: secret i64` or `s: secret [int]`. The length of a
+secret array is public (loop over `len(s)`, compare lengths); its elements
+are not. To turn a secret condition into a value without a branch, select
+between literals or variables: `return if eq then 1 else 0;`. A failed
+check never shows a secret's value in its message. `io`, `effects`, `steps`, `then`
 and the other entry names are ordinary names outside a signature.
 
 ## Reading a verdict

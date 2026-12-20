@@ -154,6 +154,33 @@ def coll_op(op, c, k):
     return out
 
 
+_SECRET_CACHE = {}
+
+
+def _secret_names(fn):
+    if fn is None or not getattr(fn, "secret", None) or getattr(fn, "leak", False):
+        return frozenset()
+    hit = _SECRET_CACHE.get(id(fn))
+    if hit is not None and hit[0] is fn:
+        return hit[1]
+    from .lang import secret_seed, _tainted, walk_stmts, Let, Assign, AssignIndex, AssignPath
+    t = secret_seed(fn)
+    stmts = list(walk_stmts(fn.body or []))
+    changed = True
+    while changed:
+        changed = False
+        for st in stmts:
+            if isinstance(st, (Let, Assign, AssignIndex, AssignPath)) and st.name not in t:
+                parts = [st.value] + ([st.idx] if isinstance(st, AssignIndex) else []) + (
+                    [p for p in st.path if not isinstance(p, str)] if isinstance(st, AssignPath) else [])
+                if any(_tainted(x, t, None) for x in parts):
+                    t.add(st.name)
+                    changed = True
+    names = frozenset(t)
+    _SECRET_CACHE[id(fn)] = (fn, names)
+    return names
+
+
 def render(v):
     if isinstance(v, bool):
         return "true" if v else "false"
@@ -274,6 +301,11 @@ def mark_spec(prog):
 
 class TreeInterp:
     no_invariants = False       # set to run with every contract but loop invariants checked
+    # "all": check loop invariants before every iteration (test, done, next, mutation testing).
+    # "sparse": check them before iterations 0, 1, 2, 4, 8, ... and when the loop exits (run, call): a
+    # quantified invariant costs O(len) to check, so checking it every time would turn a linear loop into a
+    # quadratic one in production; sparse checking costs O(len * log(iterations)).
+    invariant_checks = "all"
 
     """The reference interpreter: walks the AST directly. `Interp` below
     runs the same semantics from closures compiled once per node, and
@@ -329,7 +361,7 @@ class TreeInterp:
         if self.check:
             for c in fn.requires:
                 if not self.ev(c.expr, env, fn):
-                    raise Violation("precondition", fn.name, c.line, f"requires {c.text} is false for {self.fmt(env)}")
+                    raise Violation("precondition", fn.name, c.line, f"requires {c.text} is false for {self.fmt(env, fn)}")
         return self._call_body(fn, env)
 
     def _pure(self, fn, name, args):
@@ -340,7 +372,7 @@ class TreeInterp:
             for c in fn.requires:
                 if not self.ev(c.expr, env, fn):
                     raise Violation("precondition", fn.name, c.line,
-                                    f"requires {c.text} is false for {self.fmt(env)}")
+                                    f"requires {c.text} is false for {self.fmt(env, fn)}")
         if self.pdepth >= PURE_DEPTH:
             raise OutOfFuel(f"recursion too deep in pure '{name}' (more than {PURE_DEPTH} nested calls)")
         self.pdepth += 1
@@ -368,7 +400,7 @@ class TreeInterp:
                 for c in fn.ensures:
                     if not self.ev(c.expr, renv, fn):
                         raise Violation("postcondition", fn.name, c.line,
-                                        f"ensures {c.text} is false for {self.fmt(env)}, result = {render(value)}")
+                                        f"ensures {c.text} is false for {self.fmt(env, fn)}, result = {render(value)}")
                 if fn.bound_steps is not None and not self.steps[-1] <= self.ev(fn.bound_steps, env, fn):
                     raise Violation("steps bound", fn.name, fn.line,
                                     f"took {self.steps[-1]} steps, bound is {self.ev(fn.bound_steps, env, fn)}")
@@ -391,8 +423,13 @@ class TreeInterp:
         pass
 
     @staticmethod
-    def fmt(env):
-        return ", ".join(f"{k} = {render(v)}" for k, v in env.items() if not k.startswith("\0"))
+    def fmt(env, fn=None):
+        """Values for an error message. Secret parameters, and variables that
+        hold data derived from them, are never shown (unless the function's
+        effects allow `leak`): a failed check must not reveal a secret."""
+        hidden = _secret_names(fn)
+        return ", ".join(f"{k} = <secret>" if k in hidden else f"{k} = {render(v)}"
+                         for k, v in env.items() if not k.startswith("\0"))
 
     def block(self, stmts, env, fn):
         for s in stmts:
@@ -429,14 +466,18 @@ class TreeInterp:
             self.block(s.then if c else s.els, env, fn)
         elif isinstance(s, While):
             prev = None
+            k = 0
+            sparse = self.invariant_checks == "sparse"
             while True:
                 self.tick()
                 self.on_loop_head(s, env, fn)
-                if self.check and not self.no_invariants:
+                go = self.ev(s.cond, env, fn) if sparse else None
+                if self.check and not self.no_invariants and (not sparse or not go or k & (k - 1) == 0):
                     for inv in s.invariants:
                         if not self.ev(inv, env, fn):
-                            raise Violation("loop invariant", fn.name, s.line, f"invariant fails with {self.fmt(env)}")
-                if not self.ev(s.cond, env, fn):
+                            raise Violation("loop invariant", fn.name, s.line, f"invariant fails with {self.fmt(env, fn)}")
+                k += 1
+                if not (go if sparse else self.ev(s.cond, env, fn)):
                     break
                 if self.check and s.decreases is not None:
                     m = self.ev(s.decreases, env, fn)
@@ -451,7 +492,7 @@ class TreeInterp:
             raise _Return(None if s.value is None else self.ev(s.value, env, fn))
         elif isinstance(s, Assert):
             if self.check and not self.ev(s.cond, env, fn):
-                raise Violation("assertion", fn.name, s.line, f"assert fails with {self.fmt(env)}")
+                raise Violation("assertion", fn.name, s.line, f"assert fails with {self.fmt(env, fn)}")
         elif isinstance(s, Print):
             v = self.ev(s.value, env, fn)
             self.out.append(text_of(v) if s.text else self.render(v))
@@ -548,7 +589,7 @@ class TreeInterp:
         if isinstance(e, ArrRepeat):
             n = self.ev(e.count, env, fn)
             if n < 0:
-                raise Violation("negative array length", fn.name, e.line, f"length {n}")
+                raise Violation("negative array length", fn.name, e.line, (f"length {n}" if not _secret_names(fn) else "negative length"))
             self.alloc(n, fn, e.line)
             v = self.ev(e.value, env, fn)
             charge(self, n, v)
@@ -563,7 +604,7 @@ class TreeInterp:
 
     def wrap(self, v, e, fn):
         if e.ty == I64 and not getattr(e, "_math", False) and not I64_MIN <= v <= I64_MAX:
-            raise Violation("i64 overflow", fn.name, e.line, f"value {v} does not fit in i64")
+            raise Violation("i64 overflow", fn.name, e.line, (f"value {v} does not fit in i64" if not _secret_names(fn) else "a value does not fit in i64"))
         return v
 
 
@@ -605,7 +646,7 @@ def _cblock(stmts):
 
 
 def _ovf(e, v, fn):
-    raise Violation("i64 overflow", fn.name, e.line, f"value {v} does not fit in i64")
+    raise Violation("i64 overflow", fn.name, e.line, (f"value {v} does not fit in i64" if not _secret_names(fn) else "a value does not fit in i64"))
 
 
 def _compile_expr(e):
@@ -743,7 +784,7 @@ def _compile_expr(e):
         def rep(it, env, fn):
             n = gc(it, env, fn)
             if n < 0:
-                raise Violation("negative array length", fn.name, e.line, f"length {n}")
+                raise Violation("negative array length", fn.name, e.line, (f"length {n}" if not _secret_names(fn) else "negative length"))
             it.alloc(n, fn, e.line)
             v = gv(it, env, fn)
             charge(it, n, v)
@@ -822,13 +863,17 @@ def _compile_stmt(s):
         def loop(it, env, fn):
             _fuel(it)
             prev = None
+            k = 0
+            sparse = it.invariant_checks == "sparse"
             while True:
                 _fuel(it)
-                if it.check and not it.no_invariants:
+                go = gc(it, env, fn) if sparse else None
+                if it.check and not it.no_invariants and (not sparse or not go or k & (k - 1) == 0):
                     for inv in invs:
                         if not inv(it, env, fn):
-                            raise Violation("loop invariant", fn.name, line, f"invariant fails with {it.fmt(env)}")
-                if not gc(it, env, fn):
+                            raise Violation("loop invariant", fn.name, line, f"invariant fails with {it.fmt(env, fn)}")
+                k += 1
+                if not (go if sparse else gc(it, env, fn)):
                     break
                 if it.check and gd is not None:
                     m = gd(it, env, fn)
@@ -854,7 +899,7 @@ def _compile_stmt(s):
         def asr(it, env, fn):
             _fuel(it)
             if it.check and not gc(it, env, fn):
-                raise Violation("assertion", fn.name, line, f"assert fails with {it.fmt(env)}")
+                raise Violation("assertion", fn.name, line, f"assert fails with {it.fmt(env, fn)}")
         return asr
     if isinstance(s, Print):
         gv, as_text = _cx(s.value), s.text

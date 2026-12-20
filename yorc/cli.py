@@ -282,6 +282,7 @@ def main(argv=None):
             print("no main() to run", file=sys.stderr)
             return 2
         it = Interp(prog, fuel=args.fuel)
+        it.invariant_checks = "sparse"      # production run: loops stay linear (see interp.TreeInterp)
         try:
             it.call("main", [])
             print("\n".join(it.out))
@@ -398,7 +399,9 @@ def run_call(prog, args) -> int:
             continue
         out = {"case": k}
         try:
-            v = Interp(prog, fuel=args.fuel).call(args.fn, a)
+            ci = Interp(prog, fuel=args.fuel)
+            ci.invariant_checks = "sparse"   # as `run`: invariants at loop entry, exit and iterations 1, 2, 4, ...
+            v = ci.call(args.fn, a)
             out.update(ok=True, result=v)
             n_ret += 1
         except Violation as e:

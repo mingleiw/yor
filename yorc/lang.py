@@ -1765,7 +1765,7 @@ def check_secrets(prog: Program, fn: Fn):
     at the machine level."""
     if fn.leak:
         return          # the effect row allows leaking; callers must allow it too (effects.py)
-    tainted = set(fn.secret)
+    tainted = secret_seed(fn)
     stmts = list(walk_stmts(fn.body))
     changed = True
     while changed:                       # flow-insensitive fixpoint
@@ -1804,7 +1804,7 @@ def check_secrets(prog: Program, fn: Fn):
                 if (isinstance(e, Binary) and e.op == "in" and _tainted(e.left, tainted, prog)) or \
                         (isinstance(e, CollOp) and _tainted(e.key, tainted, prog)):
                     raise YorError(f"'{fn.name}' looks up a secret key; that leaks it through memory access", e.line)
-                if isinstance(e, Cond) and _tainted(e.cond, tainted, prog):
+                if isinstance(e, Cond) and _tainted(e.cond, tainted, prog) and not (_select_arm(e.then) and _select_arm(e.els)):
                     raise YorError(f"'{fn.name}' picks a value by a secret condition, which is a branch", e.line)
                 if isinstance(e, Call) and prog.fns[e.name].status == "pure":
                     callee = prog.fns[e.name]
@@ -1831,8 +1831,41 @@ def check_secrets(prog: Program, fn: Fn):
             raise YorError(f"'{fn.name}' writes an array at a secret index", s.line)
 
 
+def _select_arm(e) -> bool:
+    """An arm of a constant-time select: a literal or a variable read. `if c then 1 else 0` on a secret c does
+    the same work either way (the result stays secret); arms that compute or index are a branch."""
+    if isinstance(e, Unary) and e.op == "-":
+        e = e.arg
+    return isinstance(e, (IntLit, BoolLit, Var))
+
+
+class _Taint(set):
+    publen: frozenset = frozenset()
+
+
+def secret_seed(fn):
+    """The secret parameters, as the start of the taint fixpoint. The lengths
+    of secret array parameters are public (parameters are read-only)."""
+    t = _Taint(fn.secret)
+    t.publen = frozenset(p for p, ty in fn.params if p in fn.secret and str(ty).startswith("["))
+    return t
+
+
 def _tainted(e, tainted, prog) -> bool:
-    for x in walk_expr(e):
-        if isinstance(x, Var) and x.name in tainted:
-            return True
+    """Does e depend on a secret? The length of an array is public (where a
+    block is and how long it is are public at the machine level too, see
+    x86check.setup_twin), so `len(s)` of a secret array `s` is not secret;
+    its elements are."""
+    if isinstance(e, Len) and isinstance(e.arr, Var) and e.arr.name in getattr(tainted, "publen", ()):
+        return False
+    if isinstance(e, Var):
+        return e.name in tainted
+    for v in vars(e).values():
+        if isinstance(v, Expr):
+            if _tainted(v, tainted, prog):
+                return True
+        elif isinstance(v, list):
+            for x in v:
+                if isinstance(x, Expr) and _tainted(x, tainted, prog):
+                    return True
     return False

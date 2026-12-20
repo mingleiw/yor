@@ -106,9 +106,14 @@ proved fn clamp(x: int, lo: int, hi: int) -> int
         self.assertTrue(all(Y.z3_answer(v["smt"], 10000) == "unsat" for v in vcs))
 
     def test_secret_condition_is_a_branch(self):
+        # arms that compute or index are a branch on the secret
         with self.assertRaises(YorError) as cm:
-            parse("proved fn f(k: secret i64) -> i64 { return if k > 0 then 1 else 0; }")
+            parse("proved fn f(k: secret i64) -> i64 { return if k > 0 then k + 1 else 0; }")
         self.assertIn("secret", str(cm.exception))
+
+    def test_secret_select_of_constants_is_allowed(self):
+        # a select between literals (or variable reads) does the same work either way
+        parse("proved fn f(k: secret i64) -> i64 { return if k > 0 then 1 else 0; }")
 
     def test_build_refuses_it_clearly(self):
         prog = parse("proved fn f(x: int) -> int ensures result >= 0 { return if x > 0 then x else 0; }")

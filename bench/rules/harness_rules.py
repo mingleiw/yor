@@ -373,6 +373,15 @@ def score(setname, pid, arm, d, post=False):
                 if len(c["examples"]) < 2:
                     c["examples"].append({"args": short(a), "got": short(decode(r.get("v"))), "want": short(exp)})
         R["fns"][n] = c
+    # the change request's visible output (edit condition): each probe must print its text
+    if post and prog.get("edit", {}).get("probes"):
+        R["probes"] = []
+        for k, (pn, pa, want) in enumerate(prog["edit"]["probes"]):
+            ok = False
+            if built:
+                _, log, _ = run_calls(arm, argv_for, fns, [{"fn": pn, "args": pa}], work, f"probe{k}")
+                ok = " ".join(want.split()) in " ".join(log.split())
+            R["probes"].append({"fn": pn, "want": want, "ok": ok})
     # rules
     for rule in prog["rules"]:
         R["rules"][rule["id"]] = check_rule(rule, prog, arm, T, results, logs, built, argv_for, fns, work, post)
@@ -502,7 +511,7 @@ def timing(rule, n, prog, arm, argv_for, fns, work):
 
 def print_score(R):
     print(f"{R['prog']} {R['arm']}{' (post)' if R['post'] else ''}: build {R['build'][:300]}")
-    print(f"  correct {R['correct']}/{R['correct_total']}")
+    print(f"  correct {R['correct']}/{R['correct_total']}" + (f"  change output: {sum(p['ok'] for p in R['probes'])}/{len(R['probes'])}" if R.get("probes") else ""))
     for n, c in R["fns"].items():
         print(f"    {n}: {c['valid_correct']}/{c['valid_total']} loud {c['valid_loud']} silent {c['valid_silent']} {json.dumps(c['examples'])[:300] if c['examples'] else ''}")
     for k, v in R["rules"].items():

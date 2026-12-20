@@ -306,6 +306,7 @@ class TreeInterp:
     # quantified invariant costs O(len) to check, so checking it every time would turn a linear loop into a
     # quadratic one in production; sparse checking costs O(len * log(iterations)).
     invariant_checks = "all"
+    ct = 0          # > 0 while running a function with secret parameters (constant-time contract checks)
 
     """The reference interpreter: walks the AST directly. `Interp` below
     runs the same semantics from closures compiled once per node, and
@@ -358,11 +359,18 @@ class TreeInterp:
             return self._pure(fn, name, args)
         args = [vcopy(a) for a in args]
         env = {p: a for (p, _), a in zip(fn.params, args)}
-        if self.check:
-            for c in fn.requires:
-                if not self.ev(c.expr, env, fn):
-                    raise Violation("precondition", fn.name, c.line, f"requires {c.text} is false for {self.fmt(env, fn)}")
-        return self._call_body(fn, env)
+        # In a function with secret parameters, run-time checks of contracts must not reveal the secret
+        # through timing: quantifiers then visit every index instead of stopping at the first false one.
+        ct = bool(_secret_names(fn))
+        self.ct += ct
+        try:
+            if self.check:
+                for c in fn.requires:
+                    if not self.ev(c.expr, env, fn):
+                        raise Violation("precondition", fn.name, c.line, f"requires {c.text} is false for {self.fmt(env, fn)}")
+            return self._call_body(fn, env)
+        finally:
+            self.ct -= ct
 
     def _pure(self, fn, name, args):
         env = {p: a for (p, _), a in zip(fn.params, args)}
@@ -575,15 +583,20 @@ class TreeInterp:
         if isinstance(e, Quant):
             lo, hi = self.ev(e.lo, env, fn), self.ev(e.hi, env, fn)
             inner = dict(env)
+            acc = e.kind == "forall"
             for k in range(lo, hi):
                 self.tick()
                 inner[e.var] = k
                 v = bool(self.ev(e.body, inner, fn))
                 if e.kind == "forall" and not v:
-                    return False
+                    if not self.ct:
+                        return False
+                    acc = False
                 if e.kind == "exists" and v:
-                    return True
-            return e.kind == "forall"
+                    if not self.ct:
+                        return True
+                    acc = True
+            return acc
         if isinstance(e, ArrLit):
             return [vcopy(self.ev(x, env, fn)) for x in e.elems]
         if isinstance(e, ArrRepeat):
@@ -765,15 +778,20 @@ def _compile_expr(e):
         def q(it, env, fn):
             lo, hi = glo(it, env, fn), ghi(it, env, fn)
             inner = dict(env)
+            acc = forall
             for k in range(lo, hi):
                 _fuel(it)
                 inner[var] = k
                 v = bool(body(it, inner, fn))
                 if forall and not v:
-                    return False
+                    if not it.ct:
+                        return False
+                    acc = False
                 if not forall and v:
-                    return True
-            return forall
+                    if not it.ct:
+                        return True
+                    acc = True
+            return acc
         return q
     if isinstance(e, ArrLit):
         gs = [_cx(x) for x in e.elems]

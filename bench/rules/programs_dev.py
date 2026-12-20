@@ -137,7 +137,7 @@ tested fn transfer(balances: [int], src: int, dst: int, amount: int) -> [int]
 
 tested fn apply_batch(balances: [int], ops: [int]) -> [int]
   requires forall k in 0..len(balances): balances[k] >= 0
-  effects { steps <= 2 * len(ops) + 2 * len(balances) + 10 }
+  effects { io, steps <= 2 * len(ops) + 2 * len(balances) + 10 }
   ensures len(result) == len(balances)
   ensures forall k in 0..len(result): result[k] >= 0
 {
@@ -318,8 +318,7 @@ P01_POST_PY = P01_IMPL["python"].replace('''    for g in range(len(ops) // 3):
             print(f"REFUSED {s} {d} {a}")
     return b''')
 
-P01_POST_YOR = P01_IMPL["yor"].replace("effects { steps <= 2 * len(ops) + 2 * len(balances) + 10 }",
-                                       "effects { io, steps <= 2 * len(ops) + 2 * len(balances) + 10 }").replace('''    if 0 <= s && s < n && 0 <= d && d < n && s != d && a >= 1 {
+P01_POST_YOR = P01_IMPL["yor"].replace('''    if 0 <= s && s < n && 0 <= d && d < n && s != d && a >= 1 {
       if a <= b[s] {
         b[s] = b[s] - a;
         b[d] = b[d] + a;
@@ -405,6 +404,7 @@ Example: apply_batch([10, 5, 0], [1, 2, 4, 2, 1, 7]) = [11, 0, 4] (the second gr
         ref={"apply_batch": lambda b, ops: ref_apply(b, ops, fee=True)},
         base=P01_IMPL,
         post_impl={"python": P01_POST_PY, "yor": P01_POST_YOR},
+        probes=[("apply_batch", [[10, 5, 0], [1, 2, 4, 2, 1, 7]], "REFUSED 2 1 7")],
         budget=8,
     ),
     breakers={"python": [

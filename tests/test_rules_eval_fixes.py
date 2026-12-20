@@ -86,3 +86,35 @@ fn g(n: int) -> int requires n >= 0 {
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConstantTimeContracts(unittest.TestCase):
+    def test_quantifier_visits_every_index_in_secret_fn(self):
+        src = """
+fn eq(s: secret [int], g: [int]) -> bool
+  requires len(s) == len(g)
+  ensures result == (forall k in 0..len(s): s[k] == g[k])
+{
+  let d: int = 0;
+  for i in 0..len(s) { d = d + (if s[i] == g[i] then 0 else 1); }
+  return d == 0;
+}
+fn pub_eq(s: [int], g: [int]) -> bool
+  requires len(s) == len(g)
+  ensures result == (forall k in 0..len(s): s[k] == g[k])
+{
+  let d: int = 0;
+  for i in 0..len(s) { d = d + (if s[i] == g[i] then 0 else 1); }
+  return d == 0;
+}
+"""
+        prog = parse(src)
+        def cost(name, pos):
+            g = [0] * 50
+            g[pos] = 1
+            it = Interp(prog, fuel=10 ** 7)
+            f0 = it.fuel
+            it.call(name, [[0] * 50, g])
+            return f0 - it.fuel
+        self.assertEqual(cost("eq", 0), cost("eq", 49))          # secret: same work wherever the mismatch is
+        self.assertLess(cost("pub_eq", 0), cost("pub_eq", 49))   # public: may stop early

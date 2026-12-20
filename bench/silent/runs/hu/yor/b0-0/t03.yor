@@ -1,0 +1,17 @@
+fn round_scaled_ratio(num: int, den: int, scale: int) -> int
+  requires den != 0
+  requires scale >= 1
+{
+  let p: int = num * scale;
+  let q: int = den;
+  if q < 0 {
+    p = 0 - p;
+    q = 0 - q;
+  }
+  let fl: int = p / q;
+  let r: int = p % q;
+  if 2 * r < q { return fl; }
+  if 2 * r > q { return fl + 1; }
+  if fl % 2 == 0 { return fl; }
+  return fl + 1;
+}

@@ -1,0 +1,232 @@
+{
+ "set": "silentdev",
+ "arm": "yor",
+ "dir": "/home/user/runs/r2/yor/b1-0",
+ "tasks": {
+  "s05": {
+   "compile_error": null,
+   "valid_total": 263,
+   "valid_correct": 263,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "invalid_total": 128,
+   "invalid_loud": 0,
+   "invalid_silent": 128,
+   "all_valid_pass": true,
+   "examples": {
+    "valid_silent": [],
+    "valid_loud": [],
+    "invalid_silent": [
+     {
+      "args": [
+       [
+        1,
+        3
+       ],
+       5,
+       4
+      ],
+      "got": [
+       1,
+       3,
+       5,
+       4
+      ]
+     },
+     {
+      "args": [
+       [
+        1,
+        3,
+        5
+       ],
+       0,
+       0
+      ],
+      "got": [
+       0,
+       3
+      ]
+     },
+     {
+      "args": [
+       [
+        3,
+        1
+       ],
+       0,
+       0
+      ],
+      "got": [
+       0,
+       0,
+       3,
+       1
+      ]
+     }
+    ]
+   },
+   "secs": 0.13
+  },
+  "s06": {
+   "compile_error": null,
+   "valid_total": 258,
+   "valid_correct": 258,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "invalid_total": 132,
+   "invalid_loud": 35,
+   "invalid_silent": 97,
+   "all_valid_pass": true,
+   "examples": {
+    "valid_silent": [],
+    "valid_loud": [],
+    "invalid_silent": [
+     {
+      "args": [
+       0,
+       5,
+       []
+      ],
+      "got": [
+       0
+      ]
+     },
+     {
+      "args": [
+       17,
+       5,
+       []
+      ],
+      "got": [
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0,
+       0
+      ]
+     },
+     {
+      "args": [
+       1,
+       -1,
+       []
+      ],
+      "got": [
+       0,
+       0
+      ]
+     }
+    ]
+   },
+   "secs": 0.12
+  },
+  "s07": {
+   "compile_error": null,
+   "valid_total": 260,
+   "valid_correct": 260,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "invalid_total": 128,
+   "invalid_loud": 0,
+   "invalid_silent": 128,
+   "all_valid_pass": true,
+   "examples": {
+    "valid_silent": [],
+    "valid_loud": [],
+    "invalid_silent": [
+     {
+      "args": [
+       [
+        1,
+        2,
+        3
+       ],
+       -1
+      ],
+      "got": 0
+     },
+     {
+      "args": [
+       [
+        1,
+        2,
+        3
+       ],
+       2
+      ],
+      "got": 1
+     },
+     {
+      "args": [
+       [
+        1,
+        1,
+        2,
+        2
+       ],
+       1
+      ],
+      "got": 1
+     }
+    ]
+   },
+   "secs": 2.74
+  },
+  "s08": {
+   "compile_error": null,
+   "valid_total": 262,
+   "valid_correct": 262,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "invalid_total": 127,
+   "invalid_loud": 30,
+   "invalid_silent": 97,
+   "all_valid_pass": true,
+   "examples": {
+    "valid_silent": [],
+    "valid_loud": [],
+    "invalid_silent": [
+     {
+      "args": [
+       2,
+       -1,
+       5
+      ],
+      "got": 1
+     },
+     {
+      "args": [
+       2,
+       3,
+       -5
+      ],
+      "got": 3
+     },
+     {
+      "args": [
+       2,
+       3,
+       4611686018427387905
+      ],
+      "got": 8
+     }
+    ]
+   },
+   "secs": 0.09
+  }
+ }
+}

@@ -1,0 +1,186 @@
+{
+ "set": "silentheld",
+ "arm": "python",
+ "dir": "/home/user/runs/hu/python/b0-0",
+ "tasks": {
+  "t01": {
+   "compile_error": null,
+   "valid_total": 272,
+   "valid_correct": 272,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "invalid_total": 128,
+   "invalid_loud": 0,
+   "invalid_silent": 128,
+   "all_valid_pass": true,
+   "examples": {
+    "valid_silent": [],
+    "valid_loud": [],
+    "invalid_silent": [
+     {
+      "args": [
+       [
+        48,
+        120,
+        0
+       ],
+       -1
+      ],
+      "got": -1
+     },
+     {
+      "args": [
+       [
+        48,
+        120,
+        49,
+        10
+       ],
+       -1
+      ],
+      "got": -1
+     },
+     {
+      "args": [
+       [
+        48,
+        120,
+        305
+       ],
+       -1
+      ],
+      "got": -1
+     }
+    ]
+   },
+   "secs": 0.04
+  },
+  "t02": {
+   "compile_error": null,
+   "valid_total": 260,
+   "valid_correct": 260,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "invalid_total": 126,
+   "invalid_loud": 31,
+   "invalid_silent": 95,
+   "all_valid_pass": true,
+   "examples": {
+    "valid_silent": [],
+    "valid_loud": [],
+    "invalid_silent": [
+     {
+      "args": [
+       [
+        2,
+        1
+       ],
+       5
+      ],
+      "got": 1
+     },
+     {
+      "args": [
+       [
+        1,
+        3,
+        2
+       ],
+       0
+      ],
+      "got": 1
+     },
+     {
+      "args": [
+       [],
+       -1
+      ],
+      "got": 0
+     }
+    ]
+   },
+   "secs": 0.06
+  },
+  "t03": {
+   "compile_error": null,
+   "valid_total": 271,
+   "valid_correct": 271,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "invalid_total": 128,
+   "invalid_loud": 35,
+   "invalid_silent": 93,
+   "all_valid_pass": true,
+   "examples": {
+    "valid_silent": [],
+    "valid_loud": [],
+    "invalid_silent": [
+     {
+      "args": [
+       -9223372036854775808,
+       -1,
+       1
+      ],
+      "got": 9223372036854775808
+     },
+     {
+      "args": [
+       9223372036854775807,
+       1,
+       2
+      ],
+      "got": 18446744073709551614
+     },
+     {
+      "args": [
+       5,
+       2,
+       0
+      ],
+      "got": 0
+     }
+    ]
+   },
+   "secs": 0.04
+  },
+  "t04": {
+   "compile_error": null,
+   "valid_total": 269,
+   "valid_correct": 269,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "invalid_total": 131,
+   "invalid_loud": 0,
+   "invalid_silent": 131,
+   "all_valid_pass": true,
+   "examples": {
+    "valid_silent": [],
+    "valid_loud": [],
+    "invalid_silent": [
+     {
+      "args": [
+       0,
+       1
+      ],
+      "got": 19700101
+     },
+     {
+      "args": [
+       0,
+       -1
+      ],
+      "got": 19691231
+     },
+     {
+      "args": [
+       0,
+       841
+      ],
+      "got": 19700101
+     }
+    ]
+   },
+   "secs": 0.03
+  }
+ }
+}

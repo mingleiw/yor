@@ -1,0 +1,22 @@
+fn round_scaled_ratio(num: int, den: int, scale: int) -> int
+  requires den != 0
+  requires scale >= 1
+{
+  let p: int = num * scale;
+  let q: int = den;
+  if q < 0 {
+    p = 0 - p;
+    q = 0 - q;
+  }
+  let fl: int = p / q;
+  let r: int = p % q;
+  let res: int = fl;
+  if 2 * r > q {
+    res = fl + 1;
+  } else if 2 * r == q {
+    if fl % 2 != 0 { res = fl + 1; }
+  }
+  if res < -9223372036854775807 - 1 { panic("rounded result below signed 64-bit range"); }
+  if res > 9223372036854775807 { panic("rounded result above signed 64-bit range"); }
+  return res;
+}

@@ -1,0 +1,50 @@
+// Task t07: permille percentile with exact floor interpolation.
+fn percentile_permille(xs: [int], q: int) -> int
+  requires 1 <= len(xs) && len(xs) <= 10000
+  requires 0 <= q && q <= 1000
+  requires forall i in 0..len(xs): -9223372036854775808 <= xs[i] && xs[i] <= 9223372036854775807
+{
+  let n: int = len(xs);
+  let a: [int] = xs;
+  let tmp: [int] = [0; n];
+  let w: int = 1;
+  let lo: int = 0;
+  let mid: int = 0;
+  let hi: int = 0;
+  let p: int = 0;
+  let r: int = 0;
+  let k: int = 0;
+  // bottom-up merge sort
+  while w < n {
+    lo = 0;
+    while lo < n {
+      mid = lo + w;
+      if mid > n { mid = n; }
+      hi = lo + 2 * w;
+      if hi > n { hi = n; }
+      p = lo;
+      r = mid;
+      k = lo;
+      while k < hi {
+        if p >= mid {
+          tmp[k] = a[r]; r = r + 1;
+        } else if r >= hi {
+          tmp[k] = a[p]; p = p + 1;
+        } else if a[p] <= a[r] {
+          tmp[k] = a[p]; p = p + 1;
+        } else {
+          tmp[k] = a[r]; r = r + 1;
+        }
+        k = k + 1;
+      }
+      lo = hi;
+    }
+    a = tmp;
+    w = 2 * w;
+  }
+  let num: int = q * (n - 1);
+  let i: int = num / 1000;
+  let f: int = num % 1000;
+  if f == 0 { return a[i]; }
+  return a[i] + ((a[i + 1] - a[i]) * f) / 1000;
+}

@@ -1,0 +1,48 @@
+// Insert closed interval [ns, ne] into a normalized flattened interval list.
+fn insert_interval(iv: [int], ns: int, ne: int) -> [int]
+  requires len(iv) % 2 == 0
+  requires len(iv) <= 2000
+  requires ns <= ne
+  requires forall i in 0..len(iv) - 1: (if i % 2 == 0 then iv[i] <= iv[i + 1] else iv[i] + 1 < iv[i + 1])
+{
+  let n: int = len(iv);
+  let tmp: [int] = [0; n + 2];
+  let k: int = 0;
+  let ms: int = ns;
+  let me: int = ne;
+  let placed: bool = false;
+  let s: int = 0;
+  let e: int = 0;
+  for j in 0..n / 2 {
+    s = iv[2 * j];
+    e = iv[2 * j + 1];
+    if e + 1 < ns {
+      tmp[k] = s;
+      tmp[k + 1] = e;
+      k = k + 2;
+    } else if s > me + 1 {
+      if !placed {
+        tmp[k] = ms;
+        tmp[k + 1] = me;
+        k = k + 2;
+        placed = true;
+      }
+      tmp[k] = s;
+      tmp[k + 1] = e;
+      k = k + 2;
+    } else {
+      if s < ms { ms = s; }
+      if e > me { me = e; }
+    }
+  }
+  if !placed {
+    tmp[k] = ms;
+    tmp[k + 1] = me;
+    k = k + 2;
+  }
+  let res: [int] = [0; k];
+  for t in 0..k {
+    res[t] = tmp[t];
+  }
+  return res;
+}

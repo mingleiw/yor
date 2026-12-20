@@ -1,0 +1,59 @@
+fn ledger(n: int, cap: int, ops: [int]) -> [int]
+  requires 1 <= n && n <= 16
+  requires cap >= 0
+  requires len(ops) % 3 == 0
+  requires len(ops) <= 1500
+  requires forall t in 0..len(ops) / 3: 1 <= ops[3 * t] && ops[3 * t] <= 4
+  requires forall t in 0..len(ops) / 3: 0 <= ops[3 * t + 1] && ops[3 * t + 1] < n
+  requires forall t in 0..len(ops) / 3: (ops[3 * t] == 1 || ops[3 * t] == 2) ==> ops[3 * t + 2] >= 1
+  requires forall t in 0..len(ops) / 3: ops[3 * t] == 3 ==> (0 <= ops[3 * t + 2] && ops[3 * t + 2] < n)
+  requires forall t in 0..len(ops) / 3: ops[3 * t] == 4 ==> ops[3 * t + 2] == 0
+{
+  let bal: [int] = [0; n];
+  let fr: [bool] = [false; n];
+  let rej: int = 0;
+  let op: int = 0;
+  let x: int = 0;
+  let y: int = 0;
+  let amt: int = 0;
+  let bad: bool = false;
+  for t in 0..len(ops) / 3 {
+    op = ops[3 * t];
+    x = ops[3 * t + 1];
+    y = ops[3 * t + 2];
+    if op == 1 {
+      if fr[x] || bal[x] + y > cap {
+        rej = rej + 1;
+      } else {
+        bal[x] = bal[x] + y;
+      }
+    } else if op == 2 {
+      if fr[x] || bal[x] < y {
+        rej = rej + 1;
+      } else {
+        bal[x] = bal[x] - y;
+      }
+    } else if op == 3 {
+      amt = bal[x] / 2;
+      bad = if x == y then true else if fr[x] then true else if fr[y] then true else if amt == 0 then true else bal[y] + amt > cap;
+      if bad {
+        rej = rej + 1;
+      } else {
+        bal[x] = bal[x] - amt;
+        bal[y] = bal[y] + amt;
+      }
+    } else {
+      if fr[x] {
+        rej = rej + 1;
+      } else {
+        fr[x] = true;
+      }
+    }
+  }
+  let res: [int] = [0; n + 1];
+  for i in 0..n {
+    res[i] = bal[i];
+  }
+  res[n] = rej;
+  return res;
+}

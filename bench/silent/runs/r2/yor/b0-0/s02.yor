@@ -1,0 +1,9 @@
+fn count_in_range(a: [int], lo: int, hi: int) -> int {
+  let c: int = 0;
+  let i: int = 0;
+  while i < len(a) {
+    if lo <= a[i] && a[i] <= hi { c = c + 1; }
+    i = i + 1;
+  }
+  return c;
+}

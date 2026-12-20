@@ -1,0 +1,59 @@
+fn distinct_midpoint(a: [int], k: int) -> int
+  requires len(a) <= 2000
+  requires k >= 0
+{
+  let n: int = len(a);
+  let src: [int] = [0; n];
+  let dst: [int] = [0; n];
+  for i0 in 0..n {
+    src[i0] = a[i0];
+  }
+  let width: int = 1;
+  let lo: int = 0;
+  let mid: int = 0;
+  let hi: int = 0;
+  let i: int = 0;
+  let j: int = 0;
+  let p: int = 0;
+  let left: bool = false;
+  while width < n {
+    lo = 0;
+    while lo < n {
+      mid = if lo + width < n then lo + width else n;
+      hi = if lo + 2 * width < n then lo + 2 * width else n;
+      i = lo;
+      j = mid;
+      p = lo;
+      while p < hi {
+        left = if i >= mid then false else if j >= hi then true else src[i] <= src[j];
+        if left {
+          dst[p] = src[i];
+          i = i + 1;
+        } else {
+          dst[p] = src[j];
+          j = j + 1;
+        }
+        p = p + 1;
+      }
+      lo = hi;
+    }
+    for q in 0..n {
+      src[q] = dst[q];
+    }
+    width = width * 2;
+  }
+  let c: int = 0;
+  let x: int = 0;
+  let y: int = 0;
+  let isnew: bool = false;
+  for t in 0..n {
+    isnew = if t == 0 then true else src[t] != src[t - 1];
+    if isnew {
+      if c == k { x = src[t]; }
+      if c == k + 1 { y = src[t]; }
+      c = c + 1;
+    }
+  }
+  if c < k + 2 { panic("k + 2 exceeds the number of distinct values"); }
+  return (x + y) / 2;
+}

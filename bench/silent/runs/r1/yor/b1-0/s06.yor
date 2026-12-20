@@ -1,0 +1,59 @@
+// Ledger simulation: final balances of n accounts, then the count of rejected ops.
+fn ledger(n: int, cap: int, ops: [int]) -> [int]
+  requires 1 <= n && n <= 16
+  requires cap >= 0
+  requires len(ops) % 3 == 0 && len(ops) <= 1500
+  requires forall t in 0..len(ops) / 3: (1 <= ops[3 * t] && ops[3 * t] <= 4 && 0 <= ops[3 * t + 1] && ops[3 * t + 1] < n && (if ops[3 * t] <= 2 then ops[3 * t + 2] >= 1 else (if ops[3 * t] == 3 then 0 <= ops[3 * t + 2] && ops[3 * t + 2] < n else ops[3 * t + 2] == 0)))
+{
+  let bal: [int] = [0; n];
+  let fr: [bool] = [false; n];
+  let rej: int = 0;
+  let op: int = 0;
+  let x: int = 0;
+  let y: int = 0;
+  let amt: int = 0;
+  for t in 0..len(ops) / 3 {
+    op = ops[3 * t];
+    x = ops[3 * t + 1];
+    y = ops[3 * t + 2];
+    if op == 1 {
+      if fr[x] || bal[x] + y > cap {
+        rej = rej + 1;
+      } else {
+        bal[x] = bal[x] + y;
+      }
+    } else if op == 2 {
+      if fr[x] || bal[x] < y {
+        rej = rej + 1;
+      } else {
+        bal[x] = bal[x] - y;
+      }
+    } else if op == 3 {
+      if x == y || fr[x] || fr[y] {
+        rej = rej + 1;
+      } else {
+        amt = bal[x] / 2;
+        if amt == 0 || bal[y] + amt > cap {
+          rej = rej + 1;
+        } else {
+          bal[x] = bal[x] - amt;
+          bal[y] = bal[y] + amt;
+        }
+      }
+    } else if op == 4 {
+      if fr[x] {
+        rej = rej + 1;
+      } else {
+        fr[x] = true;
+      }
+    } else {
+      panic("bad op");
+    }
+  }
+  let res: [int] = [0; n + 1];
+  for i in 0..n {
+    res[i] = bal[i];
+  }
+  res[n] = rej;
+  return res;
+}

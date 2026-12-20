@@ -1,0 +1,18 @@
+fn local_date_code(t: int, offset: int) -> int
+  requires -720 <= offset && offset <= 840
+  requires offset % 15 == 0
+  requires -62135596800 <= t + offset * 60 && t + offset * 60 <= 253402300799
+{
+  let lt: int = t + offset * 60;
+  let days: int = lt / 86400;
+  let z: int = days + 719468;
+  let era: int = z / 146097;
+  let doe: int = z - era * 146097;
+  let yoe: int = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+  let doy: int = doe - (365 * yoe + yoe / 4 - yoe / 100);
+  let mp: int = (5 * doy + 2) / 153;
+  let dd: int = doy - (153 * mp + 2) / 5 + 1;
+  let m: int = if mp < 10 then mp + 3 else mp - 9;
+  let y: int = yoe + era * 400 + (if m <= 2 then 1 else 0);
+  return y * 10000 + m * 100 + dd;
+}

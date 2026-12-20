@@ -1,0 +1,75 @@
+{
+ "set": "silentdev",
+ "arm": "typescript",
+ "dir": "/home/user/runs/r1/typescript/b0-1",
+ "tasks": {
+  "s01": {
+   "compile_error": null,
+   "valid_total": 276,
+   "valid_correct": 276,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "invalid_total": 129,
+   "invalid_loud": 129,
+   "invalid_silent": 0,
+   "all_valid_pass": true,
+   "examples": {
+    "valid_silent": [],
+    "valid_loud": [],
+    "invalid_silent": []
+   },
+   "secs": 0.26
+  },
+  "s02": {
+   "compile_error": null,
+   "valid_total": 260,
+   "valid_correct": 260,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "invalid_total": 126,
+   "invalid_loud": 126,
+   "invalid_silent": 0,
+   "all_valid_pass": true,
+   "examples": {
+    "valid_silent": [],
+    "valid_loud": [],
+    "invalid_silent": []
+   },
+   "secs": 0.3
+  },
+  "s03": {
+   "compile_error": null,
+   "valid_total": 259,
+   "valid_correct": 259,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "invalid_total": 127,
+   "invalid_loud": 127,
+   "invalid_silent": 0,
+   "all_valid_pass": true,
+   "examples": {
+    "valid_silent": [],
+    "valid_loud": [],
+    "invalid_silent": []
+   },
+   "secs": 0.29
+  },
+  "s04": {
+   "compile_error": null,
+   "valid_total": 263,
+   "valid_correct": 263,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "invalid_total": 128,
+   "invalid_loud": 128,
+   "invalid_silent": 0,
+   "all_valid_pass": true,
+   "examples": {
+    "valid_silent": [],
+    "valid_loud": [],
+    "invalid_silent": []
+   },
+   "secs": 0.3
+  }
+ }
+}

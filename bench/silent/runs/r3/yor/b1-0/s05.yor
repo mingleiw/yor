@@ -1,0 +1,48 @@
+fn insert_interval(iv: [int], ns: int, ne: int) -> [int]
+  requires len(iv) % 2 == 0
+  requires len(iv) <= 2000
+  requires forall j in 0..len(iv) / 2: iv[2 * j] <= iv[2 * j + 1]
+  requires forall j in 0..len(iv) / 2 - 1: iv[2 * j + 1] + 1 < iv[2 * j + 2]
+  requires ns <= ne
+{
+  let n: int = len(iv) / 2;
+  let buf: [int] = [0; len(iv) + 2];
+  let w: int = 0;
+  let ms: int = ns;
+  let me: int = ne;
+  let placed: bool = false;
+  let s: int = 0;
+  let e: int = 0;
+  for j in 0..n {
+    s = iv[2 * j];
+    e = iv[2 * j + 1];
+    if e + 1 < ms {
+      buf[w] = s;
+      buf[w + 1] = e;
+      w = w + 2;
+    } else if s > me + 1 {
+      if !placed {
+        buf[w] = ms;
+        buf[w + 1] = me;
+        w = w + 2;
+        placed = true;
+      }
+      buf[w] = s;
+      buf[w + 1] = e;
+      w = w + 2;
+    } else {
+      if s < ms { ms = s; }
+      if e > me { me = e; }
+    }
+  }
+  if !placed {
+    buf[w] = ms;
+    buf[w + 1] = me;
+    w = w + 2;
+  }
+  let res: [int] = [0; w];
+  for i in 0..w {
+    res[i] = buf[i];
+  }
+  return res;
+}

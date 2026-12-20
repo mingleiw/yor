@@ -1,0 +1,41 @@
+// Task t05: capped stock value. int is unbounded, so stock + y is exact.
+fn capped_stock_value(prices: [int], cap: int, ops: [int]) -> int
+  requires 1 <= len(prices) && len(prices) <= 9
+  requires forall i in 0..len(prices): 0 <= prices[i] && prices[i] <= 1000000000
+  requires 1 <= cap && cap <= 1000000000
+  requires len(ops) % 3 == 0
+  requires len(ops) <= 3000
+  requires forall k in 0..len(ops) / 3: ops[3 * k] == 1 || ops[3 * k] == 2 || ops[3 * k] == 3
+  requires forall k in 0..len(ops) / 3: 0 <= ops[3 * k + 1] && ops[3 * k + 1] < len(prices)
+  requires forall k in 0..len(ops) / 3: ops[3 * k] == 3 ==> (0 <= ops[3 * k + 2] && ops[3 * k + 2] < len(prices) && ops[3 * k + 2] != ops[3 * k + 1])
+  requires forall k in 0..len(ops) / 3: ops[3 * k] != 3 ==> (0 <= ops[3 * k + 2] && ops[3 * k + 2] <= 9223372036854775807)
+{
+  let st: [int] = [0; len(prices)];
+  let n: int = len(ops) / 3;
+  let c: int = 0;
+  let x: int = 0;
+  let y: int = 0;
+  let mv: int = 0;
+  for k in 0..n {
+    c = ops[3 * k];
+    x = ops[3 * k + 1];
+    y = ops[3 * k + 2];
+    if c == 1 {
+      if st[x] + y > cap { st[x] = cap; } else { st[x] = st[x] + y; }
+    } else if c == 2 {
+      if st[x] >= y { st[x] = st[x] - y; }
+    } else if c == 3 {
+      mv = st[x];
+      if cap - st[y] < mv { mv = cap - st[y]; }
+      st[x] = st[x] - mv;
+      st[y] = st[y] + mv;
+    } else {
+      panic("bad op code");
+    }
+  }
+  let total: int = 0;
+  for i in 0..len(prices) {
+    total = total + st[i] * prices[i];
+  }
+  return total;
+}

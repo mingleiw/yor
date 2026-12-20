@@ -1,0 +1,42 @@
+fn insert_interval(iv: [int], ns: int, ne: int) -> [int] {
+  let n: int = len(iv);
+  let out: [int] = [0; n + 2];
+  let cnt: int = 0;
+  let ms: int = ns;
+  let mend: int = ne;
+  let placed: bool = false;
+  let j: int = 0;
+  while j + 1 < n {
+    let s: int = iv[j];
+    let e: int = iv[j + 1];
+    if e + 1 < ms {
+      out[cnt] = s;
+      out[cnt + 1] = e;
+      cnt = cnt + 2;
+    } else if s > mend + 1 {
+      if !placed {
+        out[cnt] = ms;
+        out[cnt + 1] = mend;
+        cnt = cnt + 2;
+        placed = true;
+      }
+      out[cnt] = s;
+      out[cnt + 1] = e;
+      cnt = cnt + 2;
+    } else {
+      if s < ms { ms = s; }
+      if e > mend { mend = e; }
+    }
+    j = j + 2;
+  }
+  if !placed {
+    out[cnt] = ms;
+    out[cnt + 1] = mend;
+    cnt = cnt + 2;
+  }
+  let res: [int] = [0; cnt];
+  for i in 0..cnt {
+    res[i] = out[i];
+  }
+  return res;
+}

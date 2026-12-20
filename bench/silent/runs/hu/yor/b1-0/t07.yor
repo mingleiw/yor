@@ -1,0 +1,39 @@
+fn percentile_permille(xs: [int], q: int) -> int
+  requires 1 <= len(xs) && len(xs) <= 10000
+  requires 0 <= q && q <= 1000
+{
+  let n: int = len(xs);
+  let src: [int] = xs;
+  let tmp: [int] = [0; n];
+  let width: int = 1;
+  let lo: int = 0;
+  let mid: int = 0;
+  let hi: int = 0;
+  let i: int = 0;
+  let j: int = 0;
+  let k: int = 0;
+  let takel: bool = false;
+  while width < n {
+    lo = 0;
+    while lo < n {
+      mid = if lo + width < n then lo + width else n;
+      hi = if lo + 2 * width < n then lo + 2 * width else n;
+      i = lo;
+      j = mid;
+      k = lo;
+      while k < hi {
+        takel = if i < mid then (if j >= hi then true else src[i] <= src[j]) else false;
+        if takel { tmp[k] = src[i]; i = i + 1; } else { tmp[k] = src[j]; j = j + 1; }
+        k = k + 1;
+      }
+      lo = hi;
+    }
+    src = tmp;
+    width = 2 * width;
+  }
+  let num: int = q * (n - 1);
+  let idx: int = num / 1000;
+  let rem: int = num % 1000;
+  if rem == 0 { return src[idx]; }
+  return src[idx] + ((src[idx + 1] - src[idx]) * rem) / 1000;
+}

@@ -1,0 +1,36 @@
+fn ledger(n: int, cap: int, ops: [int]) -> [int] {
+  let bal: [int] = [0; n];
+  let fr: [bool] = [false; n];
+  let rej: int = 0;
+  let m3: int = len(ops) / 3;
+  for t in 0..m3 {
+    let op: int = ops[3 * t];
+    let x: int = ops[3 * t + 1];
+    let y: int = ops[3 * t + 2];
+    if op == 1 {
+      if fr[x] || bal[x] + y > cap { rej = rej + 1; } else { bal[x] = bal[x] + y; }
+    } else if op == 2 {
+      if fr[x] || bal[x] < y { rej = rej + 1; } else { bal[x] = bal[x] - y; }
+    } else if op == 3 {
+      if x == y {
+        rej = rej + 1;
+      } else {
+        let amt: int = bal[x] / 2;
+        if fr[x] || fr[y] || amt == 0 || bal[y] + amt > cap {
+          rej = rej + 1;
+        } else {
+          bal[x] = bal[x] - amt;
+          bal[y] = bal[y] + amt;
+        }
+      }
+    } else {
+      if fr[x] { rej = rej + 1; } else { fr[x] = true; }
+    }
+  }
+  let res: [int] = [0; n + 1];
+  for i in 0..n {
+    res[i] = bal[i];
+  }
+  res[n] = rej;
+  return res;
+}

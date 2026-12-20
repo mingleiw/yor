@@ -1,0 +1,21 @@
+fn max_window(a: [int], k: int) -> [int] {
+  let n: int = len(a);
+  let s: int = 0;
+  let i: int = 0;
+  while i < k {
+    s = s + a[i];
+    i = i + 1;
+  }
+  let best: int = s;
+  let start: int = 0;
+  let j: int = k;
+  while j < n {
+    s = s + a[j] - a[j - k];
+    if s > best {
+      best = s;
+      start = j - k + 1;
+    }
+    j = j + 1;
+  }
+  return [best, start, best / k];
+}

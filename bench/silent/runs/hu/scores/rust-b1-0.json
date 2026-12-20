@@ -1,0 +1,218 @@
+{
+ "set": "silentheld",
+ "arm": "rust",
+ "dir": "/home/user/runs/hu/rust/b1-0",
+ "tasks": {
+  "t05": {
+   "compile_error": null,
+   "valid_total": 257,
+   "valid_correct": 257,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "invalid_total": 132,
+   "invalid_loud": 0,
+   "invalid_silent": 132,
+   "all_valid_pass": true,
+   "examples": {
+    "valid_silent": [],
+    "valid_loud": [],
+    "invalid_silent": [
+     {
+      "args": [
+       [],
+       10,
+       []
+      ],
+      "got": 0
+     },
+     {
+      "args": [
+       [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+       ],
+       5,
+       []
+      ],
+      "got": 0
+     },
+     {
+      "args": [
+       [
+        1
+       ],
+       0,
+       []
+      ],
+      "got": 0
+     }
+    ]
+   },
+   "secs": 0.29
+  },
+  "t06": {
+   "compile_error": null,
+   "valid_total": 259,
+   "valid_correct": 259,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "invalid_total": 128,
+   "invalid_loud": 0,
+   "invalid_silent": 128,
+   "all_valid_pass": true,
+   "examples": {
+    "valid_silent": [],
+    "valid_loud": [],
+    "invalid_silent": [
+     {
+      "args": [
+       [],
+       -1,
+       [
+        1
+       ]
+      ],
+      "got": [
+       1
+      ]
+     },
+     {
+      "args": [
+       [
+        1,
+        0
+       ],
+       1,
+       []
+      ],
+      "got": [
+       1
+      ]
+     },
+     {
+      "args": [
+       [
+        1
+       ],
+       1,
+       [
+        2
+       ]
+      ],
+      "got": [
+       1,
+       2
+      ]
+     }
+    ]
+   },
+   "secs": 0.34
+  },
+  "t07": {
+   "compile_error": null,
+   "valid_total": 263,
+   "valid_correct": 263,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "invalid_total": 126,
+   "invalid_loud": 9,
+   "invalid_silent": 117,
+   "all_valid_pass": true,
+   "examples": {
+    "valid_silent": [],
+    "valid_loud": [],
+    "invalid_silent": [
+     {
+      "args": [
+       [
+        1,
+        2,
+        3
+       ],
+       1001
+      ],
+      "got": 3
+     },
+     {
+      "args": [
+       [
+        7
+       ],
+       1001
+      ],
+      "got": 7
+     },
+     {
+      "args": [
+       [
+        7
+       ],
+       -1
+      ],
+      "got": 7
+     }
+    ]
+   },
+   "secs": 0.32
+  },
+  "t08": {
+   "compile_error": null,
+   "valid_total": 261,
+   "valid_correct": 261,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "invalid_total": 128,
+   "invalid_loud": 0,
+   "invalid_silent": 128,
+   "all_valid_pass": true,
+   "examples": {
+    "valid_silent": [],
+    "valid_loud": [],
+    "invalid_silent": [
+     {
+      "args": [
+       [
+        10
+       ],
+       10,
+       false,
+       7
+      ],
+      "got": 3
+     },
+     {
+      "args": [
+       [
+        -1
+       ],
+       10,
+       false,
+       7
+      ],
+      "got": 6
+     },
+     {
+      "args": [
+       [
+        0
+       ],
+       1,
+       false,
+       7
+      ],
+      "got": 0
+     }
+    ]
+   },
+   "secs": 0.27
+  }
+ }
+}

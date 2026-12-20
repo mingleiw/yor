@@ -1,0 +1,28 @@
+// Returns MIN for malformed text, MAX for |v| > 10^18, else v.
+fn parse_bounded(text: [int]) -> int
+  requires 1 <= len(text) && len(text) <= 40
+  requires forall k in 0..len(text): 32 <= text[k] && text[k] <= 126
+{
+  let n: int = len(text);
+  let i: int = 0;
+  let neg: bool = false;
+  if text[0] == 43 || text[0] == 45 {
+    neg = text[0] == 45;
+    i = 1;
+  }
+  if i >= n { return -9223372036854775807 - 1; }
+  let j: int = i;
+  while j < n {
+    if text[j] < 48 || text[j] > 57 { return -9223372036854775807 - 1; }
+    j = j + 1;
+  }
+  let v: int = 0;
+  let m: int = i;
+  while m < n {
+    v = v * 10 + (text[m] - 48);
+    m = m + 1;
+  }
+  if v > 1000000000000000000 { return 9223372036854775807; }
+  if neg { return 0 - v; }
+  return v;
+}

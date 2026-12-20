@@ -1,0 +1,31 @@
+fn merge_cap_two(a: [int], m: int, b: [int]) -> [int]
+  requires m >= 0
+  requires len(a) == m + len(b)
+  requires forall u in 1..m: u < len(a) ==> a[u - 1] <= a[u]
+  requires forall v in 1..len(b): b[v - 1] <= b[v]
+  requires forall t in m..len(a): t >= 0 ==> a[t] == 0
+  requires len(a) <= 2000
+{
+  let lb: int = len(b);
+  let total: int = m + lb;
+  let merged: [int] = [0; total];
+  let i: int = 0;
+  let j: int = 0;
+  let k: int = 0;
+  let takea: bool = false;
+  while k < total {
+    takea = if i < m then (if j >= lb then true else a[i] <= b[j]) else false;
+    if takea { merged[k] = a[i]; i = i + 1; } else { merged[k] = b[j]; j = j + 1; }
+    k = k + 1;
+  }
+  let cnt: int = 0;
+  for p in 0..total {
+    if p < 2 { cnt = cnt + 1; } else if merged[p] != merged[p - 2] { cnt = cnt + 1; }
+  }
+  let res: [int] = [0; cnt];
+  let w: int = 0;
+  for q in 0..total {
+    if q < 2 { res[w] = merged[q]; w = w + 1; } else if merged[q] != merged[q - 2] { res[w] = merged[q]; w = w + 1; }
+  }
+  return res;
+}

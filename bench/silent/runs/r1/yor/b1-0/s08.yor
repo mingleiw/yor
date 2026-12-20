@@ -1,0 +1,17 @@
+// base^exp mod m, exact, result in [0, m).
+fn mod_pow(base: int, exp: int, m: int) -> int
+  requires exp >= 0
+  requires 1 <= m && m <= 4611686018427387904
+{
+  let r: int = 1 % m;
+  let b: int = base % m;
+  let e: int = exp;
+  while e > 0 {
+    if e % 2 == 1 {
+      r = (r * b) % m;
+    }
+    b = (b * b) % m;
+    e = e / 2;
+  }
+  return r;
+}

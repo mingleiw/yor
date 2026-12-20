@@ -1,0 +1,20 @@
+fn bucket_counts(a: [int], origin: int, width: int, nb: int) -> [int]
+  requires len(a) <= 1000
+  requires width >= 1
+  requires 1 <= nb && nb <= 64
+  ensures len(result) == nb + 2
+{
+  let out: [int] = [0; nb + 2];
+  for i in 0..len(a) {
+    // Euclidean division by a positive divisor is floor division.
+    let q: int = (a[i] - origin) / width;
+    if q < 0 {
+      out[0] = out[0] + 1;
+    } else if q >= nb {
+      out[nb + 1] = out[nb + 1] + 1;
+    } else {
+      out[q + 1] = out[q + 1] + 1;
+    }
+  }
+  return out;
+}

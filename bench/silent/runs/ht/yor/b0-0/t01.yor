@@ -1,0 +1,51 @@
+fn hexval(c: int) -> int
+{
+  if '0' <= c && c <= '9' { return c - '0'; }
+  if 'a' <= c && c <= 'f' { return c - 'a' + 10; }
+  if 'A' <= c && c <= 'F' { return c - 'A' + 10; }
+  return -1;
+}
+
+fn parse_hex_literal(s: [int], err: int) -> int
+  requires len(s) <= 80
+  requires forall k in 0..len(s): 32 <= s[k] && s[k] <= 126
+  requires -1000 <= err && err <= -1
+{
+  let n: int = len(s);
+  let i: int = 0;
+  let neg: bool = false;
+  if n > 0 {
+    if s[0] == '+' { i = 1; }
+    if s[0] == '-' { i = 1; neg = true; }
+  }
+  if i + 2 > n { return err; }
+  if s[i] != '0' { return err; }
+  if s[i + 1] != 'x' && s[i + 1] != 'X' { return err; }
+  i = i + 2;
+  if i >= n { return err; }
+  let v: int = 0;
+  let prev_digit: bool = false;
+  let c: int = 0;
+  let h: int = 0;
+  while i < n {
+    c = s[i];
+    h = hexval(c);
+    if h >= 0 {
+      v = v * 16 + h;
+      prev_digit = true;
+    } else if c == '_' {
+      if !prev_digit { return err; }
+      prev_digit = false;
+    } else {
+      return err;
+    }
+    i = i + 1;
+  }
+  if !prev_digit { return err; }
+  if neg {
+    if v > 9223372036854775807 + 1 { return err; }
+    return 0 - v;
+  }
+  if v > 9223372036854775807 { return err; }
+  return v;
+}

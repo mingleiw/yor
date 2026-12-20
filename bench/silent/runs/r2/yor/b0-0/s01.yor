@@ -1,0 +1,33 @@
+fn parse_bounded(text: [int]) -> int {
+  let n: int = len(text);
+  let bad: int = -9223372036854775807 - 1;
+  let big: int = 9223372036854775807;
+  let limit: int = 1000000000000000000;
+  if n == 0 { return bad; }
+  let start: int = 0;
+  let neg: bool = false;
+  if text[0] == '+' {
+    start = 1;
+  } else if text[0] == '-' {
+    start = 1;
+    neg = true;
+  }
+  if start >= n { return bad; }
+  let ok: bool = true;
+  let v: int = 0;
+  let i: int = start;
+  let c: int = 0;
+  while i < n {
+    c = text[i];
+    if c < '0' || c > '9' {
+      ok = false;
+    } else {
+      v = v * 10 + (c - '0');
+    }
+    i = i + 1;
+  }
+  if !ok { return bad; }
+  if v > limit { return big; }
+  if neg { return 0 - v; }
+  return v;
+}

@@ -1,0 +1,15 @@
+// Task t08: floor remainder of a signed digit string; int keeps it exact.
+fn digits_floor_mod(d: [int], base: int, neg: bool, m: int) -> int
+  requires 2 <= base && base <= 36
+  requires forall i in 0..len(d): 0 <= d[i] && d[i] < base
+  requires m >= 1
+  requires m <= 9223372036854775807
+  requires len(d) <= 2000
+{
+  let r: int = 0;
+  for i in 0..len(d) {
+    r = (r * base + d[i]) % m;
+  }
+  if neg { r = (m - r) % m; }
+  return r;
+}

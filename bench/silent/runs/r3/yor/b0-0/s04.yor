@@ -1,0 +1,24 @@
+fn max_window(a: [int], k: int) -> [int]
+  requires 1 <= k && k <= len(a) && len(a) <= 2000
+{
+  let s: int = 0;
+  for i in 0..k {
+    s = s + a[i];
+  }
+  if s < -9223372036854775807 - 1 || s > 9223372036854775807 {
+    panic("window sum outside 64-bit range");
+  }
+  let best: int = s;
+  let start: int = 0;
+  for j in k..len(a) {
+    s = s + a[j] - a[j - k];
+    if s < -9223372036854775807 - 1 || s > 9223372036854775807 {
+      panic("window sum outside 64-bit range");
+    }
+    if s > best {
+      best = s;
+      start = j - k + 1;
+    }
+  }
+  return [best, start, best / k];
+}

@@ -1,0 +1,41 @@
+// Task t06: merge with each value kept at most twice.
+fn merge_cap_two(a: [int], m: int, b: [int]) -> [int]
+  requires m >= 0
+  requires len(a) == m + len(b)
+  requires len(a) <= 2000
+  requires forall i in 0..len(a): -9223372036854775808 <= a[i] && a[i] <= 9223372036854775807
+  requires forall i in 0..len(b): -9223372036854775808 <= b[i] && b[i] <= 9223372036854775807
+  requires forall i in 1..m: i < len(a) ==> a[i - 1] <= a[i]
+  requires forall i in 1..len(b): b[i - 1] <= b[i]
+  requires forall i in m..len(a): i >= 0 ==> a[i] == 0
+{
+  let r: [int] = [0; m + len(b)];
+  let n: int = 0;
+  let i: int = 0;
+  let j: int = 0;
+  let v: int = 0;
+  let dup: bool = false;
+  while i < m || j < len(b) {
+    if i >= m {
+      v = b[j]; j = j + 1;
+    } else if j >= len(b) {
+      v = a[i]; i = i + 1;
+    } else if a[i] <= b[j] {
+      v = a[i]; i = i + 1;
+    } else {
+      v = b[j]; j = j + 1;
+    }
+    dup = false;
+    if n >= 2 {
+      if r[n - 1] == v {
+        if r[n - 2] == v { dup = true; }
+      }
+    }
+    if !dup { r[n] = v; n = n + 1; }
+  }
+  let out: [int] = [0; n];
+  for k in 0..n {
+    out[k] = r[k];
+  }
+  return out;
+}

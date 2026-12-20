@@ -1,0 +1,47 @@
+fn msort(a0: [int]) -> [int] {
+  let a: [int] = a0;
+  let n: int = len(a);
+  let b: [int] = [0; n];
+  let w: int = 1;
+  while w < n {
+    let i: int = 0;
+    while i < n {
+      let mid: int = if i + w < n then i + w else n;
+      let hi: int = if i + 2 * w < n then i + 2 * w else n;
+      let p: int = i;
+      let q: int = mid;
+      let o: int = i;
+      while o < hi {
+        let takel: bool = if p < mid then (if q >= hi then true else a[p] <= a[q]) else false;
+        if takel {
+          b[o] = a[p];
+          p = p + 1;
+        } else {
+          b[o] = a[q];
+          q = q + 1;
+        }
+        o = o + 1;
+      }
+      i = i + 2 * w;
+    }
+    a = b;
+    w = w * 2;
+  }
+  return a;
+}
+
+fn distinct_midpoint(a: [int], k: int) -> int {
+  let s: [int] = msort(a);
+  let idx: int = -1;
+  let dk: int = 0;
+  let dk1: int = 0;
+  for i in 0..len(s) {
+    let isnew: bool = if i == 0 then true else s[i] != s[i - 1];
+    if isnew {
+      idx = idx + 1;
+      if idx == k { dk = s[i]; }
+      if idx == k + 1 { dk1 = s[i]; }
+    }
+  }
+  return (dk + dk1) / 2;
+}

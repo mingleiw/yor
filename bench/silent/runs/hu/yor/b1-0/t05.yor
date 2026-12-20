@@ -1,0 +1,40 @@
+fn capped_stock_value(prices: [int], cap: int, ops: [int]) -> int
+  requires 1 <= len(prices) && len(prices) <= 9
+  requires forall qi in 0..len(prices): 0 <= prices[qi] && prices[qi] <= 1000000000
+  requires 1 <= cap && cap <= 1000000000
+  requires len(ops) % 3 == 0 && len(ops) <= 3000
+  requires forall qa in 0..(len(ops) / 3): 1 <= ops[3 * qa] && ops[3 * qa] <= 3
+  requires forall qb in 0..(len(ops) / 3): 0 <= ops[3 * qb + 1] && ops[3 * qb + 1] < len(prices)
+  requires forall qc in 0..(len(ops) / 3): (ops[3 * qc] == 3) ==> (0 <= ops[3 * qc + 2] && ops[3 * qc + 2] < len(prices) && ops[3 * qc + 2] != ops[3 * qc + 1])
+  requires forall qd in 0..(len(ops) / 3): (ops[3 * qd] != 3) ==> (ops[3 * qd + 2] >= 0)
+{
+  let stock: [int] = [0; len(prices)];
+  let nops: int = len(ops) / 3;
+  let code: int = 0;
+  let x: int = 0;
+  let y: int = 0;
+  let s: int = 0;
+  let mv: int = 0;
+  for k in 0..nops {
+    code = ops[3 * k];
+    x = ops[3 * k + 1];
+    y = ops[3 * k + 2];
+    if code == 1 {
+      s = stock[x] + y;
+      if s > cap { s = cap; }
+      stock[x] = s;
+    } else if code == 2 {
+      if stock[x] >= y { stock[x] = stock[x] - y; }
+    } else {
+      mv = cap - stock[y];
+      if stock[x] < mv { mv = stock[x]; }
+      stock[x] = stock[x] - mv;
+      stock[y] = stock[y] + mv;
+    }
+  }
+  let total: int = 0;
+  for i in 0..len(prices) {
+    total = total + stock[i] * prices[i];
+  }
+  return total;
+}

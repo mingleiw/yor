@@ -126,3 +126,17 @@ brings no gain. Then the held-out set, once, with the final yor.
   a function with parameters and no `requires`. This is language documentation and tooling; the baselines
   get no equivalent nudge in condition "untold", and the report says so.
 - Round 3 (dev, "untold"): only the yor arm is rerun (nothing changed for the baselines), to check the fix.
+- Round 3 result (dev, untold, yor only, after the fix): 100% of valid inputs correct, 0 of 1025 invalid
+  inputs silently accepted (was 876 in round 2). Both agents stated the spec's limits as `requires`.
+  Stop decision for the fix loop: the fix took yor's dev silent rate to 0 in the condition where it lost
+  ground; nothing left to fix on dev. Held-out run next, with yor frozen at commit c1dc72b.
+- Held-out result, condition "told" (primary): every language 2112/2112 valid inputs correct and
+  1027/1027 invalid inputs refused loudly; 0 silent outcomes everywhere. A four-way tie: by the rule above,
+  yor does not lead.
+- Held-out result, condition "untold": every language 2112/2112 valid inputs correct (no silent wrong
+  answers on valid inputs anywhere). Invalid inputs silently accepted: Python 886/1027, TypeScript 904,
+  Rust 952, yor 47 (all in one task, where one limit needs a computation and the agent did not check it in
+  the body). Silent outcomes per 1000 inputs: Python 282, TypeScript 288, Rust 303, yor 15. yor had fewer
+  silent outcomes than each baseline on 8 of 8 tasks (exact sign test p = 0.008 per comparison), with the
+  same valid-input pass rate. n = 1 agent per language and batch (8 tasks, about 3140 inputs per language).
+- 229 tests pass at the final commit.

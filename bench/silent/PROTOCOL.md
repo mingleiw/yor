@@ -114,3 +114,15 @@ brings no gain. Then the held-out set, once, with the final yor.
   function on many inputs, including tricky edge cases"). It measures what agents in each language do by
   default with a spec that lists preconditions. Same scoring rule; reported separately; condition "told"
   stays the primary, pre-registered comparison. Both conditions run once on the held-out set.
+- Round 2 (dev, condition "untold", yor with `call` and the draft-row fix; 1 agent per language and batch):
+  every language 100% of valid inputs correct, 0 silent wrong answers on valid inputs. Invalid inputs
+  silently accepted: Python 823/1025 (80%), TypeScript 798 (78%), Rust 921 (90%), yor 876 (85.5%); silent
+  outcomes per 1000 inputs: Python 263, TypeScript 255, Rust 295, yor 280. Both yor agents wrote no
+  `requires` at all (one said so "that way no contract can refuse a valid input"). yor wall time fell from
+  135-164 s (round 1) to 57-87 s with `call` (baselines 32-57 s); tool calls yor 6-7, others 4-6.
+- Fix to yor after round 2: SKILL.md gets "Writing a function from a spec" (state every input limit of the
+  spec as a `requires`; it is checked at run time even on a draft, never refuses a valid input when it says
+  exactly what the spec says, and turns a bad call into a loud error naming the rule), and `yor call` notes
+  a function with parameters and no `requires`. This is language documentation and tooling; the baselines
+  get no equivalent nudge in condition "untold", and the report says so.
+- Round 3 (dev, "untold"): only the yor arm is rerun (nothing changed for the baselines), to check the fix.

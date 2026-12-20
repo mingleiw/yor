@@ -59,6 +59,12 @@ class Call(unittest.TestCase):
         self.assertEqual(bad[0]["expect"], 7)
         self.assertIn("1 did not match", err)
 
+    def test_note_when_no_requires(self):
+        _, _, err = yor("call", self.f, "helper", "[[1, 2]]")
+        self.assertIn("has no requires", err)
+        _, _, err = yor("call", self.f, "top", "[[1, 2], 1]")
+        self.assertNotIn("has no requires", err)
+
     def test_wrong_arity_is_reported(self):
         rc, out, _ = yor("call", self.f, "top", "[[1]]")
         self.assertEqual(json.loads(out.splitlines()[0])["stopped"], "bad input")

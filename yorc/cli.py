@@ -421,6 +421,11 @@ def run_call(prog, args) -> int:
             if "args" not in out and len(json.dumps(a)) <= 300:
                 out["args"] = a
             print(json.dumps(out, default=_jsonable))
+    if fn.params and not fn.requires and fn.name != "main":
+        print(f"note: '{fn.name}' has no requires, so it accepts every input and returns some answer even when "
+              f"a caller breaks the spec. If its spec limits the inputs (ranges, lengths, sortedness, relations "
+              f"between arguments), state each limit as a requires: a call that breaks one then stops with a "
+              f"precondition error naming the rule, instead of returning a wrong answer.", file=sys.stderr)
     print(f"{len(cases)} inputs: {n_ret} returned, {n_stop} stopped by a check"
           + (f", {n_bad} did not match their expect" if any("expect" in c for c in cases) else ""), file=sys.stderr)
     return 1 if n_bad else 0

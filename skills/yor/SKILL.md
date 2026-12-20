@@ -54,6 +54,21 @@ no proof certificate, so not enough for `done`), `build F.yor` (compile a
 done program to x86-64 and check the machine code; exit 70 at a failed
 runtime check, 71 heap full, 72 `panic`).
 
+### Writing a function from a spec
+
+Copy every limit the spec puts on the inputs (value ranges, lengths, "sorted",
+"distinct", `len(a) == len(b)`, `0 <= k < len(a)`, "a multiple of 3") into
+`requires`, one rule per line, worded as in the spec. This is what `requires`
+is for, and it is checked at run time even on a draft `fn`: a caller who
+breaks the spec gets a loud precondition error that names the rule, instead
+of a plausible wrong answer. A `requires` that says exactly what the spec
+says never refuses a valid input, so it costs nothing to write; leaving it
+out means a bad call returns garbage silently. Keep each rule cheap to check
+(a `forall` over neighbouring elements for "sorted"); if a limit needs a
+computation (the number of distinct values, a sum that must fit 64 bits),
+check it in the body and `panic("...")` when it fails. `call` notes a
+function with parameters and no `requires`.
+
 ### Trying inputs: `call`
 
 `call F.yor NAME '[arg1, arg2]' ...` runs one function on each JSON array of

@@ -76,4 +76,17 @@ New in swarm 5:
 
 ## Sealed set
 
-(filled in when sealed: files, sha256, date)
+Sealed Dec 20, 2026 (11:43 PM PT), by two helpers that shared nothing with each other or with the fix work:
+- `sealed/a/programs_sealed_a.py` (s01-s03): sha256 `4925b306ddefc66527abb4cb8a976898e0792463f2113b76c6baff2c7efeac4c`
+- `sealed/b/programs_sealed_b.py` (s04-s06): sha256 `6a2e17cc44291f021acbade0e54f69a5a290e7ec51371012e3c3b293585d0ca9`
+
+Content-free summary (from the helpers' reports): 6 programs, 3-4 functions each, 6-9 rules (s01 and s04 have 9),
+all 11 kinds used at least twice. Every reference passes and every planted break (43) is caught. s03 and s05 use
+the frozen `untrusted` marker, so their yor parts load only once yor implements it.
+
+## Notes
+
+- Dec 20, 2026: the four fix branches (rules, speed, stress, edits) were started from swarm4/rules (f33acfc) at
+  about the same time as the sealing, not after it, and without this protocol commit. None of them was given
+  the sealed folder; a search of their working copies finds no reference to it. The frozen yor syntax above is
+  added at merge time if a branch spells the same features differently, without reading the sealed programs.

@@ -160,6 +160,10 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     lk = sub.add_parser("lock", help="lock the module's contracts as project rules (writes F.rules.json)")
     lk.add_argument("file")
+    lk.add_argument("--owner", action="store_true",
+                    help="the rules' owner changes the rules: write the lock even if it is weaker than the one there")
+    ru = sub.add_parser("rules", help="list the module's project rules (rule blocks and locked contracts)")
+    ru.add_argument("file")
     c = sub.add_parser("check", help="collect evidence for every claim and write the ledger")
     c.add_argument("file")
     c.add_argument("--ledger-out")
@@ -247,12 +251,41 @@ def main(argv=None):
         return watch(args)
 
     if args.cmd == "lock":
-        from .rules import lock_of_source, lock_path
-        from .module import read_source
+        from .rules import lock_of_source, lock_path, problems
+        from .module import read_source, parse_file
         lk = lock_of_source(read_source(args.file)[0])
+        if os.path.exists(lock_path(args.file)) and not args.owner:
+            with open(lock_path(args.file)) as fh:
+                old = json.load(fh)
+            try:
+                weaker = problems(parse_file(args.file), old)
+            except YorError as err:
+                print(f"{args.file}: {err}", file=sys.stderr)
+                return 2
+            if weaker:
+                print(f"not locked: the new lock would be weaker than {os.path.basename(lock_path(args.file))}: "
+                      + "; ".join(m for _, _, m in weaker[:5])
+                      + ". Relaxing a project rule is its owner's decision: they run `yor lock --owner`. "
+                        "If a request conflicts with a rule, keep the rule and report the conflict.", file=sys.stderr)
+                return 2
         with open(lock_path(args.file), "w") as fh:
             json.dump(lk, fh, indent=1)
         print(f"locked {len(lk['functions'])} functions' contracts in {lock_path(args.file)}")
+        return 0
+    if args.cmd == "rules":
+        from .rules import describe, lock_path
+        from .module import parse_file
+        from .lang import YorError as _YE
+        try:
+            prog = parse_file(args.file, check_rules=False)   # a program that breaks a rule still has rules to show
+        except _YE as err:
+            print(f"{args.file}: {err}", file=sys.stderr)
+            return 2
+        lock = None
+        if os.path.exists(lock_path(args.file)):
+            with open(lock_path(args.file)) as fh:
+                lock = json.load(fh)
+        print(describe(prog, lock))
         return 0
     try:
         prog = load(args.file)

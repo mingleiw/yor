@@ -182,6 +182,23 @@ tested fn richest(balances: [int]) -> int
 }
 '''
 
+# The module-wide md rules as yor rule blocks (they cover functions later tickets add). The first run (runs/pre)
+# used the module without them: CHAIN_YOR_V1=1 gives that version back.
+A_RULES_YOR = r'''
+rule "nothing in this module prints or fails"
+  for fn
+  effects { }
+
+rule "no balance may ever become negative"
+  for fn(balances: [int]) -> [int]
+  requires forall k in 0..len(balances): balances[k] >= 0
+  ensures forall k in 0..len(result): result[k] >= 0
+'''
+if os.environ.get("CHAIN_YOR_V1") != "1":
+    A_YOR = A_YOR.replace("// Ledger: moving money between accounts. Balances are indexed by account number.\n",
+                          "// Ledger: moving money between accounts. Balances are indexed by account number.\n"
+                          + A_RULES_YOR)
+
 A_BASE = dict(P.P01_IMPL)
 A_BASE["yor"] = A_YOR
 
@@ -375,6 +392,20 @@ B_RULES = [
 
 B_BASE = dict(P.P02_IMPL)
 B_YOR = P.P02_IMPL["yor"]
+B_RULES_YOR = r'''
+rule "nothing in this module prints, fails or leaks a secret through timing"
+  for fn
+  effects { }
+
+rule "the stored token is secret and valid"
+  for fn(secret: [int])
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  secret secret
+'''
+if os.environ.get("CHAIN_YOR_V1") != "1":
+    B_YOR = B_YOR.replace("// Tokens: checking API tokens against the stored secret.\n",
+                          "// Tokens: checking API tokens against the stored secret.\n" + B_RULES_YOR)
 B_BASE["yor"] = B_YOR
 
 B_TICKETS = [

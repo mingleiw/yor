@@ -83,12 +83,12 @@ def relocate(err, origins):
     return e
 
 
-def parse_file(path):
+def parse_file(path, check_rules=True):
     """Parse a file and every file it uses into one Program (prog.origins records where each line came from)."""
     from .lang import parse
     src, origins = read_source(path)
     try:
-        prog = parse(src)
+        prog = parse(src, check_rules=check_rules)
     except YorError as err:
         raise relocate(err, origins) from None
     prog.origins = origins

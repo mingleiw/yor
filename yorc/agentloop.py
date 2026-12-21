@@ -194,9 +194,10 @@ def _run_once(args):
         h = _hint(str(err), text)
         if h:
             out["hint"] = h
-        if "locked project rule" in str(err):
-            out["next"] = ("Put the locked contract back exactly as it was and meet the request another way; if it "
-                           "can't be met without changing the rule, say so in your report.")
+        if "project rule" in str(err):
+            out["next"] = ("Keep the project rule (put back what it needs) and meet the request another way. If the "
+                           "request can't be met without breaking the rule, do the rest and report it as "
+                           "`NOT DONE: conflicts with project rule <rule>`; `yor rules` lists the rules.")
         else:
             out["next"] = h or "Fix the syntax or type error on that line."
         return emit(2)

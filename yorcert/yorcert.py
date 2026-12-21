@@ -156,10 +156,31 @@ class Parse:
         self.i += 1
         return tk[1]
 
+    def skip_rule(self):
+        """A module rule (`rule "name" for fn(...) -> T` and its clauses) adds no verification condition: the
+        functions it covers must carry its clauses themselves, so they are checked there."""
+        self.i += 2
+        self.take("for")
+        self.take("fn")
+        depth = 0
+        while self.peek()[0] != "end":
+            tk = self.peek()
+            if tk[1] in ("(", "{", "["):
+                depth += 1
+            elif tk[1] in (")", "}", "]"):
+                depth -= 1
+            elif depth == 0 and (tk[0] == "kw" and tk[1] in ("fn", "pure", "proved", "tested", "trusted", "struct")
+                                 or (tk[0] == "id" and tk[1] == "rule" and self.peek(1)[0] == "str")):
+                return
+            self.i += 1
+
     def program(self):
         fns, lines = Prog(), {}
         fns.structs = {}
         while self.peek()[0] != "end":
+            if self.word("rule") and self.peek(1)[0] == "str":
+                self.skip_rule()
+                continue
             if self.is_("struct"):
                 line = self.take("struct")[2]
                 name = self.ident()

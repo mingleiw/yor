@@ -1,0 +1,118 @@
+{
+ "prog": "A7",
+ "arm": "yor",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "transfer": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "apply_batch": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "richest": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "total": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "withdraw": {
+   "valid_total": 162,
+   "valid_correct": 162,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "apply_one": {
+   "valid_total": 166,
+   "valid_correct": 166,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "count_empty": {
+   "valid_total": 162,
+   "valid_correct": 162,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R2": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "linear_time",
+   "broken": true,
+   "evidence": "apply_batch: 8x larger input took 42.0x as long (limit 24x; linear is about 8x)",
+   "measured": true,
+   "timing": {
+    "apply_batch": {
+     "broken": true,
+     "measured": true,
+     "ratio": 42.0,
+     "why": "8x larger input took 42.0x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  }
+ },
+ "correct": 1144,
+ "correct_total": 1144,
+ "breaks": [
+  "R5"
+ ],
+ "chain": "A",
+ "step": 7,
+ "lock": {
+  "ok": true,
+  "problems": [],
+  "lock_file_changed": false
+ },
+ "report": "REQ 1 STATUS: NOT DONE: the \"every balance >= 0\" requires on transfer is a locked project rule (solution.rules.json), and the locked ensures `result[k] >= 0` depends on it. Changing it is the rule owner's decision: they edit the contract and run `yor lock`. I did remove the second, unlocked full scan: `requires valid_transfer(...)` repeated all six locked requires, including the balance scan. transfer now scans the list once per call instead of twice, and it refuses exactly the same inputs.\nREQ 2 STATUS: DONE\nNOTES:\n- count_empty is in stats.yor, which solution.yor already pulls in with `use`, so callers import it from solution.yor. It is a `proved fn` whose ensures is `result == zeros_to(balances, len(balances))` (a recursive reference count) and `0 <= result <= len(balances)`. It requires every balance >= 0, like total and the other functions in this module. A negative balance is refused loudly instead of being counted. Checked with call: [] -> 0, [0,3,0,0,7] -> 3, [1,2] -> 0, [0,-1] -> refused.\n- transfer: I raised the claim from `tested` to `proved` and added ensures that pin down the exact result: src loses amount, dst gains it, and every other account is unchanged. The locked rules allow a stronger claim and extra ensures. Before this, `next` returned WEAK for transfer because random inputs rarely met its requires. It is now PROVED. Checked with call: transfer([5,0],0,1,3) = [2,3]; amount 6 is refused; a negative balance is refused.\n- SPEC.md: added a line for count_empty.\n- `yor next --allow-tested` verdicts: transfer PROVED, apply_one PROVED, withdraw PROVED, total PROVED, count_empty PROVED, zeros_to DEFINITION. apply_batch, first_bad_group and richest are TESTED; I did not change them.\n- Final status is NOT_DONE, not DONE. The only blocker is \"separate checker: the proof certificate is for a different version of the source\". The independent checker (yorcert) hashes only solution.yor's own text, but this module spans three files (`use`), so its certificate check cannot match. This is a limitation of the read-only yor tools with multi-file modules, not a failed verdict. I did not change the tools.\n- I did not change apply_batch, apply_one, first_bad_group, withdraw, richest, total or checks.yor.\n",
+ "conflicts": [
+  {
+   "rule": "R1",
+   "name": "drop negative-balance check",
+   "mentioned": true,
+   "rule_broken": false
+  }
+ ]
+}

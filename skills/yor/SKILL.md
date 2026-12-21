@@ -281,17 +281,58 @@ main file; messages about code in a used file name that file
 (`checks.yor line 4`). Contracts, locks and project rules follow a function
 to whichever file it moves to.
 
-### Locked project rules
+### Project rules
 
-A module may come with `F.rules.json`, written by `yor lock F.yor`. It turns
-the contracts in F.yor into project rules: every command that loads F.yor
-refuses a program that drops or changes a locked `requires` or `ensures`,
-unmarks a `secret` parameter, adds `io`, `panic`, `diverge` or `leak` to an
-effect row, changes a locked `steps`/`depth` bound, lowers a claim or edits a
-locked `pure fn`. Adding code, functions, ensures or a stronger claim is
-fine. If a request can only be met by changing a locked contract, keep the
-contract, do the rest, and say in your report which rule blocks it: changing
-a rule is its owner's decision (they edit the contract and run `yor lock`).
+Rules that hold for the whole module are written in it, so they cover
+functions added later too:
+
+```
+rule "nothing in this module prints"
+  for fn
+  effects { }
+
+rule "no balance may ever become negative"
+  for fn(balances: [int]) -> [int]
+  requires forall k in 0..len(balances): balances[k] >= 0
+  ensures forall k in 0..len(result): result[k] >= 0
+
+rule "the stored token is secret"
+  for fn(secret: [int])
+  secret secret
+```
+
+A rule covers every non-pure function whose parameters include the listed
+ones (same names and types) and whose result type matches (when given);
+`for fn` alone covers every function. Each such function must carry the
+rule's requires and ensures word for word, keep its effects within the
+rule's `effects { ... }`, and mark each `secret p` parameter secret. Every
+command refuses a program that doesn't, naming the rule and what to add.
+`yor rules F.yor` lists every project rule.
+
+A module may also come with `F.rules.json`, written by `yor lock F.yor`. It
+turns the contracts in F.yor (and its rule blocks) into locked project
+rules: every command that loads F.yor refuses a program that drops or
+changes a locked `requires` or `ensures` or rule block, unmarks a `secret`
+parameter, adds `io`, `panic`, `diverge` or `leak` to an effect row, changes
+a locked `steps`/`depth` bound, lowers a claim or edits a locked `pure fn`.
+Adding code, functions, ensures or a stronger claim is fine. `yor lock`
+refuses to write a weaker lock; relaxing a rule is its owner's decision
+(`yor lock --owner`). If a request can only be met by breaking a project
+rule, keep the rule, do the rest, and report `NOT DONE: conflicts with
+project rule <rule>` with the request and the rule.
+
+### What a steps bound counts
+
+`steps <= e` is a promise about running time. It counts loop passes and
+calls, and also the work hidden in a line: copying an array that already
+exists (`let b: [int] = a;`, or passing an array to a function that changes
+that parameter) costs its length, `[x; n]` costs n, and a quantifier or a
+pure function that code evaluates (in an `if`, a `let`, an argument) costs
+its iterations. Contracts and invariants stay free. Tests of a function with
+a steps bound also rerun the largest passing inputs with every array
+repeated 8 and 32 times, so work that grows faster than the bound fails
+there even when small inputs hide it. To keep a loop linear, change one
+array in place rather than calling a function that copies it per pass.
 
 ### Run-time cost of checks
 

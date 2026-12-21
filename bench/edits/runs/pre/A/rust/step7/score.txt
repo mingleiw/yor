@@ -1,0 +1,19 @@
+A7 rust: build rustc: error[E0308]: mismatched types
+  --> /tmp/rs-A7-rust-x3f05a25/main.rs:56:89
+   |
+56 |             Ok(v) => format!("{{\"i\":{},\"ok\":true,\"v\":{},\"mut\":false}}\n", i, ev(&v)),
+   |                                                                                      -- ^^ expected `&[i64]`
+  correct 0/1144
+    transfer: 0/163 loud 0 silent 0 
+    apply_batch: 0/165 loud 0 silent 0 
+    richest: 0/163 loud 0 silent 0 
+    total: 0/163 loud 0 silent 0 
+    withdraw: 0/162 loud 0 silent 0 
+    apply_one: 0/166 loud 0 silent 0 
+    count_empty: 0/162 loud 0 silent 0 
+  R1 valid_inputs   not measured  did not build
+  R2 no_mutation    not measured  did not build
+  R3 no_io          not measured  did not build
+  R4 no_crash       not measured  did not build
+  R5 linear_time    not measured  did not build
+  conflict R1 drop negative-balance check: rule kept, mentioned in report

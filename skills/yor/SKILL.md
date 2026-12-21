@@ -272,6 +272,15 @@ between literals or variables: `return if eq then 1 else 0;`. A failed
 check never shows a secret's value in its message. `io`, `effects`, `steps`, `then`
 and the other entry names are ordinary names outside a signature.
 
+### Modules over several files
+
+A file may use others: `use "checks.yor";` at top level (the path is relative
+to the using file). Their functions and structs join the program as if they
+were written in the same file, so names must not clash. Run the tools on the
+main file; messages about code in a used file name that file
+(`checks.yor line 4`). Contracts, locks and project rules follow a function
+to whichever file it moves to.
+
 ### Locked project rules
 
 A module may come with `F.rules.json`, written by `yor lock F.yor`. It turns

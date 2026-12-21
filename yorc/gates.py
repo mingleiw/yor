@@ -28,9 +28,10 @@ TRUSTED_BASE = [
     "for the other conditions: Z3 and cvc5, which must both answer unsat (or Z3 alone where cvc5 answers unknown, "
     "when yorc's own encodings agree; done lists each such condition for a human to look at)",
     "the Python runtime that runs the checker",
-    "the checks the separate checker does not repeat: the io and leak effect rules and the source-level secret "
-    "rule (yorc's lang.py and effects.py), and everything about tested, trusted and draft functions "
-    "(it does repeat the panic and diverge rules)",
+    "the checks the separate checker does not repeat: the io and leak effect rules, named effects, data labels "
+    "and the source-level secret rule (yorc's lang.py, effects.py and flows.py), locked rules and policies "
+    "(rules.py), and everything about tested, trusted and draft functions (it does repeat the panic and diverge "
+    "rules)",
 ]
 
 NOT_PROVED = [

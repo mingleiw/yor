@@ -1,0 +1,214 @@
+{
+ "rules": [
+  {
+   "line": 3,
+   "md": "The invoices module builds invoices from usage and subscriptions, calculates tax, renders PDFs, emails them to customers, and reconciles against the payment provider (Stripe). Mistakes here cost real money and show up on customers' books, so go slow.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 10,
+   "md": "All amounts are integer minor units (`amount_cents`) paired with an ISO currency code. No floats anywhere in money math, including intermediate values and tests.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 11,
+   "md": "Rounding happens once per line item using `round_half_even` in `money.py`. Don't round totals separately from lines \u2014 the invoice total must equal the sum of its lines plus tax.",
+   "status": "needs_contract",
+   "policies": [],
+   "note": "a limit or correctness rule: write it as `requires` (refused inputs) or `ensures` (promised results) on the function, then `yor lock` keeps it",
+   "breaks_now": []
+  },
+  {
+   "line": 12,
+   "md": "`compute_totals` and `calculate_tax` are pure functions. They don't read the clock, the DB, or config files; tax rates are passed in as a `TaxTable` resolved earlier by `tax/resolver.py`.",
+   "status": "unscoped",
+   "policies": [],
+   "note": "names a file or folder (tax/resolver.py); yor rules name functions: rewrite it with function names or globs (e.g. `repo_*`) and import again",
+   "breaks_now": []
+  },
+  {
+   "line": 13,
+   "md": "Never mix currencies on one invoice. `add_line_item` should raise if the currency doesn't match the invoice's.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 14,
+   "md": "Finalized invoices are immutable. Corrections go through credit notes (`issue_credit_note`), never by editing a finalized invoice row.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 18,
+   "md": "`core/` (models, totals, tax) has no I/O. `render/`, `mail/`, and `payments/` are adapters and are called only from `service/invoice_service.py`.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 19,
+   "md": "Only `payments/stripe_gateway.py` imports the Stripe SDK. Don't call Stripe from handlers, jobs, or `render/`.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 20,
+   "md": "`render_pdf` takes a fully computed `InvoiceView` and does no lookups of its own \u2014 no DB queries, no recomputing totals inside templates.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 24,
+   "md": "Every call to the payment provider that creates or captures money passes an idempotency key derived from the invoice id and attempt number (`idempotency_key_for`). Never generate a random key per call.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R1",
+     "kind": "no_effect",
+     "effect": "random",
+     "desc": "randomness",
+     "md": "Every call to the payment provider that creates or captures money passes an idempotency key derived from the invoice id and attempt number (`idempotency_key_for`). Never generate a random key per c...",
+     "source": "billing_invoices.md line 24"
+    }
+   ],
+   "note": "named effects (random): functions outside the rule may not list them, so they can't call anything that does them",
+   "breaks_now": []
+  },
+  {
+   "line": 25,
+   "md": "Webhooks from Stripe are verified with the signing secret before anything is read from the payload. Unverified webhooks get a 400 and nothing else.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 26,
+   "md": "`send_invoice_email` only sends to the billing contact on the account, never to an address supplied in the request body. Sending is done via the outbox table so a failed send can be retried without double-sending.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R2",
+     "kind": "label",
+     "label": "untrusted",
+     "params": "input|request|req$|^req|body|query_?string|^raw|_raw|raw_|^user_|form|param|payload|untrusted|external",
+     "fns": [
+      "*"
+     ],
+     "md": "`send_invoice_email` only sends to the billing contact on the account, never to an address supplied in the request body. Sending is done via the outbox table so a failed send can be retried without...",
+     "source": "billing_invoices.md line 26"
+    },
+    {
+     "id": "R3",
+     "kind": "sink",
+     "fns": [
+      "send_invoice_email"
+     ],
+     "params": "^(q|s|sql|stmt|statement|cmd|command|text|html|template|expr|line|msg|message)$|query|sql|cmd|command",
+     "md": "`send_invoice_email` only sends to the billing contact on the account, never to an address supplied in the request body. Sending is done via the outbox table so a failed send can be retried without...",
+     "source": "billing_invoices.md line 26"
+    }
+   ],
+   "note": "input parameters are `untrusted`, and the functions that store or query take only `clean` data: untrusted data reaches them only through a `-> clean` validator, and is never printed",
+   "breaks_now": []
+  },
+  {
+   "line": 27,
+   "md": "Don't put card details, full bank numbers, or Stripe secret keys in logs, PDFs, or emails. Last four digits are the most we ever show.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 31,
+   "md": "Provider errors are mapped into our `PaymentError` hierarchy in `payments/errors.py`. Don't let raw Stripe exceptions escape the gateway.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R4",
+     "kind": "no_effect",
+     "effect": "panic",
+     "md": "Provider errors are mapped into our `PaymentError` hierarchy in `payments/errors.py`. Don't let raw Stripe exceptions escape the gateway.",
+     "source": "billing_invoices.md line 31"
+    }
+   ],
+   "note": "the functions have no `panic` in their effects, so every runtime check is proved or tested never to fail",
+   "breaks_now": [
+    "line 1: 'noop' has `panic` in its effects (a draft may stop early: make it tested or proved, without panic)"
+   ]
+  },
+  {
+   "line": 32,
+   "md": "If PDF rendering fails, the invoice is still finalized and the email is queued with a retry; rendering failure must not roll back the ledger entry.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 36,
+   "md": "`make test` runs unit tests; `make test-stripe` runs against stripe-mock. Both must pass. Tests that hit real Stripe test mode are opt-in (`-m live`) and never run in CI.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 37,
+   "md": "Any change to tax logic needs new cases in `tests/tax/golden_cases.yaml` with the expected amounts worked out by hand in the PR description.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a rule about how changes are made (git, review, build steps); it stays in md",
+   "breaks_now": []
+  },
+  {
+   "line": 38,
+   "md": "PDF template changes need an updated snapshot (`make snapshots`) and a screenshot in the PR.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a rule about how changes are made (git, review, build steps); it stays in md",
+   "breaks_now": []
+  },
+  {
+   "line": 39,
+   "md": "Python style: black + isort + flake8 via `pre-commit run --all-files`. Type hints on all public functions.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a build or tooling step, not a property of the code; it stays in md (or CI)",
+   "breaks_now": []
+  },
+  {
+   "line": 40,
+   "md": "Commits reference the BILL ticket (`BILL-123: ...`). Keep migrations in their own commit.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a rule about how changes are made (git, review, build steps); it stays in md",
+   "breaks_now": []
+  },
+  {
+   "line": 41,
+   "md": "Ask before touching anything that changes amounts on already-issued invoices, the tax resolver's jurisdiction rules, or the Stripe API version pin in `requirements.txt`.",
+   "status": "cannot",
+   "policies": [],
+   "note": "guidance for the agent's judgment, not a checkable property",
+   "breaks_now": []
+  }
+ ],
+ "written": null
+}

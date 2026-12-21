@@ -1,0 +1,231 @@
+{
+ "rules": [
+  {
+   "line": 3,
+   "md": "flagkit is the feature-flag library embedded in ~40 services. It evaluates flags locally against a cached ruleset that a background fetcher pulls from the flag service. Because it runs inside everyone else's process, the bar for safety and performance is higher than for a normal service.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 10,
+   "md": "`evaluate()` and everything under `eval/` must be pure and deterministic: same ruleset + same context = same result. No network, no file reads, no env lookups, no randomness, no `time.Now()`. Time-based rules receive the timestamp from the caller via `EvalContext.Now`.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R1",
+     "kind": "no_effect",
+     "effect": "net",
+     "desc": "network access",
+     "fns": [
+      "time.Now"
+     ],
+     "md": "`evaluate()` and everything under `eval/` must be pure and deterministic: same ruleset + same context = same result. No network, no file reads, no env lookups, no randomness, no `time.Now()`. Time-...",
+     "source": "feature_flags.md line 10"
+    },
+    {
+     "id": "R2",
+     "kind": "no_effect",
+     "effect": "fs",
+     "desc": "file system access",
+     "fns": [
+      "time.Now"
+     ],
+     "md": "`evaluate()` and everything under `eval/` must be pure and deterministic: same ruleset + same context = same result. No network, no file reads, no env lookups, no randomness, no `time.Now()`. Time-...",
+     "source": "feature_flags.md line 10"
+    },
+    {
+     "id": "R3",
+     "kind": "no_effect",
+     "effect": "clock",
+     "desc": "reading the clock",
+     "fns": [
+      "time.Now"
+     ],
+     "md": "`evaluate()` and everything under `eval/` must be pure and deterministic: same ruleset + same context = same result. No network, no file reads, no env lookups, no randomness, no `time.Now()`. Time-...",
+     "source": "feature_flags.md line 10"
+    },
+    {
+     "id": "R4",
+     "kind": "no_effect",
+     "effect": "random",
+     "desc": "randomness",
+     "fns": [
+      "time.Now"
+     ],
+     "md": "`evaluate()` and everything under `eval/` must be pure and deterministic: same ruleset + same context = same result. No network, no file reads, no env lookups, no randomness, no `time.Now()`. Time-...",
+     "source": "feature_flags.md line 10"
+    }
+   ],
+   "note": "named effects (net, fs, clock, random): functions outside the rule may not list them, so they can't call anything that does them",
+   "breaks_now": []
+  },
+  {
+   "line": 11,
+   "md": "Percentage rollouts use `bucket.Hash(flagKey, salt, unitID)` \u2014 murmur3, stable across languages. Don't swap the hash or change how the input string is assembled; that reshuffles every user's bucket.",
+   "status": "language",
+   "policies": [],
+   "note": "yor values are copied: a function can never change its caller's data",
+   "breaks_now": []
+  },
+  {
+   "line": 12,
+   "md": "`evaluate()` never panics and never returns an error to the caller. On a malformed rule or a missing flag, return the flag's default and record the reason in `EvalResult.Reason`.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R5",
+     "kind": "no_effect",
+     "effect": "panic",
+     "fns": [
+      "evaluate"
+     ],
+     "md": "`evaluate()` never panics and never returns an error to the caller. On a malformed rule or a missing flag, return the flag's default and record the reason in `EvalResult.Reason`.",
+     "source": "feature_flags.md line 12"
+    }
+   ],
+   "note": "the functions have no `panic` in their effects, so every runtime check is proved or tested never to fail",
+   "breaks_now": []
+  },
+  {
+   "line": 13,
+   "md": "Evaluation must not allocate on the hot path for simple boolean flags. There's a benchmark (`BenchmarkEvaluateBool`) \u2014 keep it at 0 allocs/op and under 200ns.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 14,
+   "md": "Don't evaluate against fields that aren't in the declared `EvalContext`. No reflection over arbitrary structs.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 18,
+   "md": "Only `fetch/` does I/O. It polls the flag service, verifies the ruleset signature with `verify.Signature`, and atomically swaps the cache. An unsigned or badly signed ruleset is rejected and the old one kept.",
+   "status": "needs_contract",
+   "policies": [],
+   "note": "a limit or correctness rule: write it as `requires` (refused inputs) or `ensures` (promised results) on the function, then `yor lock` keeps it",
+   "breaks_now": []
+  },
+  {
+   "line": 19,
+   "md": "The cache is read lock-free (`atomic.Pointer`). Don't introduce a mutex on the read path.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 20,
+   "md": "If the flag service is unreachable at startup, fall back to the bundled snapshot passed in `Options.Bootstrap`; never block service startup for more than `Options.StartupTimeout` (default 2s).",
+   "status": "needs_contract",
+   "policies": [],
+   "note": "a limit or correctness rule: write it as `requires` (refused inputs) or `ensures` (promised results) on the function, then `yor lock` keeps it",
+   "breaks_now": []
+  },
+  {
+   "line": 21,
+   "md": "Backoff on fetch failures is exponential with jitter, capped at 60s. No tight retry loops.",
+   "status": "needs_contract",
+   "policies": [],
+   "note": "a limit or correctness rule: write it as `requires` (refused inputs) or `ensures` (promised results) on the function, then `yor lock` keeps it",
+   "breaks_now": []
+  },
+  {
+   "line": 22,
+   "md": "Never log full evaluation contexts \u2014 they carry user ids, emails, and sometimes IP. Log flag keys and reasons only.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R6",
+     "kind": "no_effect",
+     "effect": "io",
+     "md": "Never log full evaluation contexts \u2014 they carry user ids, emails, and sometimes IP. Log flag keys and reasons only.",
+     "source": "feature_flags.md line 22"
+    }
+   ],
+   "note": "the functions have no `io` in their effects: they can't print or call anything that prints",
+   "breaks_now": []
+  },
+  {
+   "line": 26,
+   "md": "Anything exported from the root package is public API used by other teams. Don't rename or change signatures without a deprecation cycle; ask first.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 27,
+   "md": "Zero non-stdlib dependencies in the root and `eval/` packages. `fetch/` may use the internal `httpx` wrapper and nothing else. New deps need a discussion in the PR, before you write the code.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 28,
+   "md": "Errors returned from `fetch/` wrap with `%w` and use the sentinel errors in `errors.go` so callers can `errors.Is`.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 32,
+   "md": "`go test ./... -race` must pass. Changes to `eval/` must also pass the cross-language conformance suite: `make conformance` (compares against the golden file in `testdata/conformance.json`).",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 33,
+   "md": "New rule operators need table-driven tests covering type mismatches and missing attributes, not just the happy path.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R7",
+     "kind": "min_claim",
+     "claim": "tested",
+     "md": "New rule operators need table-driven tests covering type mismatches and missing attributes, not just the happy path.",
+     "source": "feature_flags.md line 33"
+    }
+   ],
+   "note": "every function claims at least `tested`; yor collects the evidence before `done`",
+   "breaks_now": [
+    "line 1: 'noop' is a draft fn, below the required tested"
+   ]
+  },
+  {
+   "line": 34,
+   "md": "Run `gofmt` and `golangci-lint run`. Keep exported identifiers documented \u2014 the linter enforces it.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a rule about how changes are made (git, review, build steps); it stays in md",
+   "breaks_now": []
+  },
+  {
+   "line": 35,
+   "md": "Update `CHANGELOG.md` under \"Unreleased\" for any user-visible change. Conventional commit prefixes (`feat:`, `fix:`, `perf:`) \u2014 the release tooling reads them.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 36,
+   "md": "Bumping the major version or changing the ruleset wire format needs sign-off from the platform team. Don't do it in a drive-by.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a build or tooling step, not a property of the code; it stays in md (or CI)",
+   "breaks_now": []
+  }
+ ],
+ "written": null
+}

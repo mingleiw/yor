@@ -146,8 +146,16 @@ def print_check(report, out):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="yor", description="yor: a contract-checked language with evidence gates")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    lk = sub.add_parser("lock", help="lock the module's contracts as project rules (writes F.rules.json)")
+    lk = sub.add_parser("lock", help="lock the module's contracts as project rules (writes F.rules.json, "
+                                     "keeping its policies)")
     lk.add_argument("file")
+    ru = sub.add_parser("rules", help="project rules: import an md rules file as locked policies, show the "
+                                      "rules in force, or list every place the code breaks them")
+    ru.add_argument("action", choices=["import", "show", "check"])
+    ru.add_argument("paths", nargs="+", help="import: RULES.md F.yor; show/check: F.yor")
+    ru.add_argument("--write", action="store_true", help="import: write the policies and the lock to F.rules.json")
+    ru.add_argument("--only", help="import: keep only these policy ids (e.g. R1,R3), after reviewing the report")
+    ru.add_argument("--json", action="store_true", help="print JSON")
     c = sub.add_parser("check", help="collect evidence for every claim and write the ledger")
     c.add_argument("file")
     c.add_argument("--ledger-out")
@@ -236,12 +244,21 @@ def main(argv=None):
 
     if args.cmd == "lock":
         from .rules import lock_of_source, lock_path
+        old = None
+        if os.path.exists(lock_path(args.file)):
+            with open(lock_path(args.file)) as fh:
+                old = json.load(fh)
         with open(args.file) as fh:
-            lk = lock_of_source(fh.read())
+            lk = lock_of_source(fh.read(), (old or {}).get("policies"))
         with open(lock_path(args.file), "w") as fh:
             json.dump(lk, fh, indent=1)
-        print(f"locked {len(lk['functions'])} functions' contracts in {lock_path(args.file)}")
+        kept = f", kept {len(lk['policies'])} policies" if lk.get("policies") else ""
+        print(f"locked {len(lk['functions'])} functions' contracts in {lock_path(args.file)}{kept}")
         return 0
+
+    if args.cmd == "rules":
+        from .rulescli import run_rules
+        return run_rules(args)
     try:
         prog = load(args.file)
     except YorError as err:
@@ -401,9 +418,18 @@ def run_call(prog, args) -> int:
                 continue
             c = json.loads(line)
             cases.append(c if isinstance(c, dict) else {"args": c})
+    def text_to_codes(v):
+        """A JSON string is yor text: the [int] of its character codes (so `'["ab c"]'` works for a str)."""
+        if isinstance(v, str):
+            return [ord(ch) for ch in v]
+        if isinstance(v, list):
+            return [text_to_codes(x) for x in v]
+        if isinstance(v, dict):
+            return {k: text_to_codes(x) for k, x in v.items()}
+        return v
     n_ret = n_stop = n_bad = 0
     for k, c in enumerate(cases):
-        a = c["args"]
+        a = text_to_codes(c["args"])
         if not isinstance(a, list) or len(a) != len(fn.params):
             out = {"case": k, "ok": False, "stopped": "bad input",
                    "message": f"{args.fn} takes {len(fn.params)} arguments; give them as a JSON array"}

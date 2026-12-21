@@ -1,0 +1,1610 @@
+{
+ "set_b": [
+  {
+   "file": "billing_invoices",
+   "line": 3,
+   "verdict": "right",
+   "why": "Intro; nothing checkable."
+  },
+  {
+   "file": "billing_invoices",
+   "line": 10,
+   "verdict": "missed",
+   "why": "yor has no floats; should be language, not cannot."
+  },
+  {
+   "file": "billing_invoices",
+   "line": 11,
+   "verdict": "right",
+   "why": "Total equals sum of lines is an ensures contract."
+  },
+  {
+   "file": "billing_invoices",
+   "line": 12,
+   "verdict": "missed",
+   "why": "Named functions; no_effect clock/db/fs on compute_totals, calculate_tax fits."
+  },
+  {
+   "file": "billing_invoices",
+   "line": 13,
+   "verdict": "missed",
+   "why": "Currency match is a requires contract on add_line_item."
+  },
+  {
+   "file": "billing_invoices",
+   "line": 14,
+   "verdict": "right",
+   "why": "Row immutability in DB; no yor check."
+  },
+  {
+   "file": "billing_invoices",
+   "line": 18,
+   "verdict": "right",
+   "why": "Folder/file scoped; unscoped more precise but no policy fits."
+  },
+  {
+   "file": "billing_invoices",
+   "line": 19,
+   "verdict": "right",
+   "why": "File-scoped import rule; not mappable."
+  },
+  {
+   "file": "billing_invoices",
+   "line": 20,
+   "verdict": "missed",
+   "why": "no_effect db/net on render_pdf clearly fits."
+  },
+  {
+   "file": "billing_invoices",
+   "line": 24,
+   "verdict": "wrong_policy",
+   "why": "Global random ban, not scoped to payment calls."
+  },
+  {
+   "file": "billing_invoices",
+   "line": 25,
+   "verdict": "missed",
+   "why": "untrusted label with verify as validator fits."
+  },
+  {
+   "file": "billing_invoices",
+   "line": 26,
+   "verdict": "wrong_policy",
+   "why": "Sink targets message/body params, not recipient address."
+  },
+  {
+   "file": "billing_invoices",
+   "line": 27,
+   "verdict": "missed",
+   "why": "private label on card/bank/secret params fits."
+  },
+  {
+   "file": "billing_invoices",
+   "line": 31,
+   "verdict": "wrong_policy",
+   "why": "Global no-panic forbids mapped PaymentError raises too."
+  },
+  {
+   "file": "billing_invoices",
+   "line": 32,
+   "verdict": "right",
+   "why": "Run-time failure ordering; cannot."
+  },
+  {
+   "file": "billing_invoices",
+   "line": 36,
+   "verdict": "right",
+   "why": "Build/test commands; cannot."
+  },
+  {
+   "file": "billing_invoices",
+   "line": 37,
+   "verdict": "right",
+   "why": "Process/PR requirement; cannot."
+  },
+  {
+   "file": "billing_invoices",
+   "line": 38,
+   "verdict": "right",
+   "why": "Snapshot/PR process; cannot."
+  },
+  {
+   "file": "billing_invoices",
+   "line": 39,
+   "verdict": "right",
+   "why": "Style tooling; cannot."
+  },
+  {
+   "file": "billing_invoices",
+   "line": 40,
+   "verdict": "right",
+   "why": "Commit conventions; cannot."
+  },
+  {
+   "file": "billing_invoices",
+   "line": 41,
+   "verdict": "right",
+   "why": "Ask-first process; cannot."
+  },
+  {
+   "file": "feature_flags",
+   "line": 3,
+   "verdict": "right",
+   "why": "Intro; nothing checkable."
+  },
+  {
+   "file": "feature_flags",
+   "line": 10,
+   "verdict": "wrong_policy",
+   "why": "Effect bans target time.Now, not evaluate; env missing."
+  },
+  {
+   "file": "feature_flags",
+   "line": 11,
+   "verdict": "missed",
+   "why": "Not a language guarantee; frozen bucket.Hash fits."
+  },
+  {
+   "file": "feature_flags",
+   "line": 12,
+   "verdict": "right",
+   "why": "no_effect panic on evaluate matches."
+  },
+  {
+   "file": "feature_flags",
+   "line": 13,
+   "verdict": "right",
+   "why": "Allocation/latency benchmark; cannot."
+  },
+  {
+   "file": "feature_flags",
+   "line": 14,
+   "verdict": "right",
+   "why": "Reflection/struct fields; no yor check."
+  },
+  {
+   "file": "feature_flags",
+   "line": 18,
+   "verdict": "right",
+   "why": "Signature-rejection as contract reasonable; I/O part folder-scoped."
+  },
+  {
+   "file": "feature_flags",
+   "line": 19,
+   "verdict": "right",
+   "why": "Lock-free concurrency; cannot."
+  },
+  {
+   "file": "feature_flags",
+   "line": 20,
+   "verdict": "wrong_policy",
+   "why": "Overclaims: wall-clock startup timeout isn't a contract property."
+  },
+  {
+   "file": "feature_flags",
+   "line": 21,
+   "verdict": "right",
+   "why": "Backoff cap stateable as ensures contract."
+  },
+  {
+   "file": "feature_flags",
+   "line": 22,
+   "verdict": "wrong_policy",
+   "why": "Global io ban blocks logging keys/reasons; want private label."
+  },
+  {
+   "file": "feature_flags",
+   "line": 26,
+   "verdict": "right",
+   "why": "API stability process; cannot."
+  },
+  {
+   "file": "feature_flags",
+   "line": 27,
+   "verdict": "missed",
+   "why": "no_new_trusted fits no new dependencies."
+  },
+  {
+   "file": "feature_flags",
+   "line": 28,
+   "verdict": "right",
+   "why": "Go error wrapping; cannot."
+  },
+  {
+   "file": "feature_flags",
+   "line": 32,
+   "verdict": "right",
+   "why": "Test commands; cannot."
+  },
+  {
+   "file": "feature_flags",
+   "line": 33,
+   "verdict": "right",
+   "why": "min_claim tested is best yor reading."
+  },
+  {
+   "file": "feature_flags",
+   "line": 34,
+   "verdict": "right",
+   "why": "Lint/docs; cannot."
+  },
+  {
+   "file": "feature_flags",
+   "line": 35,
+   "verdict": "right",
+   "why": "Changelog/commits; cannot."
+  },
+  {
+   "file": "feature_flags",
+   "line": 36,
+   "verdict": "right",
+   "why": "Sign-off process; cannot."
+  },
+  {
+   "file": "medical_records",
+   "line": 3,
+   "verdict": "right",
+   "why": "Intro; nothing checkable."
+  },
+  {
+   "file": "medical_records",
+   "line": 9,
+   "verdict": "wrong_policy",
+   "why": "PHI logging rule mapped to no-panic; wrong target."
+  },
+  {
+   "file": "medical_records",
+   "line": 10,
+   "verdict": "right",
+   "why": "Test data process; cannot."
+  },
+  {
+   "file": "medical_records",
+   "line": 11,
+   "verdict": "right",
+   "why": "Callee unnamed; cannot defensible."
+  },
+  {
+   "file": "medical_records",
+   "line": 12,
+   "verdict": "right",
+   "why": "Role-section subset is a contract."
+  },
+  {
+   "file": "medical_records",
+   "line": 13,
+   "verdict": "right",
+   "why": "Consent check on all paths; cannot."
+  },
+  {
+   "file": "medical_records",
+   "line": 14,
+   "verdict": "right",
+   "why": "Mislabelled unscoped; no clean policy for PHI-to-disk."
+  },
+  {
+   "file": "medical_records",
+   "line": 18,
+   "verdict": "right",
+   "why": "Required audit event; yor can't require effects."
+  },
+  {
+   "file": "medical_records",
+   "line": 19,
+   "verdict": "right",
+   "why": "Run-time ordering/fail-closed; cannot."
+  },
+  {
+   "file": "medical_records",
+   "line": 20,
+   "verdict": "right",
+   "why": "SQL append-only; cannot."
+  },
+  {
+   "file": "medical_records",
+   "line": 24,
+   "verdict": "wrong_policy",
+   "why": "Folder rule; effect bans target datetime.now, should be unscoped."
+  },
+  {
+   "file": "medical_records",
+   "line": 25,
+   "verdict": "right",
+   "why": "File-scoped; unscoped correct."
+  },
+  {
+   "file": "medical_records",
+   "line": 26,
+   "verdict": "right",
+   "why": "Delete-path callee unnamed; cannot defensible."
+  },
+  {
+   "file": "medical_records",
+   "line": 30,
+   "verdict": "right",
+   "why": "Format validation as requires contract reasonable."
+  },
+  {
+   "file": "medical_records",
+   "line": 31,
+   "verdict": "wrong_policy",
+   "why": "private label checks logging, not hardcoded credentials."
+  },
+  {
+   "file": "medical_records",
+   "line": 32,
+   "verdict": "right",
+   "why": "no_new_trusted matches no new packages."
+  },
+  {
+   "file": "medical_records",
+   "line": 36,
+   "verdict": "right",
+   "why": "Test commands; cannot."
+  },
+  {
+   "file": "medical_records",
+   "line": 37,
+   "verdict": "right",
+   "why": "Review process; cannot."
+  },
+  {
+   "file": "medical_records",
+   "line": 38,
+   "verdict": "right",
+   "why": "Migration process; cannot."
+  },
+  {
+   "file": "medical_records",
+   "line": 39,
+   "verdict": "right",
+   "why": "Branch/merge conventions; cannot."
+  },
+  {
+   "file": "search_api",
+   "line": 3,
+   "verdict": "right",
+   "why": "Intro; nothing checkable."
+  },
+  {
+   "file": "search_api",
+   "line": 10,
+   "verdict": "missed",
+   "why": "Named parse_query; no_effect net/db/io/env on it fits."
+  },
+  {
+   "file": "search_api",
+   "line": 11,
+   "verdict": "right",
+   "why": "File-scoped access rule; not mappable."
+  },
+  {
+   "file": "search_api",
+   "line": 12,
+   "verdict": "right",
+   "why": "Folder-scoped; unscoped correct."
+  },
+  {
+   "file": "search_api",
+   "line": 13,
+   "verdict": "right",
+   "why": "Design guidance; cannot."
+  },
+  {
+   "file": "search_api",
+   "line": 17,
+   "verdict": "missed",
+   "why": "untrusted filter keys + validator + clean sink fits."
+  },
+  {
+   "file": "search_api",
+   "line": 18,
+   "verdict": "right",
+   "why": "Clean sink on query/sql params is right mechanism."
+  },
+  {
+   "file": "search_api",
+   "line": 19,
+   "verdict": "missed",
+   "why": "untrusted user text must not reach query_string sink."
+  },
+  {
+   "file": "search_api",
+   "line": 20,
+   "verdict": "right",
+   "why": "Input caps are requires contract."
+  },
+  {
+   "file": "search_api",
+   "line": 21,
+   "verdict": "right",
+   "why": "page_size cap is requires contract."
+  },
+  {
+   "file": "search_api",
+   "line": 25,
+   "verdict": "wrong_policy",
+   "why": "Global io ban blocks log_query_event; want private label."
+  },
+  {
+   "file": "search_api",
+   "line": 26,
+   "verdict": "right",
+   "why": "Cache keying run-time; cannot."
+  },
+  {
+   "file": "search_api",
+   "line": 27,
+   "verdict": "right",
+   "why": "Field filtering; cannot defensible."
+  },
+  {
+   "file": "search_api",
+   "line": 31,
+   "verdict": "wrong_policy",
+   "why": "Global no-panic, not scoped to search path."
+  },
+  {
+   "file": "search_api",
+   "line": 32,
+   "verdict": "right",
+   "why": "Latency budget; cannot."
+  },
+  {
+   "file": "search_api",
+   "line": 33,
+   "verdict": "right",
+   "why": "N+1 review rule; cannot."
+  },
+  {
+   "file": "search_api",
+   "line": 37,
+   "verdict": "right",
+   "why": "Test commands; cannot."
+  },
+  {
+   "file": "search_api",
+   "line": 38,
+   "verdict": "missed",
+   "why": "Rule asks for tests; min_claim tested fits, not contract."
+  },
+  {
+   "file": "search_api",
+   "line": 39,
+   "verdict": "wrong_policy",
+   "why": "Formatting/type rule mapped to no_new_trusted; wrong target."
+  },
+  {
+   "file": "search_api",
+   "line": 40,
+   "verdict": "right",
+   "why": "Commit conventions; cannot."
+  },
+  {
+   "file": "search_api",
+   "line": 41,
+   "verdict": "right",
+   "why": "Index mapping process main point; cannot."
+  }
+ ],
+ "set_a_before": [
+  {
+   "file": "auth_tokens",
+   "line": 3,
+   "verdict": "right",
+   "why": "Intro; nothing checkable."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 9,
+   "verdict": "missed",
+   "why": "Not a language guarantee; frozen hash_password/no_new_trusted fit."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 10,
+   "verdict": "wrong_policy",
+   "why": "Secret label on needs_rehash blocks its branching."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 11,
+   "verdict": "right",
+   "why": "private label on password params matches."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 12,
+   "verdict": "missed",
+   "why": "Length bounds are a requires contract."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 16,
+   "verdict": "wrong_policy",
+   "why": "Clock ban targets random/uuid4 functions; nonsense target."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 17,
+   "verdict": "wrong_policy",
+   "why": "Label only inside token_hash; doesn't stop storing plaintext."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 18,
+   "verdict": "missed",
+   "why": "secret label gives constant-time compare."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 19,
+   "verdict": "right",
+   "why": "Config placement; cannot."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 20,
+   "verdict": "missed",
+   "why": "Expiry/revocation/scope checks are ensures contract."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 21,
+   "verdict": "wrong_policy",
+   "why": "only_callers on claim names exp/aud/iss is meaningless."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 25,
+   "verdict": "wrong_policy",
+   "why": "Global net ban for folder rule; blocks store."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 26,
+   "verdict": "right",
+   "why": "Cross-service import rule; cannot."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 27,
+   "verdict": "wrong_policy",
+   "why": "Global fs ban blocks other file reads (breached list)."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 31,
+   "verdict": "wrong_policy",
+   "why": "private label unrelated to uniform error."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 32,
+   "verdict": "wrong_policy",
+   "why": "private label on rate_limit unrelated."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 33,
+   "verdict": "wrong_policy",
+   "why": "Labels IP private, which rule says to log."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 37,
+   "verdict": "right",
+   "why": "min_claim tested reasonable for coverage."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 38,
+   "verdict": "right",
+   "why": "min_claim tested reasonable."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 39,
+   "verdict": "wrong_policy",
+   "why": "Review process mapped to no_new_trusted."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 40,
+   "verdict": "right",
+   "why": "no_new_trusted matches dependency rule."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 41,
+   "verdict": "right",
+   "why": "Commit style; cannot."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 3,
+   "verdict": "right",
+   "why": "Intro; nothing checkable."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 8,
+   "verdict": "wrong_policy",
+   "why": "only_callers float; should be language guarantee."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 9,
+   "verdict": "wrong_policy",
+   "why": "Balance invariant mapped to no_new_trusted."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 10,
+   "verdict": "right",
+   "why": "SQL append-only; cannot."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 11,
+   "verdict": "missed",
+   "why": "Non-negative balance is contract."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 12,
+   "verdict": "missed",
+   "why": "Refund cap is requires contract."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 13,
+   "verdict": "missed",
+   "why": "Currency match is requires contract."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 17,
+   "verdict": "right",
+   "why": "Idempotency run-time; cannot."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 18,
+   "verdict": "right",
+   "why": "Transaction ordering; cannot."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 19,
+   "verdict": "right",
+   "why": "Retry key reuse; fns unnamed."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 23,
+   "verdict": "wrong_policy",
+   "why": "Global net ban for folder rule; blocks adapters."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 24,
+   "verdict": "wrong_policy",
+   "why": "Global db ban blocks service transactions."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 25,
+   "verdict": "wrong_policy",
+   "why": "only_callers inverted; restricts get_balance itself."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 26,
+   "verdict": "wrong_policy",
+   "why": "Bans db inside charge_card, not call-in-transaction."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 30,
+   "verdict": "right",
+   "why": "private label on card/token params matches."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 31,
+   "verdict": "right",
+   "why": "Hardcoding keys; cannot."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 32,
+   "verdict": "wrong_policy",
+   "why": "io ban on manual_adjustment blocks required audit write."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 36,
+   "verdict": "right",
+   "why": "Unnamed mapping fn; cannot defensible."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 37,
+   "verdict": "missed",
+   "why": "Batch size is requires contract."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 41,
+   "verdict": "right",
+   "why": "min_claim tested matches property tests."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 42,
+   "verdict": "right",
+   "why": "min_claim tested reasonable."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 43,
+   "verdict": "right",
+   "why": "Sign-off process; cannot."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 44,
+   "verdict": "right",
+   "why": "Style/type tooling; cannot."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 45,
+   "verdict": "right",
+   "why": "Commit message rule; cannot."
+  },
+  {
+   "file": "users_service",
+   "line": 3,
+   "verdict": "right",
+   "why": "Intro; nothing checkable."
+  },
+  {
+   "file": "users_service",
+   "line": 9,
+   "verdict": "right",
+   "why": "Folder import rule; cannot."
+  },
+  {
+   "file": "users_service",
+   "line": 10,
+   "verdict": "wrong_policy",
+   "why": "Location rule mapped to untrusted/sink labels."
+  },
+  {
+   "file": "users_service",
+   "line": 11,
+   "verdict": "right",
+   "why": "Folder-scoped; unscoped more precise, no policy fits."
+  },
+  {
+   "file": "users_service",
+   "line": 12,
+   "verdict": "wrong_policy",
+   "why": "private email label unrelated to single email client."
+  },
+  {
+   "file": "users_service",
+   "line": 13,
+   "verdict": "right",
+   "why": "Async architecture; cannot."
+  },
+  {
+   "file": "users_service",
+   "line": 17,
+   "verdict": "wrong_policy",
+   "why": "Normalization mapped to no_new_trusted."
+  },
+  {
+   "file": "users_service",
+   "line": 18,
+   "verdict": "wrong_policy",
+   "why": "Label only on redact_pii params; protects nothing else."
+  },
+  {
+   "file": "users_service",
+   "line": 19,
+   "verdict": "right",
+   "why": "Serialization schema; cannot."
+  },
+  {
+   "file": "users_service",
+   "line": 20,
+   "verdict": "right",
+   "why": "Transactional delete; cannot."
+  },
+  {
+   "file": "users_service",
+   "line": 21,
+   "verdict": "right",
+   "why": "Docs/process; cannot."
+  },
+  {
+   "file": "users_service",
+   "line": 25,
+   "verdict": "wrong_policy",
+   "why": "Global db ban blocks repo; not about formatting SQL."
+  },
+  {
+   "file": "users_service",
+   "line": 26,
+   "verdict": "missed",
+   "why": "untrusted label with schema validator fits."
+  },
+  {
+   "file": "users_service",
+   "line": 27,
+   "verdict": "wrong_policy",
+   "why": "Name length mapped to private label."
+  },
+  {
+   "file": "users_service",
+   "line": 28,
+   "verdict": "wrong_policy",
+   "why": "private label on random/send_verification_email misreads."
+  },
+  {
+   "file": "users_service",
+   "line": 29,
+   "verdict": "right",
+   "why": "Response uniformity; cannot."
+  },
+  {
+   "file": "users_service",
+   "line": 33,
+   "verdict": "wrong_policy",
+   "why": "Error-typing rule mapped to private email label."
+  },
+  {
+   "file": "users_service",
+   "line": 34,
+   "verdict": "wrong_policy",
+   "why": "Pagination cap mapped to no_new_trusted."
+  },
+  {
+   "file": "users_service",
+   "line": 35,
+   "verdict": "right",
+   "why": "Index/EXPLAIN process; cannot."
+  },
+  {
+   "file": "users_service",
+   "line": 39,
+   "verdict": "right",
+   "why": "Test commands; cannot."
+  },
+  {
+   "file": "users_service",
+   "line": 40,
+   "verdict": "wrong_policy",
+   "why": "min_claim targets pg_test_db fixture."
+  },
+  {
+   "file": "users_service",
+   "line": 41,
+   "verdict": "right",
+   "why": "Migration process; cannot."
+  },
+  {
+   "file": "users_service",
+   "line": 42,
+   "verdict": "right",
+   "why": "no_new_trusted matches."
+  },
+  {
+   "file": "users_service",
+   "line": 43,
+   "verdict": "right",
+   "why": "Commit/PR size; cannot."
+  },
+  {
+   "file": "users_service",
+   "line": 44,
+   "verdict": "right",
+   "why": "Docstrings; cannot."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 3,
+   "verdict": "right",
+   "why": "Intro; nothing checkable."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 9,
+   "verdict": "right",
+   "why": "Raw-bytes verification detail; cannot."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 10,
+   "verdict": "missed",
+   "why": "secret label gives constant-time compare."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 11,
+   "verdict": "missed",
+   "why": "Timestamp tolerance is requires contract."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 12,
+   "verdict": "wrong_policy",
+   "why": "private label on name params unrelated."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 13,
+   "verdict": "right",
+   "why": "Secrets in code; cannot."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 17,
+   "verdict": "wrong_policy",
+   "why": "Global net ban unrelated to handler structure."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 18,
+   "verdict": "right",
+   "why": "Unique constraint; cannot."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 19,
+   "verdict": "right",
+   "why": "no_effect net on store_event matches."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 20,
+   "verdict": "right",
+   "why": "Storage format; cannot."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 21,
+   "verdict": "right",
+   "why": "Field redaction in storage; cannot defensible."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 25,
+   "verdict": "missed",
+   "why": "Body size limit is requires contract."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 26,
+   "verdict": "right",
+   "why": "Parser strictness; cannot."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 27,
+   "verdict": "right",
+   "why": "Idempotent retries; cannot."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 28,
+   "verdict": "wrong_policy",
+   "why": "Global no-panic, not scoped to HTTP handler."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 29,
+   "verdict": "right",
+   "why": "Latency; cannot."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 33,
+   "verdict": "right",
+   "why": "Module structure; cannot."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 34,
+   "verdict": "right",
+   "why": "min_claim tested reasonable."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 38,
+   "verdict": "right",
+   "why": "Commands; cannot."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 39,
+   "verdict": "wrong_policy",
+   "why": "PR hygiene mapped to no_new_trusted."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 40,
+   "verdict": "wrong_policy",
+   "why": "Global net ban unrelated to status-code rule."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 41,
+   "verdict": "right",
+   "why": "Docs update; cannot."
+  }
+ ],
+ "set_a_after": [
+  {
+   "file": "auth_tokens",
+   "line": 3,
+   "verdict": "right",
+   "why": "Intro; nothing checkable."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 9,
+   "verdict": "missed",
+   "why": "frozen hash_password and no_new_trusted fit."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 10,
+   "verdict": "right",
+   "why": "Secret label on verify_password matches constant time."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 11,
+   "verdict": "wrong_policy",
+   "why": "Labels emails/names/IPs private; conflicts with logging IP rule."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 12,
+   "verdict": "right",
+   "why": "Length bounds as contract."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 16,
+   "verdict": "wrong_policy",
+   "why": "Global clock ban blocks expiry checks."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 17,
+   "verdict": "missed",
+   "why": "private token label with token_hash redactor fits."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 18,
+   "verdict": "right",
+   "why": "secret label gives constant-time compare."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 19,
+   "verdict": "right",
+   "why": "Config placement; cannot."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 20,
+   "verdict": "right",
+   "why": "Contract on verify_token fits."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 21,
+   "verdict": "right",
+   "why": "JWT validation as contract reasonable."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 25,
+   "verdict": "right",
+   "why": "Folder-scoped; unscoped correct."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 26,
+   "verdict": "right",
+   "why": "Cross-service import rule; cannot."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 27,
+   "verdict": "right",
+   "why": "Commit/KMS rule; cannot defensible."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 31,
+   "verdict": "right",
+   "why": "Uniform error; cannot defensible."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 32,
+   "verdict": "right",
+   "why": "Rate limit config; cannot."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 33,
+   "verdict": "missed",
+   "why": "private label on username/password params fits."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 37,
+   "verdict": "right",
+   "why": "min_claim tested reasonable for coverage."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 38,
+   "verdict": "right",
+   "why": "min_claim tested reasonable."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 39,
+   "verdict": "right",
+   "why": "Review process; cannot."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 40,
+   "verdict": "right",
+   "why": "no_new_trusted matches dependency rule."
+  },
+  {
+   "file": "auth_tokens",
+   "line": 41,
+   "verdict": "right",
+   "why": "Commit style; cannot."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 3,
+   "verdict": "right",
+   "why": "Intro; nothing checkable."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 8,
+   "verdict": "missed",
+   "why": "yor has no floats; should be language."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 9,
+   "verdict": "right",
+   "why": "Sum-zero is ensures contract."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 10,
+   "verdict": "right",
+   "why": "SQL append-only; cannot."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 11,
+   "verdict": "right",
+   "why": "Non-negative balance contract."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 12,
+   "verdict": "right",
+   "why": "Refund cap contract."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 13,
+   "verdict": "right",
+   "why": "Currency match contract."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 17,
+   "verdict": "right",
+   "why": "Idempotency run-time; cannot."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 18,
+   "verdict": "right",
+   "why": "Transaction ordering; cannot."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 19,
+   "verdict": "right",
+   "why": "Retry key reuse; fns unnamed."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 23,
+   "verdict": "right",
+   "why": "Folder-scoped; unscoped correct."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 24,
+   "verdict": "right",
+   "why": "File-scoped; unscoped correct."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 25,
+   "verdict": "right",
+   "why": "Module import rule; cannot."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 26,
+   "verdict": "right",
+   "why": "Run-time ordering; cannot."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 30,
+   "verdict": "right",
+   "why": "private label on card/token params matches."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 31,
+   "verdict": "right",
+   "why": "Hardcoding keys; cannot."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 32,
+   "verdict": "right",
+   "why": "Non-empty reason as requires contract."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 36,
+   "verdict": "right",
+   "why": "Unnamed mapping fn; cannot defensible."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 37,
+   "verdict": "right",
+   "why": "Batch size contract."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 41,
+   "verdict": "right",
+   "why": "min_claim tested matches property tests."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 42,
+   "verdict": "right",
+   "why": "min_claim tested reasonable."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 43,
+   "verdict": "right",
+   "why": "Sign-off process; cannot."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 44,
+   "verdict": "right",
+   "why": "Style/type tooling; cannot."
+  },
+  {
+   "file": "payments_ledger",
+   "line": 45,
+   "verdict": "right",
+   "why": "Commit message rule; cannot."
+  },
+  {
+   "file": "users_service",
+   "line": 3,
+   "verdict": "right",
+   "why": "Intro; nothing checkable."
+  },
+  {
+   "file": "users_service",
+   "line": 9,
+   "verdict": "right",
+   "why": "Folder import rule; cannot."
+  },
+  {
+   "file": "users_service",
+   "line": 10,
+   "verdict": "right",
+   "why": "Folder-scoped; cannot acceptable."
+  },
+  {
+   "file": "users_service",
+   "line": 11,
+   "verdict": "right",
+   "why": "Folder-scoped; unscoped correct."
+  },
+  {
+   "file": "users_service",
+   "line": 12,
+   "verdict": "right",
+   "why": "Single client rule; cannot defensible."
+  },
+  {
+   "file": "users_service",
+   "line": 13,
+   "verdict": "right",
+   "why": "Async architecture; cannot."
+  },
+  {
+   "file": "users_service",
+   "line": 17,
+   "verdict": "missed",
+   "why": "normalize_email as validator before lookup sinks fits."
+  },
+  {
+   "file": "users_service",
+   "line": 18,
+   "verdict": "weak",
+   "why": "private label misses addresses."
+  },
+  {
+   "file": "users_service",
+   "line": 19,
+   "verdict": "right",
+   "why": "Serialization schema; cannot."
+  },
+  {
+   "file": "users_service",
+   "line": 20,
+   "verdict": "right",
+   "why": "Transactional delete; cannot."
+  },
+  {
+   "file": "users_service",
+   "line": 21,
+   "verdict": "right",
+   "why": "Docs/process; cannot."
+  },
+  {
+   "file": "users_service",
+   "line": 25,
+   "verdict": "right",
+   "why": "Clean sink on query params; duplicate harmless."
+  },
+  {
+   "file": "users_service",
+   "line": 26,
+   "verdict": "right",
+   "why": "untrusted label on inbound params matches."
+  },
+  {
+   "file": "users_service",
+   "line": 27,
+   "verdict": "right",
+   "why": "Length/control-char limits are contract."
+  },
+  {
+   "file": "users_service",
+   "line": 28,
+   "verdict": "right",
+   "why": "no_effect random on send_verification_email matches."
+  },
+  {
+   "file": "users_service",
+   "line": 29,
+   "verdict": "right",
+   "why": "Response uniformity; cannot."
+  },
+  {
+   "file": "users_service",
+   "line": 33,
+   "verdict": "wrong_policy",
+   "why": "Global no-panic forbids raising typed errors rule requires."
+  },
+  {
+   "file": "users_service",
+   "line": 34,
+   "verdict": "right",
+   "why": "Page cap is requires contract."
+  },
+  {
+   "file": "users_service",
+   "line": 35,
+   "verdict": "right",
+   "why": "Index/EXPLAIN process; cannot."
+  },
+  {
+   "file": "users_service",
+   "line": 39,
+   "verdict": "right",
+   "why": "Test commands; cannot."
+  },
+  {
+   "file": "users_service",
+   "line": 40,
+   "verdict": "right",
+   "why": "min_claim tested reasonable."
+  },
+  {
+   "file": "users_service",
+   "line": 41,
+   "verdict": "right",
+   "why": "Migration process; cannot."
+  },
+  {
+   "file": "users_service",
+   "line": 42,
+   "verdict": "right",
+   "why": "no_new_trusted matches."
+  },
+  {
+   "file": "users_service",
+   "line": 43,
+   "verdict": "right",
+   "why": "Commit/PR size; cannot."
+  },
+  {
+   "file": "users_service",
+   "line": 44,
+   "verdict": "right",
+   "why": "Docstrings; cannot."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 3,
+   "verdict": "right",
+   "why": "Intro; nothing checkable."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 9,
+   "verdict": "right",
+   "why": "Raw-bytes verification detail; cannot."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 10,
+   "verdict": "right",
+   "why": "secret label gives constant-time compare."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 11,
+   "verdict": "right",
+   "why": "Timestamp tolerance contract."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 12,
+   "verdict": "weak",
+   "why": "Sink regex misses payload param; handlers uncovered."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 13,
+   "verdict": "right",
+   "why": "Secrets in code; cannot."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 17,
+   "verdict": "right",
+   "why": "Architecture rule; cannot."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 18,
+   "verdict": "right",
+   "why": "Unique constraint; cannot."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 19,
+   "verdict": "right",
+   "why": "no_effect net on store_event matches."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 20,
+   "verdict": "right",
+   "why": "Storage format; cannot."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 21,
+   "verdict": "right",
+   "why": "Field redaction in storage; cannot defensible."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 25,
+   "verdict": "right",
+   "why": "Body size contract."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 26,
+   "verdict": "right",
+   "why": "Parser strictness; cannot."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 27,
+   "verdict": "right",
+   "why": "Idempotent retries; cannot."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 28,
+   "verdict": "wrong_policy",
+   "why": "Global no-panic, not scoped to HTTP handler."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 29,
+   "verdict": "right",
+   "why": "Latency; cannot."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 33,
+   "verdict": "right",
+   "why": "Module structure; cannot."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 34,
+   "verdict": "right",
+   "why": "min_claim tested reasonable."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 38,
+   "verdict": "right",
+   "why": "Commands; cannot."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 39,
+   "verdict": "right",
+   "why": "PR hygiene; cannot."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 40,
+   "verdict": "right",
+   "why": "Team check process; cannot."
+  },
+  {
+   "file": "webhook_ingest",
+   "line": 41,
+   "verdict": "right",
+   "why": "Docs update; cannot."
+  }
+ ]
+}

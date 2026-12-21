@@ -1,0 +1,225 @@
+{
+ "rules": [
+  {
+   "line": 3,
+   "md": "The records service stores and serves patient records (encounters, labs, medications, notes) to clinician-facing apps. Everything here is PHI and we are under HIPAA. When in doubt, stop and ask in #records-eng rather than guess.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 9,
+   "md": "PHI never goes in logs, metrics labels, exception messages, or trace attributes. Log the record id and the actor id; nothing else about the patient. `phi_safe_logger` redacts known fields but it is a backstop, not a license.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R1",
+     "kind": "no_effect",
+     "effect": "panic",
+     "md": "PHI never goes in logs, metrics labels, exception messages, or trace attributes. Log the record id and the actor id; nothing else about the patient. `phi_safe_logger` redacts known fields but it is...",
+     "source": "medical_records.md line 9"
+    }
+   ],
+   "note": "the functions have no `panic` in their effects, so every runtime check is proved or tested never to fail",
+   "breaks_now": [
+    "line 1: 'noop' has `panic` in its effects (a draft may stop early: make it tested or proved, without panic)"
+   ]
+  },
+  {
+   "line": 10,
+   "md": "Do not put real patient data in tests, fixtures, screenshots, or PR descriptions. Use the generators in `testing/synthetic.py`.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a rule about how changes are made (git, review, build steps); it stays in md",
+   "breaks_now": []
+  },
+  {
+   "line": 11,
+   "md": "All reads of a patient record go through `RecordAccess.fetch`, which checks the caller's relationship to the patient. Do not query `records` tables directly from handlers, jobs, or scripts.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 12,
+   "md": "Minimum necessary: endpoints return only the sections the caller's role is allowed (`ROLE_SECTIONS`). Don't add a \"return everything\" flag, even for internal tools.",
+   "status": "needs_contract",
+   "policies": [],
+   "note": "a limit or correctness rule: write it as `requires` (refused inputs) or `ensures` (promised results) on the function, then `yor lock` keeps it",
+   "breaks_now": []
+  },
+  {
+   "line": 13,
+   "md": "Notes flagged `sensitive` (behavioral health, substance use, HIV status) need the extra consent check in `consent/sensitive.py` on every read path \u2014 including exports and search.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 14,
+   "md": "Data at rest is encrypted via the KMS envelope in `store/crypto.py`. Never write PHI to local disk, `/tmp`, or a cache that isn't the encrypted Redis cluster.",
+   "status": "unscoped",
+   "policies": [],
+   "note": "names a file or folder (/tmp); yor rules name functions: rewrite it with function names or globs (e.g. `repo_*`) and import again",
+   "breaks_now": []
+  },
+  {
+   "line": 18,
+   "md": "Every read, write, export, and failed access attempt must produce an audit event via `audit.record(...)`. If you add an endpoint and it doesn't emit audit events, the PR is not done.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 19,
+   "md": "The audit write happens before the response is returned. If the audit write fails, the request fails (fail closed) \u2014 don't wrap it in a try/except that swallows the error.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 20,
+   "md": "`audit_log` is append-only. No UPDATE or DELETE statements against it anywhere, including migrations.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 24,
+   "md": "`domain/` has no I/O: no DB sessions, no HTTP, no `datetime.now()`. Pass a clock in (`Clock` protocol) so tests can control time.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R2",
+     "kind": "no_effect",
+     "effect": "net",
+     "desc": "network access",
+     "fns": [
+      "datetime.now"
+     ],
+     "md": "`domain/` has no I/O: no DB sessions, no HTTP, no `datetime.now()`. Pass a clock in (`Clock` protocol) so tests can control time.",
+     "source": "medical_records.md line 24"
+    },
+    {
+     "id": "R3",
+     "kind": "no_effect",
+     "effect": "db",
+     "desc": "database access",
+     "fns": [
+      "datetime.now"
+     ],
+     "md": "`domain/` has no I/O: no DB sessions, no HTTP, no `datetime.now()`. Pass a clock in (`Clock` protocol) so tests can control time.",
+     "source": "medical_records.md line 24"
+    },
+    {
+     "id": "R4",
+     "kind": "no_effect",
+     "effect": "clock",
+     "desc": "reading the clock",
+     "fns": [
+      "datetime.now"
+     ],
+     "md": "`domain/` has no I/O: no DB sessions, no HTTP, no `datetime.now()`. Pass a clock in (`Clock` protocol) so tests can control time.",
+     "source": "medical_records.md line 24"
+    }
+   ],
+   "note": "named effects (net, db, clock): functions outside the rule may not list them, so they can't call anything that does them",
+   "breaks_now": []
+  },
+  {
+   "line": 25,
+   "md": "Only `store/` imports SQLAlchemy. Only `integrations/fhir_client.py` makes outbound calls to the EHR.",
+   "status": "unscoped",
+   "policies": [],
+   "note": "names a file or folder (integrations/fhir_client.py); yor rules name functions: rewrite it with function names or globs (e.g. `repo_*`) and import again",
+   "breaks_now": []
+  },
+  {
+   "line": 26,
+   "md": "Deleting a record is a soft delete with a retention timestamp; hard deletes happen only through the retention job after legal hold checks. Don't add another delete path.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 30,
+   "md": "Inputs from the API are validated with the pydantic models in `api/schemas.py`; reject unknown fields. MRNs and patient ids are validated against their format before any lookup.",
+   "status": "needs_contract",
+   "policies": [],
+   "note": "a limit or correctness rule: write it as `requires` (refused inputs) or `ensures` (promised results) on the function, then `yor lock` keeps it",
+   "breaks_now": []
+  },
+  {
+   "line": 31,
+   "md": "Secrets come from Vault at startup. No credentials in code, `.env` files committed to the repo, or CI config.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R5",
+     "kind": "label",
+     "label": "private",
+     "params": "secret|token|password|passwd|pwd|api_?key|apikey|key$|^key|credential|pin$|otp|private_?key|session",
+     "md": "Secrets come from Vault at startup. No credentials in code, `.env` files committed to the repo, or CI config.",
+     "source": "medical_records.md line 31"
+    }
+   ],
+   "note": "parameters holding it are `private`: it may not be printed, returned unlabeled or passed to an unlabeled parameter; only a `-> public` redactor removes the label",
+   "breaks_now": []
+  },
+  {
+   "line": 32,
+   "md": "Don't add third-party packages without a security review ticket \u2014 this includes \"small\" utility libs. Pin exact versions.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R6",
+     "kind": "no_new_trusted",
+     "md": "Don't add third-party packages without a security review ticket \u2014 this includes \"small\" utility libs. Pin exact versions.",
+     "source": "medical_records.md line 32"
+    }
+   ],
+   "note": "no new `trusted` functions: unchecked code and host bindings (the only way in for outside code) are the locked ones",
+   "breaks_now": []
+  },
+  {
+   "line": 36,
+   "md": "Run `make check` (lint, mypy, unit tests) and `make test-access` (the access-control suite) before pushing. The access-control suite is required to pass; don't skip or xfail tests in it.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a rule about how changes are made (git, review, build steps); it stays in md",
+   "breaks_now": []
+  },
+  {
+   "line": 37,
+   "md": "Any change touching `RecordAccess`, `consent/`, or `audit/` needs two reviewers, one from the privacy on-call rotation.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a rule about how changes are made (git, review, build steps); it stays in md",
+   "breaks_now": []
+  },
+  {
+   "line": 38,
+   "md": "Schema migrations go in `migrations/` with a down migration, and need sign-off before merge. Ask before writing one.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a rule about how changes are made (git, review), not about the code; it stays in md",
+   "breaks_now": []
+  },
+  {
+   "line": 39,
+   "md": "Branch names: `rec-<ticket>-short-desc`. Squash-merge; the squash message should say what changed and why, not \"fix stuff.\"",
+   "status": "cannot",
+   "policies": [],
+   "note": "a rule about how changes are made (git, review, build steps); it stays in md",
+   "breaks_now": []
+  }
+ ],
+ "written": null
+}

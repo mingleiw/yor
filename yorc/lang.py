@@ -26,7 +26,13 @@ KEYWORDS = {
 # statement, and `steps` (the ghost step counter) in a contract of a
 # function that has no variable of that name. Anywhere else they are
 # ordinary names, so `let depth = 0;` works.
-CONTEXTUAL = {"io", "bound", "steps", "depth", "secret", "effects", "panic", "diverge", "leak", "then"}
+CONTEXTUAL = {"io", "bound", "steps", "depth", "secret", "effects", "panic", "diverge", "leak", "then",
+              "effect", "private", "untrusted", "clean", "public"}
+# Data labels (flows.py): on a parameter `p: private T`, `p: untrusted T`, `p: clean T`; on a result
+# `-> private T`, `-> untrusted T`, `-> clean T` (a validator), `-> public T` (a redactor).
+PARAM_LABELS = ("private", "untrusted", "clean")
+RET_LABELS = ("private", "untrusted", "clean", "public")
+BUILTIN_EFFECTS = ("io", "panic", "diverge", "leak")
 
 TOKEN_RE = re.compile(r"""
     (?P<ws>[ \t\r]+)
@@ -392,6 +398,13 @@ class Fn:
     # for a pure fn: the pure functions it shares a recursion cycle with
     # (itself included); empty when it does not recurse
     rec_group: frozenset = frozenset()
+    # named effects (capabilities) declared with `effect NAME;` and listed in the row
+    caps: set = field(default_factory=set)
+    caps_line: int = 0
+    # data labels: parameter -> private / untrusted / clean, and the result's label
+    labels: dict = field(default_factory=dict)
+    ret_label: Optional[str] = None     # as written ("clean", "public clean", ...); ret_labels is the set
+    ret_labels: frozenset = frozenset()
 
 
 @dataclass
@@ -407,6 +420,7 @@ class Program:
     fns: dict               # name -> Fn, in source order
     source: str
     structs: dict = field(default_factory=dict)   # name -> StructDef, in source order
+    effects: dict = field(default_factory=dict)   # declared named effects: name -> (description, line)
 
 
 LEVEL = {"draft": 0, "tested": 1, "proved": 2, "trusted": 2, "pure": 2}
@@ -459,8 +473,23 @@ class Parser:
 
     # items
     def program(self) -> Program:
-        fns, structs = {}, {}
+        fns, structs, effects = {}, {}, {}
         while self.peek().kind != "eof":
+            if self.at_word("effect") and self.peek(1).kind == "name":
+                ln = self.peek().line
+                self.i += 1
+                nm = self.name()
+                if nm.text in BUILTIN_EFFECTS or nm.text in ("steps", "depth"):
+                    raise YorError(f"'{nm.text}' is a built-in effect; declare only new names", ln)
+                if nm.text in effects:
+                    raise YorError(f"effect '{nm.text}' is declared twice", ln)
+                desc = ""
+                if self.peek().kind == "string":
+                    desc = unescape(self.peek().text[1:-1])
+                    self.i += 1
+                self.eat(";")
+                effects[nm.text] = (desc, ln)
+                continue
             if self.at("struct"):
                 sd = self.struct_def()
                 if sd.name in structs:
@@ -473,7 +502,13 @@ class Parser:
             if fn.name in self.struct_names:
                 raise YorError(f"'{fn.name}' names both a struct and a function", fn.line)
             fns[fn.name] = fn
-        return Program(fns, self.src, structs)
+        for fn in fns.values():
+            for c in sorted(fn.caps):
+                if c not in effects:
+                    raise YorError(f"unknown effect '{c}' in the effects of '{fn.name}'; effects are io, panic, "
+                                   f"diverge, leak, steps <= e, depth <= e, and names declared with "
+                                   f"`effect NAME;` at the top of the file", fn.caps_line or fn.line)
+        return Program(fns, self.src, structs, effects)
 
     def struct_def(self) -> StructDef:
         start = self.eat("struct")
@@ -516,21 +551,52 @@ class Parser:
         self.eat("fn")
         nm = self.name()
         self.eat("(")
-        params, secret = [], set()
+        params, secret, labels = [], set(), {}
         while not self.at(")"):
             p = self.name()
             self.eat(":")
-            if self.at_word("secret") and not self.at(",", 1) and not self.at(")", 1):
+            while (self.at_word("secret") or self.peek().kind == "name" and self.peek().text in PARAM_LABELS) \
+                    and not self.at(",", 1) and not self.at(")", 1):
+                w = self.peek()
                 self.i += 1
-                secret.add(p.text)
+                if w.text == "secret":
+                    secret.add(p.text)
+                elif p.text in labels:
+                    raise YorError(f"parameter '{p.text}' has two labels ({labels[p.text]} and {w.text}); "
+                                   f"give it one", w.line)
+                else:
+                    labels[p.text] = w.text
+            if p.text in secret and labels.get(p.text) in ("untrusted", "clean"):
+                raise YorError(f"parameter '{p.text}' can't be both secret and {labels[p.text]}", p.line)
             params.append((p.text, self.type()))
             if not self.at(")"):
                 self.eat(",")
         self.eat(")")
-        ret = VOID
+        ret, ret_label = VOID, None
         if self.at("->"):
             self.i += 1
+            words = []
+            while True:
+                nx = self.peek(1)
+                if self.peek().kind == "name" and self.peek().text in RET_LABELS and (
+                        nx.kind == "kw" and nx.text in ("int", "i64", "bool", "str") or self.at("[", 1)
+                        or nx.kind == "name" and (nx.text in self.struct_names or nx.text in RET_LABELS)
+                        or self.at("{", 1) and self.peek(2).kind == "kw" and self.peek(2).text in ("int", "i64", "bool")):
+                    words.append(self.peek())
+                    self.i += 1
+                else:
+                    break
+            if words:
+                ws = {w.text for w in words}
+                if len(ws) != len(words) or len(words) > 2 or ws in ({"private", "public"}, {"untrusted", "clean"}) \
+                        or len(words) == 2 and not ws in ({"public", "clean"}, {"private", "untrusted"}):
+                    raise YorError("a result takes one label, or two that fit together: `public clean` (a verdict "
+                                   "about private and untrusted data) or `private untrusted`", words[0].line)
+                ret_label = " ".join(w.text for w in words)
             ret = self.type()
+        if status == "pure" and (labels or ret_label):
+            raise YorError(f"pure fn '{nm.text}' is a definition for contracts; data labels go on the code "
+                           f"functions that use it", nm.line)
         if status == "pure":
             # optional `requires` (what callers must meet) and `decreases`
             # (needed when the definition recurses), then `= body;`
@@ -607,7 +673,10 @@ class Parser:
         fn = Fn(nm.text, params, ret, status, reason, io, requires, ensures, dec, body, None,
                 nm.line, self.src[start.pos:end_pos], self.src[start.pos:body_start].strip(),
                 secret, bsteps, bdepth)
+        fn.labels, fn.ret_label = labels, ret_label
+        fn.ret_labels = frozenset((ret_label or "").split())
         if row is not None:
+            fn.caps, fn.caps_line = set(row["caps"]), row["line"]
             fn.effects_declared, fn.effects_line = True, row["line"]
             fn.io = fn.io or "io" in row["names"]
             fn.panic = "panic" in row["names"]
@@ -618,7 +687,7 @@ class Parser:
     def effect_row(self, line):
         """effects { io, panic, diverge, leak, steps <= e, depth <= e }"""
         self.eat("{")
-        names, bounds = set(), {}
+        names, bounds, caps = set(), {}, set()
         while not self.at("}"):
             t = self.peek()
             if self.at_word("steps") or self.at_word("depth"):
@@ -630,13 +699,18 @@ class Parser:
                 if t.text in names:
                     raise YorError(f"effect '{t.text}' is listed twice", t.line)
                 names.add(t.text)
+            elif t.kind == "name":
+                self.i += 1
+                if t.text in caps:
+                    raise YorError(f"effect '{t.text}' is listed twice", t.line)
+                caps.add(t.text)     # a named effect; program() checks it is declared
             else:
                 raise YorError(f"unknown effect '{t.text or 'end of file'}'; effects are io, panic, diverge, "
                                f"leak, steps <= e and depth <= e", t.line)
             if not self.at("}"):
                 self.eat(",")
         self.eat("}")
-        return {"names": names, "bounds": bounds, "line": line}
+        return {"names": names, "bounds": bounds, "caps": caps, "line": line}
 
     def type(self) -> Type:
         t = self.peek()
@@ -1166,6 +1240,10 @@ class Checker:
         for fn in self.prog.fns.values():
             if fn.status != "pure" and fn.body is not None:
                 check_secrets(self.prog, fn)
+        from .flows import check_caps, check_flows
+        check_caps(self.prog)
+        for fn in self.prog.fns.values():
+            check_flows(self.prog, fn)
 
     def check_structs(self):
         structs = self.prog.structs

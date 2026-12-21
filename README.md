@@ -15,6 +15,12 @@ It is a prototype written in Python on top of the Z3 and cvc5 SMT solvers. It ha
 - **a checked compiler** to x86-64 for scalars, arrays, loops and calls, whose output is checked against the source function by function, for every input and loops of any length, and whose assembled bytes are decoded and checked against the checked text;
 - **one effects clause** (`effects { io, panic, diverge, leak, steps <= e, depth <= e }`) that every part of the toolchain reads the same way: the verifier, the tests, the separate checker, the cache and the compiler;
 - **locked project rules** (`yor lock F.yor` writes `F.rules.json`): every command then refuses code that weakens a locked contract, so contracts can serve as a project's rules instead of instructions in an md file. [bench/rules](bench/rules/README.md) measures agents against the same rules given as md files to Python, TypeScript and Rust;
+- **rules an md harness states, as checks**: named effects (`effect db;` then `effects { db }`: "only the
+  repository layer touches the database"), data labels (`private`, `untrusted`, `clean`, with validators and
+  redactors as the only way a label comes off: "never log a user's email", "user input never reaches a query
+  unvalidated"), and project policies in the lock that apply to new code too ("nothing prints", "every function
+  is tested", "no new dependencies", "only `save` calls `db_put`"). `yor rules import RULES.md F.yor` drafts them
+  from an md file; see "Moving a harness into code" below;
 - **incremental checking**: evidence is cached per function under a hash of exactly what it depends on, checked in parallel, and kept warm by `yor watch`;
 - **executable specs**: the brute-force reference an agent would write anyway is written in yor, as a recursive `pure fn` with `if c then a else b`, and promised with `ensures result == ref(...)`; `yor check` tests the code against it on every run and proves it where it can (see "Executable specs" below);
 - **explanations an agent can act on**: `yor next` runs the whole loop in one command and answers with one JSON object (`ERROR`, `FIX`, `NOT_DONE` or `DONE`, and the next edit in one sentence); smallest counterexamples, traces, invariant suggestions that are checked before they are offered, and a skill file for coding agents.
@@ -61,7 +67,7 @@ python3 -m yorc build examples/compiled.yor # compile, check the machine code, r
 python3 -m yorc check examples/arrays.yor && python3 -m yorc done examples/arrays.yor && python3 -m yorc build examples/arrays.yor
 python3 -m yorc check examples/stops.yor && python3 -m yorc done examples/stops.yor && python3 -m yorc build examples/stops.yor
 python3 -m yorc watch examples/loops.yor    # re-check on every save, reusing unchanged evidence
-python3 -m unittest discover -s tests       # 186 end-to-end tests, about 7 minutes
+python3 -m unittest discover -s tests       # end-to-end tests, about 10 minutes
 ```
 
 Run these from the folder that holds `yorc/`. The `yor` script does the same as `python3 -m yorc` once it is executable (`chmod +x yor`).
@@ -122,6 +128,54 @@ proved fn binary_search(a: [int], x: int) -> int
 - A `secret` parameter (`k: secret i64`) may not decide a branch, loop, index or division, or be printed.
 - Every contract, invariant, assert and measure must be well defined: no division by zero or out-of-bounds read, including inside `pure` functions where they are used.
 - Recursion, direct or mutual, needs `decreases` in a proved function.
+
+## Moving a harness into code
+
+An md rules file says things like "never log a user's email", "only `save_*` talks to the database" and
+"nothing in this module prints". yor can check these, for code that exists and for code an agent adds later:
+
+```yor
+effect db "database access";
+
+trusted "host binding: parameterized insert" fn db_insert(name: clean str, email: private str) -> int
+  effects { db } ensures result == len(name) { return len(name); }
+
+proved fn checked_name(name: untrusted str) -> clean str     // a validator: the only way input becomes clean
+  effects { panic }
+  ensures plain(result, len(result)) && len(result) == len(name) && len(result) <= 64
+{ ... }
+
+proved fn save_user(name: untrusted str, email: private str) -> int
+  effects { db, panic }
+  ensures result == len(name)
+{
+  return db_insert(checked_name(name), email);
+}
+```
+
+- **Named effects.** `effect NAME "description";` declares one; a caller must list the named effects of what it
+  calls, like `io`. Host bindings (`trusted` functions) are where an effect comes from.
+- **Data labels.** `private` data is never printed, returned unlabeled or passed to an unlabeled parameter;
+  `untrusted` data is never printed and reaches a `clean` parameter only through a `-> clean` validator; a
+  `-> public` redactor makes private data showable. Validators and redactors need evidence (tested or proved,
+  with an `ensures` about `result`), and the lock fixes the set of them. Labels follow explicit flows (values
+  computed from labeled values, through calls by a summary of what reaches each result); `len` carries none.
+- **Policies.** `F.rules.json` can hold project policies that every command checks against every function,
+  new ones included: `no_effect` (by glob, with exceptions), `label` (parameters by name pattern), `sink`,
+  `min_claim`, `steps_bound`, `no_new_trusted`, `only_callers`, `frozen`. An error quotes the md rule it came
+  from. `yor rules show F.yor` lists them in English; `yor rules check F.yor` lists every break, not just the
+  first; `yor lock` keeps them.
+- **Import.** `yor rules import RULES.md F.yor` reads the md file rule by rule and reports what each becomes
+  (a policy, the module's own contracts, a contract to write, a language guarantee, or not checkable).
+  `--write` locks the policies, `--write --only R1,R3` only those you accept. It is pattern matching: on 81
+  rules from md files it had never seen, a separate grader found 70% read right, but only 4 of the 15 policies
+  it wrote were right (most were scoped too widely), so read the report before writing. See
+  [bench/harness_import](bench/harness_import/README.md).
+
+On two dev modules with change tickets that ask for rule breaks, agents in yor with the imported rules (and no
+md file) broke 0 of 28 rule checks; Python agents without the md file broke 12 of 28, and with it 0
+([bench/harness_edit](bench/harness_edit/README.md)). `examples/harness.yor` and `examples/harness.RULES.md`
+show the whole setup.
 
 ## Executable specs
 
@@ -233,6 +287,7 @@ What the row leaves out is checked at the level of the function's claim: proved 
 | `examples/compiled.yor` | a program that passes `done` and `build`: machine code validated, run on the CPU |
 | `examples/arrays.yor` | arrays compiled and validated: binary search, a reversed copy, value semantics |
 | `examples/effects.yor` | one effects clause: panic, diverge, leak, steps, io, and a caller that inherits panic |
+| `examples/harness.yor`, `examples/harness.RULES.md` | an md harness as checks: named effects, data labels, a validator and a redactor, imported policies in `harness.rules.json` |
 | `examples/needs_invariant.yor` | correct code with missing invariants; `explain` finds and checks the fixes |
 | `examples/bugs.yor` | real bugs shrunk to the smallest failing input and traced |
 | `examples/stops.yor` | a program that may stop early, compiled: `panic` and runtime asserts validated and run on the CPU |

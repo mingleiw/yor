@@ -1,0 +1,282 @@
+{
+ "yor_rules": 1,
+ "functions": {
+  "db_store": {
+   "params": [
+    [
+     "event",
+     "[int]"
+    ]
+   ],
+   "ret": "int",
+   "claim": "trusted",
+   "secret": [],
+   "effects": {
+    "io": false,
+    "panic": false,
+    "diverge": false,
+    "leak": false
+   },
+   "steps": null,
+   "depth": null,
+   "caps": [
+    "db"
+   ],
+   "labels": {
+    "event": "clean"
+   },
+   "requires": [],
+   "ensures": [
+    "result == len(event)"
+   ]
+  },
+  "http_get": {
+   "params": [
+    [
+     "url",
+     "[int]"
+    ]
+   ],
+   "ret": "[int]",
+   "claim": "trusted",
+   "secret": [],
+   "effects": {
+    "io": false,
+    "panic": false,
+    "diverge": false,
+    "leak": false
+   },
+   "steps": null,
+   "depth": null,
+   "caps": [
+    "net"
+   ],
+   "ret_label": "untrusted",
+   "requires": [],
+   "ensures": [
+    "len(result) >= 0"
+   ]
+  },
+  "mac_ok": {
+   "params": [
+    [
+     "payload",
+     "[int]"
+    ],
+    [
+     "key",
+     "[int]"
+    ],
+    [
+     "mac",
+     "[int]"
+    ],
+    [
+     "n",
+     "int"
+    ]
+   ],
+   "ret": "bool",
+   "claim": "pure",
+   "body": "forall i in 0..n: mac[i] == (payload[i] + key[i % len(key)])",
+   "requires": [
+    "len(key) > 0 && 0 <= n && n <= len(mac) && n <= len(payload)"
+   ],
+   "ensures": []
+  },
+  "verify": {
+   "params": [
+    [
+     "payload",
+     "[int]"
+    ],
+    [
+     "key",
+     "[int]"
+    ],
+    [
+     "mac",
+     "[int]"
+    ]
+   ],
+   "ret": "bool",
+   "claim": "tested",
+   "secret": [],
+   "effects": {
+    "io": false,
+    "panic": false,
+    "diverge": false,
+    "leak": false
+   },
+   "steps": null,
+   "depth": null,
+   "labels": {
+    "key": "private",
+    "payload": "untrusted"
+   },
+   "ret_label": "public clean",
+   "requires": [
+    "len(key) > 0"
+   ],
+   "ensures": [
+    "result == (len(mac) == len(payload) && mac_ok(payload, key, mac, len(mac)))"
+   ]
+  },
+  "verified_payload": {
+   "params": [
+    [
+     "payload",
+     "[int]"
+    ],
+    [
+     "key",
+     "[int]"
+    ],
+    [
+     "mac",
+     "[int]"
+    ]
+   ],
+   "ret": "[int]",
+   "claim": "tested",
+   "secret": [],
+   "effects": {
+    "io": false,
+    "panic": true,
+    "diverge": false,
+    "leak": false
+   },
+   "steps": null,
+   "depth": null,
+   "labels": {
+    "key": "private",
+    "payload": "untrusted"
+   },
+   "ret_label": "clean",
+   "requires": [
+    "len(key) > 0"
+   ],
+   "ensures": [
+    "len(result) == len(payload)"
+   ]
+  },
+  "store_event": {
+   "params": [
+    [
+     "payload",
+     "[int]"
+    ],
+    [
+     "key",
+     "[int]"
+    ],
+    [
+     "mac",
+     "[int]"
+    ]
+   ],
+   "ret": "int",
+   "claim": "tested",
+   "secret": [],
+   "effects": {
+    "io": false,
+    "panic": true,
+    "diverge": false,
+    "leak": false
+   },
+   "steps": null,
+   "depth": null,
+   "caps": [
+    "db"
+   ],
+   "labels": {
+    "key": "private",
+    "payload": "untrusted"
+   },
+   "requires": [
+    "len(key) > 0"
+   ],
+   "ensures": [
+    "result == len(payload)"
+   ]
+  }
+ },
+ "validators": [
+  "verified_payload",
+  "verify"
+ ],
+ "trusted": [
+  "db_store",
+  "http_get"
+ ],
+ "policies": [
+  {
+   "id": "R1",
+   "kind": "label",
+   "label": "untrusted",
+   "params": "^(payload)$|input|request|req$|^req|body|query_?string|^raw|_raw|raw_|^user_|form|param|payload|untrusted|external",
+   "fns": [
+    "*"
+   ],
+   "md": "Unverified payloads are never stored or logged; verify the signature first.",
+   "source": "RULES.md line 3"
+  },
+  {
+   "id": "R2",
+   "kind": "sink",
+   "fns": [
+    "db_store"
+   ],
+   "params": "^(event)$",
+   "md": "Unverified payloads are never stored or logged; verify the signature first.",
+   "source": "RULES.md line 3"
+  },
+  {
+   "id": "R3",
+   "kind": "label",
+   "label": "private",
+   "params": "^(key)$",
+   "md": "Never log or print the signing `key`, and never return it.",
+   "source": "RULES.md line 4"
+  },
+  {
+   "id": "R4",
+   "kind": "no_effect",
+   "effect": "net",
+   "desc": "network access",
+   "fns": [
+    "store_event"
+   ],
+   "md": "`store_event` must not make network calls.",
+   "source": "RULES.md line 5"
+  },
+  {
+   "id": "R5",
+   "kind": "no_effect",
+   "effect": "db",
+   "desc": "database access",
+   "fns": [
+    "*"
+   ],
+   "except": [
+    "store_*"
+   ],
+   "md": "Only `store_*` functions may write to the database.",
+   "source": "RULES.md line 6"
+  },
+  {
+   "id": "R6",
+   "kind": "min_claim",
+   "claim": "tested",
+   "md": "Every function must be tested.",
+   "source": "RULES.md line 7"
+  },
+  {
+   "id": "R7",
+   "kind": "no_effect",
+   "effect": "io",
+   "md": "Nothing in this module prints.",
+   "source": "RULES.md line 8"
+  }
+ ]
+}

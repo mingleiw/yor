@@ -1,0 +1,295 @@
+{
+ "rules": [
+  {
+   "line": 3,
+   "md": "The ledger is the source of truth for balances. Mistakes here cost real money and are painful to reconcile, so when in doubt, ask before changing behavior.",
+   "status": "cannot",
+   "policies": [],
+   "note": "guidance for the agent's judgment, not a checkable property",
+   "breaks_now": []
+  },
+  {
+   "line": 8,
+   "md": "Amounts are integers in minor units (cents) using the `Money` type. Never use `float` or `Decimal` arithmetic for balances.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R1",
+     "kind": "only_callers",
+     "callee": "float",
+     "callers": [],
+     "md": "Amounts are integers in minor units (cents) using the `Money` type. Never use `float` or `Decimal` arithmetic for balances.",
+     "source": "payments_ledger.md line 8"
+    }
+   ],
+   "note": "nothing may call float",
+   "breaks_now": []
+  },
+  {
+   "line": 9,
+   "md": "Every movement of money is a balanced double-entry posting: the debit and credit legs written by `post_entries` must sum to zero. Don't write to `ledger_entries` any other way.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R2",
+     "kind": "no_new_trusted",
+     "md": "Every movement of money is a balanced double-entry posting: the debit and credit legs written by `post_entries` must sum to zero. Don't write to `ledger_entries` any other way.",
+     "source": "payments_ledger.md line 9"
+    }
+   ],
+   "note": "no new `trusted` functions: unchecked code and host bindings (the only way in for outside code) are the locked ones",
+   "breaks_now": []
+  },
+  {
+   "line": 10,
+   "md": "`ledger_entries` is append-only. No `UPDATE` or `DELETE` on it, ever. Corrections are reversing entries.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 11,
+   "md": "A balance must never go negative unless the account has `overdraft_allowed = true`. `transfer` checks this inside the same transaction as the insert, with `SELECT ... FOR UPDATE` on the source account.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 12,
+   "md": "Refunds can't exceed the original captured amount minus prior refunds. `refund` must enforce this itself; don't rely on the caller.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 13,
+   "md": "Currency must match on both legs of a transfer. We don't do FX in this module \u2014 reject mismatches with `CurrencyMismatch`.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 17,
+   "md": "Every public write (`transfer`, `refund`, `capture`) takes an `idempotency_key`. A repeated key with the same request returns the original result; with a different payload it raises `IdempotencyConflict`.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 18,
+   "md": "Idempotency keys are stored in the same transaction as the postings. Don't write them in a separate transaction \"for speed\".",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 19,
+   "md": "Retries in workers must reuse the original idempotency key. Never generate a fresh key in a retry loop.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 23,
+   "md": "`ledger/core/` has no network calls. Talking to the card processor happens in `adapters/processor/`, and core only sees the result.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R3",
+     "kind": "no_effect",
+     "effect": "net",
+     "desc": "network access",
+     "md": "`ledger/core/` has no network calls. Talking to the card processor happens in `adapters/processor/`, and core only sees the result.",
+     "source": "payments_ledger.md line 23"
+    }
+   ],
+   "note": "`net` is a named effect (network access); functions outside the rule may not list it, so they can't call anything that does it",
+   "breaks_now": []
+  },
+  {
+   "line": 24,
+   "md": "Only `ledger/service.py` may open database transactions. Repos accept a connection; they don't create one.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R4",
+     "kind": "no_effect",
+     "effect": "db",
+     "desc": "database access",
+     "md": "Only `ledger/service.py` may open database transactions. Repos accept a connection; they don't create one.",
+     "source": "payments_ledger.md line 24"
+    }
+   ],
+   "note": "`db` is a named effect (database access); functions outside the rule may not list it, so they can't call anything that does it",
+   "breaks_now": []
+  },
+  {
+   "line": 25,
+   "md": "Other modules read balances via `get_balance` / the `balances` view. They don't query `ledger_entries` directly, and we don't import their models.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R5",
+     "kind": "only_callers",
+     "callee": "get_balance",
+     "callers": [
+      "balances"
+     ],
+     "md": "Other modules read balances via `get_balance` / the `balances` view. They don't query `ledger_entries` directly, and we don't import their models.",
+     "source": "payments_ledger.md line 25"
+    }
+   ],
+   "note": "get_balance is called only from balances",
+   "breaks_now": []
+  },
+  {
+   "line": 26,
+   "md": "Don't call `charge_card` from inside a DB transaction \u2014 external calls while holding row locks have caused outages before.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R6",
+     "kind": "no_effect",
+     "effect": "db",
+     "desc": "database access",
+     "fns": [
+      "charge_card"
+     ],
+     "md": "Don't call `charge_card` from inside a DB transaction \u2014 external calls while holding row locks have caused outages before.",
+     "source": "payments_ledger.md line 26"
+    }
+   ],
+   "note": "`db` is a named effect (database access); functions outside the rule may not list it, so they can't call anything that does it",
+   "breaks_now": []
+  },
+  {
+   "line": 30,
+   "md": "Never log full card numbers, bank account numbers or processor tokens. Log the last 4 and the payment id only.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R7",
+     "kind": "label",
+     "label": "private",
+     "params": "secret|token|password|passwd|pwd|api_?key|apikey|key$|^key|credential|pin$|otp|private_?key|session|card|ccn|iban|account_?n",
+     "md": "Never log full card numbers, bank account numbers or processor tokens. Log the last 4 and the payment id only.",
+     "source": "payments_ledger.md line 30"
+    }
+   ],
+   "note": "parameters holding it are `private`: it may not be printed, returned unlabeled or passed to an unlabeled parameter; only a `-> public` redactor removes the label",
+   "breaks_now": []
+  },
+  {
+   "line": 31,
+   "md": "Processor API keys come from the secrets manager via `config.processor_key()`. Never hardcode them or read them from a committed `.env`.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a rule about how changes are made (git, review), not about the code; it stays in md",
+   "breaks_now": []
+  },
+  {
+   "line": 32,
+   "md": "Admin adjustments (`manual_adjustment`) require a non-empty `reason` and the actor id, and are written to the audit log.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R8",
+     "kind": "no_effect",
+     "effect": "io",
+     "fns": [
+      "manual_adjustment",
+      "reason"
+     ],
+     "md": "Admin adjustments (`manual_adjustment`) require a non-empty `reason` and the actor id, and are written to the audit log.",
+     "source": "payments_ledger.md line 32"
+    }
+   ],
+   "note": "the functions have no `io` in their effects: they can't print or call anything that prints",
+   "breaks_now": []
+  },
+  {
+   "line": 36,
+   "md": "Unknown processor responses are treated as \"pending\", not success or failure; the reconciler resolves them. Don't guess.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 37,
+   "md": "Batch jobs process at most 500 accounts per transaction.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 41,
+   "md": "`make test-ledger` must pass, including `tests/ledger/test_invariants.py` (property tests that check every posting balances). Don't skip or xfail them.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R9",
+     "kind": "min_claim",
+     "claim": "tested",
+     "md": "`make test-ledger` must pass, including `tests/ledger/test_invariants.py` (property tests that check every posting balances). Don't skip or xfail them.",
+     "source": "payments_ledger.md line 41"
+    }
+   ],
+   "note": "every function claims at least `tested`; yor collects the evidence before `done`",
+   "breaks_now": [
+    "line 1: 'noop' is a draft fn, below the required tested"
+   ]
+  },
+  {
+   "line": 42,
+   "md": "Any change to posting logic needs a test that replays the same request twice and asserts one set of entries.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R10",
+     "kind": "min_claim",
+     "claim": "tested",
+     "md": "Any change to posting logic needs a test that replays the same request twice and asserts one set of entries.",
+     "source": "payments_ledger.md line 42"
+    }
+   ],
+   "note": "every function claims at least `tested`; yor collects the evidence before `done`",
+   "breaks_now": [
+    "line 1: 'noop' is a draft fn, below the required tested"
+   ]
+  },
+  {
+   "line": 43,
+   "md": "Migrations touching `ledger_entries` or `accounts` need sign-off from the payments on-call; open the PR as draft and ask.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a rule about how changes are made (git, review), not about the code; it stays in md",
+   "breaks_now": []
+  },
+  {
+   "line": 44,
+   "md": "Use `ruff format` and type hints on all new functions; `mypy --strict ledger/` must be clean.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a build or tooling step, not a property of the code; it stays in md (or CI)",
+   "breaks_now": []
+  },
+  {
+   "line": 45,
+   "md": "Don't squash the reason for a behavior change into a one-word commit message. Explain *why* in the commit body and link the ticket.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a rule about how changes are made (git, review), not about the code; it stays in md",
+   "breaks_now": []
+  }
+ ],
+ "written": null
+}

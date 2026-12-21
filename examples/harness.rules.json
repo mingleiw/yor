@@ -1,0 +1,236 @@
+{
+ "yor_rules": 1,
+ "functions": {
+  "db_insert": {
+   "params": [
+    [
+     "name",
+     "[int]"
+    ],
+    [
+     "email",
+     "[int]"
+    ]
+   ],
+   "ret": "int",
+   "claim": "trusted",
+   "secret": [],
+   "effects": {
+    "io": false,
+    "panic": false,
+    "diverge": false,
+    "leak": false
+   },
+   "steps": null,
+   "depth": null,
+   "caps": [
+    "db"
+   ],
+   "labels": {
+    "email": "private",
+    "name": "clean"
+   },
+   "requires": [],
+   "ensures": [
+    "result == len(name)"
+   ]
+  },
+  "plain": {
+   "params": [
+    [
+     "s",
+     "[int]"
+    ],
+    [
+     "n",
+     "int"
+    ]
+   ],
+   "ret": "bool",
+   "claim": "pure",
+   "body": "forall i in 0..n: ((97 <= s[i]) && (s[i] <= 122)) || (s[i] == 32)",
+   "requires": [
+    "0 <= n && n <= len(s)"
+   ],
+   "ensures": []
+  },
+  "checked_name": {
+   "params": [
+    [
+     "name",
+     "[int]"
+    ]
+   ],
+   "ret": "[int]",
+   "claim": "proved",
+   "secret": [],
+   "effects": {
+    "io": false,
+    "panic": true,
+    "diverge": false,
+    "leak": false
+   },
+   "steps": null,
+   "depth": null,
+   "labels": {
+    "name": "untrusted"
+   },
+   "ret_label": "clean",
+   "requires": [],
+   "ensures": [
+    "plain(result, len(result)) && len(result) == len(name) && len(result) <= 64"
+   ]
+  },
+  "email_domain_len": {
+   "params": [
+    [
+     "email",
+     "[int]"
+    ]
+   ],
+   "ret": "int",
+   "claim": "proved",
+   "secret": [],
+   "effects": {
+    "io": false,
+    "panic": false,
+    "diverge": false,
+    "leak": false
+   },
+   "steps": null,
+   "depth": null,
+   "labels": {
+    "email": "private"
+   },
+   "ret_label": "public",
+   "requires": [],
+   "ensures": [
+    "0 <= result && result <= len(email)"
+   ]
+  },
+  "save_user": {
+   "params": [
+    [
+     "name",
+     "[int]"
+    ],
+    [
+     "email",
+     "[int]"
+    ]
+   ],
+   "ret": "int",
+   "claim": "proved",
+   "secret": [],
+   "effects": {
+    "io": false,
+    "panic": true,
+    "diverge": false,
+    "leak": false
+   },
+   "steps": null,
+   "depth": null,
+   "caps": [
+    "db"
+   ],
+   "labels": {
+    "email": "private",
+    "name": "untrusted"
+   },
+   "requires": [],
+   "ensures": [
+    "result == len(name)"
+   ]
+  }
+ },
+ "validators": [
+  "checked_name",
+  "email_domain_len"
+ ],
+ "trusted": [
+  "db_insert"
+ ],
+ "policies": [
+  {
+   "id": "R1",
+   "kind": "label",
+   "label": "private",
+   "params": "^(email)$",
+   "md": "Never log or print a user's `email`.",
+   "source": "harness.RULES.md line 4"
+  },
+  {
+   "id": "R2",
+   "kind": "label",
+   "label": "untrusted",
+   "params": "^(name)$|input|request|req$|^req|body|query_?string|^raw|_raw|raw_|^user_|form|param|payload|untrusted|external",
+   "fns": [
+    "*"
+   ],
+   "md": "User input must be validated before it reaches the database.",
+   "source": "harness.RULES.md line 5"
+  },
+  {
+   "id": "R3",
+   "kind": "sink",
+   "fns": [
+    "db_insert"
+   ],
+   "params": "^(name)$",
+   "md": "User input must be validated before it reaches the database.",
+   "source": "harness.RULES.md line 5"
+  },
+  {
+   "id": "R4",
+   "kind": "no_effect",
+   "effect": "db",
+   "desc": "database access",
+   "fns": [
+    "*"
+   ],
+   "except": [
+    "save_user"
+   ],
+   "md": "Only `save_user` may talk to the database.",
+   "source": "harness.RULES.md line 8"
+  },
+  {
+   "id": "R5",
+   "kind": "no_effect",
+   "effect": "net",
+   "desc": "network access",
+   "md": "This module makes no network calls.",
+   "source": "harness.RULES.md line 9"
+  },
+  {
+   "id": "R6",
+   "kind": "only_callers",
+   "callee": "db_insert",
+   "callers": [
+    "save_user"
+   ],
+   "md": "Don't call `db_insert` directly; use `save_user`.",
+   "source": "harness.RULES.md line 10"
+  },
+  {
+   "id": "R7",
+   "kind": "min_claim",
+   "claim": "tested",
+   "md": "Every function must be tested or proved.",
+   "source": "harness.RULES.md line 13"
+  },
+  {
+   "id": "R8",
+   "kind": "no_effect",
+   "effect": "io",
+   "md": "Nothing in this module prints.",
+   "source": "harness.RULES.md line 14"
+  },
+  {
+   "id": "R9",
+   "kind": "no_new_trusted",
+   "md": "Don't add new dependencies.",
+   "source": "harness.RULES.md line 15"
+  }
+ ]
+}

@@ -177,8 +177,9 @@ def definitions_used(prog: Program, exprs) -> list:
 def contract_json(prog: Program, fn: Fn) -> dict:
     d = {"name": fn.name, "line": fn.line, "claim": fn.status,
          "signature": f"{fn.name}(" + ", ".join(
-             f"{p}: {'secret ' if p in fn.secret else ''}{t}" for p, t in fn.params) + ")"
-         + (f" -> {fn.ret}" if fn.ret.name != "void" else "")}
+             f"{p}: {'secret ' if p in fn.secret else ''}{fn.labels[p] + ' ' if p in fn.labels else ''}{t}"
+             for p, t in fn.params) + ")"
+         + (f" -> {fn.ret_label + ' ' if fn.ret_label else ''}{fn.ret}" if fn.ret.name != "void" else "")}
     if fn.status == "pure":
         d["means"] = sentence(fn.pure_body) if fn.ret.name == "bool" else noun(fn.pure_body)
         d["returns_bool"] = fn.ret.name == "bool"

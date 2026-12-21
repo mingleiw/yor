@@ -1,0 +1,931 @@
+[
+ {
+  "file": "auth_tokens",
+  "line": 3,
+  "rule": "This package issues session and API tokens, verifies them, and handles password hashing. It's security-critical. Prefer boring, well-understood code, and ask before changing anything about token formats or hashing parameters.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "auth_tokens",
+  "line": 9,
+  "rule": "Hash passwords with argon2id via `hash_password`. Don't introduce bcrypt, sha256, or any home-grown scheme, and don't change the cost parameters without approval.",
+  "status": "language",
+  "policies": []
+ },
+ {
+  "file": "auth_tokens",
+  "line": 10,
+  "rule": "`verify_password` must run in constant time relative to the stored hash, and should rehash on login if the parameters are outdated (`needs_rehash`).",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "label",
+    "label": "secret",
+    "params": "secret|token|password|passwd|pwd|api_?key|apikey|key$|^key|credential|pin$|otp|private_?key|session",
+    "fns": [
+     "verify_password",
+     "needs_rehash"
+    ]
+   }
+  ]
+ },
+ {
+  "file": "auth_tokens",
+  "line": 11,
+  "rule": "Plaintext passwords never leave the request scope: not in logs, error messages, exceptions, metrics labels, or the database.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "label",
+    "label": "private",
+    "params": "secret|token|password|passwd|pwd|api_?key|apikey|key$|^key|credential|pin$|otp|private_?key|session"
+   }
+  ]
+ },
+ {
+  "file": "auth_tokens",
+  "line": 12,
+  "rule": "Minimum length is 12; maximum is 256 (to avoid hashing DoS). Check against the breached-password list in `check_breached` before accepting a new password.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "auth_tokens",
+  "line": 16,
+  "rule": "Generate token secrets with `secrets.token_bytes(32)` or better. Never use `random`, `uuid4`, timestamps or user ids as token material.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_effect",
+    "effect": "clock",
+    "fns": [
+     "random",
+     "uuid4"
+    ]
+   }
+  ]
+ },
+ {
+  "file": "auth_tokens",
+  "line": 17,
+  "rule": "Store only a SHA-256 hash of API tokens (`token_hash`), never the token itself. The plaintext is shown to the user once at creation.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "label",
+    "label": "private",
+    "params": "secret|token|password|passwd|pwd|api_?key|apikey|key$|^key|credential|pin$|otp|private_?key|session",
+    "fns": [
+     "token_hash"
+    ]
+   }
+  ]
+ },
+ {
+  "file": "auth_tokens",
+  "line": 18,
+  "rule": "Compare tokens and hashes with `hmac.compare_digest`.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "auth_tokens",
+  "line": 19,
+  "rule": "Session tokens expire after 12 hours of inactivity and 7 days absolute. These values live in `settings.py`; don't hardcode them elsewhere.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "auth_tokens",
+  "line": 20,
+  "rule": "`verify_token` must check expiry, revocation, and scope on every call. Don't add a cache that skips the revocation check.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "auth_tokens",
+  "line": 21,
+  "rule": "JWTs (where we still use them, in `legacy_jwt.py`): pin the algorithm to RS256, reject `alg: none`, and always validate `exp`, `aud` and `iss`. No new code should use JWTs.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "only_callers",
+    "callee": "exp",
+    "callers": []
+   },
+   {
+    "kind": "only_callers",
+    "callee": "aud",
+    "callers": []
+   },
+   {
+    "kind": "only_callers",
+    "callee": "iss",
+    "callers": []
+   }
+  ]
+ },
+ {
+  "file": "auth_tokens",
+  "line": 25,
+  "rule": "`auth_tokens/core/` is pure: no database, no network, no filesystem. Persistence is in `auth_tokens/store.py`.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_effect",
+    "effect": "net"
+   }
+  ]
+ },
+ {
+  "file": "auth_tokens",
+  "line": 26,
+  "rule": "Other services authenticate through `authenticate(request)` only. They must not import `store.py` or read the `api_tokens` table.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "auth_tokens",
+  "line": 27,
+  "rule": "Signing keys come from KMS via `keys.current_signing_key()`. Never commit key material, and never write keys to disk or temp files.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_effect",
+    "effect": "fs"
+   }
+  ]
+ },
+ {
+  "file": "auth_tokens",
+  "line": 31,
+  "rule": "Authentication failures return the same generic error (`InvalidCredentials`) for unknown user, wrong password and locked account.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "label",
+    "label": "private",
+    "params": "secret|token|password|passwd|pwd|api_?key|apikey|key$|^key|credential|pin$|otp|private_?key|session"
+   }
+  ]
+ },
+ {
+  "file": "auth_tokens",
+  "line": 32,
+  "rule": "Login and token-creation endpoints are rate limited (`rate_limit(\"login\", 5, per=\"minute\")`). Don't remove or raise the limit in tests' production config.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "label",
+    "label": "private",
+    "params": "secret|token|password|passwd|pwd|api_?key|apikey|key$|^key|credential|pin$|otp|private_?key|session",
+    "fns": [
+     "rate_limit"
+    ]
+   }
+  ]
+ },
+ {
+  "file": "auth_tokens",
+  "line": 33,
+  "rule": "Log failed logins with user id (if known), IP and reason code \u2014 not the submitted username string, and never the password.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "label",
+    "label": "private",
+    "params": "secret|token|password|passwd|pwd|api_?key|apikey|key$|^key|credential|pin$|otp|private_?key|session|(^|_)ip($|_)|ip_?addr"
+   }
+  ]
+ },
+ {
+  "file": "auth_tokens",
+  "line": 37,
+  "rule": "`make test-auth` must pass; coverage for `auth_tokens/` must stay at or above 95%.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "min_claim",
+    "claim": "tested"
+   }
+  ]
+ },
+ {
+  "file": "auth_tokens",
+  "line": 38,
+  "rule": "Any change here needs a test for the failure path, not just the happy path (expired token, revoked token, wrong scope, tampered signature).",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "min_claim",
+    "claim": "tested"
+   }
+  ]
+ },
+ {
+  "file": "auth_tokens",
+  "line": 39,
+  "rule": "PRs touching this package require a review from someone on the security rota. Label them `security-review` and don't merge on a single approval.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_new_trusted"
+   }
+  ]
+ },
+ {
+  "file": "auth_tokens",
+  "line": 40,
+  "rule": "Keep dependencies minimal. Adding a crypto library is a design discussion, not a PR \u2014 ask first.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_new_trusted"
+   }
+  ]
+ },
+ {
+  "file": "auth_tokens",
+  "line": 41,
+  "rule": "Write commit messages in the imperative (\"Add token revocation check\") and reference the ticket.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "payments_ledger",
+  "line": 3,
+  "rule": "The ledger is the source of truth for balances. Mistakes here cost real money and are painful to reconcile, so when in doubt, ask before changing behavior.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "payments_ledger",
+  "line": 8,
+  "rule": "Amounts are integers in minor units (cents) using the `Money` type. Never use `float` or `Decimal` arithmetic for balances.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "only_callers",
+    "callee": "float",
+    "callers": []
+   }
+  ]
+ },
+ {
+  "file": "payments_ledger",
+  "line": 9,
+  "rule": "Every movement of money is a balanced double-entry posting: the debit and credit legs written by `post_entries` must sum to zero. Don't write to `ledger_entries` any other way.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_new_trusted"
+   }
+  ]
+ },
+ {
+  "file": "payments_ledger",
+  "line": 10,
+  "rule": "`ledger_entries` is append-only. No `UPDATE` or `DELETE` on it, ever. Corrections are reversing entries.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "payments_ledger",
+  "line": 11,
+  "rule": "A balance must never go negative unless the account has `overdraft_allowed = true`. `transfer` checks this inside the same transaction as the insert, with `SELECT ... FOR UPDATE` on the source account.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "payments_ledger",
+  "line": 12,
+  "rule": "Refunds can't exceed the original captured amount minus prior refunds. `refund` must enforce this itself; don't rely on the caller.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "payments_ledger",
+  "line": 13,
+  "rule": "Currency must match on both legs of a transfer. We don't do FX in this module \u2014 reject mismatches with `CurrencyMismatch`.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "payments_ledger",
+  "line": 17,
+  "rule": "Every public write (`transfer`, `refund`, `capture`) takes an `idempotency_key`. A repeated key with the same request returns the original result; with a different payload it raises `IdempotencyConflict`.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "payments_ledger",
+  "line": 18,
+  "rule": "Idempotency keys are stored in the same transaction as the postings. Don't write them in a separate transaction \"for speed\".",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "payments_ledger",
+  "line": 19,
+  "rule": "Retries in workers must reuse the original idempotency key. Never generate a fresh key in a retry loop.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "payments_ledger",
+  "line": 23,
+  "rule": "`ledger/core/` has no network calls. Talking to the card processor happens in `adapters/processor/`, and core only sees the result.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_effect",
+    "effect": "net"
+   }
+  ]
+ },
+ {
+  "file": "payments_ledger",
+  "line": 24,
+  "rule": "Only `ledger/service.py` may open database transactions. Repos accept a connection; they don't create one.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_effect",
+    "effect": "db"
+   }
+  ]
+ },
+ {
+  "file": "payments_ledger",
+  "line": 25,
+  "rule": "Other modules read balances via `get_balance` / the `balances` view. They don't query `ledger_entries` directly, and we don't import their models.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "only_callers",
+    "callee": "get_balance",
+    "callers": [
+     "balances"
+    ]
+   }
+  ]
+ },
+ {
+  "file": "payments_ledger",
+  "line": 26,
+  "rule": "Don't call `charge_card` from inside a DB transaction \u2014 external calls while holding row locks have caused outages before.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_effect",
+    "effect": "db",
+    "fns": [
+     "charge_card"
+    ]
+   }
+  ]
+ },
+ {
+  "file": "payments_ledger",
+  "line": 30,
+  "rule": "Never log full card numbers, bank account numbers or processor tokens. Log the last 4 and the payment id only.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "label",
+    "label": "private",
+    "params": "secret|token|password|passwd|pwd|api_?key|apikey|key$|^key|credential|pin$|otp|private_?key|session|card|ccn|iban|account_?n"
+   }
+  ]
+ },
+ {
+  "file": "payments_ledger",
+  "line": 31,
+  "rule": "Processor API keys come from the secrets manager via `config.processor_key()`. Never hardcode them or read them from a committed `.env`.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "payments_ledger",
+  "line": 32,
+  "rule": "Admin adjustments (`manual_adjustment`) require a non-empty `reason` and the actor id, and are written to the audit log.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_effect",
+    "effect": "io",
+    "fns": [
+     "manual_adjustment",
+     "reason"
+    ]
+   }
+  ]
+ },
+ {
+  "file": "payments_ledger",
+  "line": 36,
+  "rule": "Unknown processor responses are treated as \"pending\", not success or failure; the reconciler resolves them. Don't guess.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "payments_ledger",
+  "line": 37,
+  "rule": "Batch jobs process at most 500 accounts per transaction.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "payments_ledger",
+  "line": 41,
+  "rule": "`make test-ledger` must pass, including `tests/ledger/test_invariants.py` (property tests that check every posting balances). Don't skip or xfail them.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "min_claim",
+    "claim": "tested"
+   }
+  ]
+ },
+ {
+  "file": "payments_ledger",
+  "line": 42,
+  "rule": "Any change to posting logic needs a test that replays the same request twice and asserts one set of entries.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "min_claim",
+    "claim": "tested"
+   }
+  ]
+ },
+ {
+  "file": "payments_ledger",
+  "line": 43,
+  "rule": "Migrations touching `ledger_entries` or `accounts` need sign-off from the payments on-call; open the PR as draft and ask.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "payments_ledger",
+  "line": 44,
+  "rule": "Use `ruff format` and type hints on all new functions; `mypy --strict ledger/` must be clean.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "payments_ledger",
+  "line": 45,
+  "rule": "Don't squash the reason for a behavior change into a one-word commit message. Explain *why* in the commit body and link the ticket.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "users_service",
+  "line": 3,
+  "rule": "This module owns signup, account lifecycle, email verification and profile data. It sits behind `api/users/` and talks to Postgres through `repo/`. Read this whole file before touching anything under `users_service/`.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "users_service",
+  "line": 9,
+  "rule": "Handlers in `api/users/` parse and validate requests, then call into `service/`. They never import from `repo/` directly.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "users_service",
+  "line": 10,
+  "rule": "All SQL lives in `repo/`. If you find yourself writing a query string in `service/` or a handler, stop and move it.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "label",
+    "label": "untrusted",
+    "params": "input|request|req$|^req|body|query_?string|^raw|_raw|raw_|^user_|form|param|payload|untrusted|external",
+    "fns": [
+     "*"
+    ]
+   },
+   {
+    "kind": "sink",
+    "fns": [
+     "*query*",
+     "*sql*",
+     "*exec*"
+    ],
+    "params": "^(q|s|sql|stmt|statement|cmd|command|text|html|template|expr|line|msg|message)$|query|sql|cmd|command"
+   }
+  ]
+ },
+ {
+  "file": "users_service",
+  "line": 11,
+  "rule": "`domain/` is pure logic (validation, normalization, state transitions). No database, network, filesystem, clock or env access in `domain/` \u2014 pass the current time in as an argument.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "users_service",
+  "line": 12,
+  "rule": "Outbound email goes through `notify.send_email` only. Don't add another SMTP/SES client in this module.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "label",
+    "label": "private",
+    "params": "email|e_mail|mail$"
+   }
+  ]
+ },
+ {
+  "file": "users_service",
+  "line": 13,
+  "rule": "We don't call the billing or auth services synchronously from the signup path. Publish a `user.created` event and let them react.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "users_service",
+  "line": 17,
+  "rule": "Emails are normalized with `normalize_email` (trim + lowercase the domain part) before any lookup, insert or uniqueness check.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_new_trusted"
+   }
+  ]
+ },
+ {
+  "file": "users_service",
+  "line": 18,
+  "rule": "Never log raw emails, phone numbers, dates of birth or addresses. Use `redact_pii()` or log the user id only. This includes exception messages and debug logs.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "label",
+    "label": "private",
+    "params": "email|e_mail|mail$|phone|mobile|tel$|address|street|zip|postcode|postal|birth|dob",
+    "fns": [
+     "redact_pii"
+    ]
+   }
+  ]
+ },
+ {
+  "file": "users_service",
+  "line": 19,
+  "rule": "Profile fields returned to other users go through `PublicProfile` \u2014 don't serialize the `User` model straight into a response.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "users_service",
+  "line": 20,
+  "rule": "`delete_account` must hard-delete PII columns within the same transaction and leave only the tombstone row (id, deleted_at). Don't \"soft delete\" by flipping a flag.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "users_service",
+  "line": 21,
+  "rule": "Don't add new PII columns without a note in `docs/data-inventory.md` and a retention period. Ask before doing this.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "users_service",
+  "line": 25,
+  "rule": "Parameterized queries only. No f-strings, `%` formatting or string concatenation to build SQL, including in migrations and test fixtures.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_effect",
+    "effect": "db"
+   }
+  ]
+ },
+ {
+  "file": "users_service",
+  "line": 26,
+  "rule": "Validate every inbound field against the schema in `api/users/schemas.py`; reject unknown fields rather than ignoring them.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "users_service",
+  "line": 27,
+  "rule": "Display names are limited to 64 characters and must not contain control characters. Enforce it in `domain/`, not just the frontend.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "label",
+    "label": "private",
+    "params": "(^|_)name$|first_?name|last_?name|full_?name"
+   }
+  ]
+ },
+ {
+  "file": "users_service",
+  "line": 28,
+  "rule": "The verification token in `send_verification_email` must come from `secrets.token_urlsafe`, never `random`.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "label",
+    "label": "private",
+    "params": "secret|token|password|passwd|pwd|api_?key|apikey|key$|^key|credential|pin$|otp|private_?key|session",
+    "fns": [
+     "send_verification_email",
+     "random"
+    ]
+   }
+  ]
+ },
+ {
+  "file": "users_service",
+  "line": 29,
+  "rule": "Signup and \"resend verification\" responses must be identical whether or not the email already exists (no account enumeration).",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "users_service",
+  "line": 33,
+  "rule": "Raise the typed errors in `errors.py` (`EmailTaken`, `InvalidProfile`, etc.). Don't return `None` to signal failure and don't swallow exceptions with a bare `except:`.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "label",
+    "label": "private",
+    "params": "email|e_mail|mail$"
+   }
+  ]
+ },
+ {
+  "file": "users_service",
+  "line": 34,
+  "rule": "Any list endpoint must paginate; hard cap of 100 rows per page. No unbounded `SELECT *` on `users`.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_new_trusted"
+   }
+  ]
+ },
+ {
+  "file": "users_service",
+  "line": 35,
+  "rule": "New queries on `users` must hit an index \u2014 include the `EXPLAIN` output in the PR if you add one.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "users_service",
+  "line": 39,
+  "rule": "Run `make test-users` and `make lint` before you say something is done. Both must pass.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "users_service",
+  "line": 40,
+  "rule": "Every bug fix comes with a regression test in `tests/users/`. Tests use the `pg_test_db` fixture; don't mock the repo layer for integration tests.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "min_claim",
+    "claim": "tested",
+    "fns": [
+     "pg_test_db"
+    ]
+   }
+  ]
+ },
+ {
+  "file": "users_service",
+  "line": 41,
+  "rule": "Schema changes go through a new Alembic migration in `migrations/`. Never edit a migration that has already been merged.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "users_service",
+  "line": 42,
+  "rule": "Don't add new third-party dependencies to `requirements.txt` without asking first.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_new_trusted"
+   }
+  ]
+ },
+ {
+  "file": "users_service",
+  "line": 43,
+  "rule": "Commits follow Conventional Commits (`feat(users): ...`, `fix(users): ...`). One logical change per PR, and keep PRs under ~400 lines where possible.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "users_service",
+  "line": 44,
+  "rule": "Public functions in `service/` need a docstring explaining arguments, return value and which errors they raise.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "webhook_ingest",
+  "line": 3,
+  "rule": "Receives webhooks from Stripe, GitHub and a few partners, verifies them, and stores them in `webhook_events` for downstream consumers. The endpoint is public-facing, so treat every byte of input as hostile.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "webhook_ingest",
+  "line": 9,
+  "rule": "Verify the signature before parsing the body. `verify_signature` gets the raw request bytes \u2014 don't re-serialize JSON and then verify.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "webhook_ingest",
+  "line": 10,
+  "rule": "Use `hmac.compare_digest` for signature comparison. Never `==`.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "webhook_ingest",
+  "line": 11,
+  "rule": "Reject requests whose timestamp is more than 5 minutes off from now (replay protection). The tolerance is a constant in `config.py`; don't loosen it per provider without asking.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "webhook_ingest",
+  "line": 12,
+  "rule": "Unverified payloads are never stored, logged in full, or passed to handlers. Respond 400 and log only the provider name and request id.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "label",
+    "label": "private",
+    "params": "(^|_)name$|first_?name|last_?name|full_?name"
+   }
+  ]
+ },
+ {
+  "file": "webhook_ingest",
+  "line": 13,
+  "rule": "Signing secrets are loaded through `secrets.get_webhook_secret(provider)`. No secrets in code, tests, fixtures or example configs (use obviously fake values in tests).",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "webhook_ingest",
+  "line": 17,
+  "rule": "The HTTP handler does three things: verify, persist, return 2xx. All real processing happens asynchronously in `workers/`. No business logic in `routes.py`.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_effect",
+    "effect": "net"
+   }
+  ]
+ },
+ {
+  "file": "webhook_ingest",
+  "line": 18,
+  "rule": "Dedupe on `(provider, event_id)` with a unique constraint; a duplicate delivery returns 200 without reprocessing.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "webhook_ingest",
+  "line": 19,
+  "rule": "`store_event` must not make outbound network calls. Fetching extra data from a provider API belongs in a worker.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_effect",
+    "effect": "net",
+    "fns": [
+     "store_event"
+    ]
+   }
+  ]
+ },
+ {
+  "file": "webhook_ingest",
+  "line": 20,
+  "rule": "Persist the raw payload as received (`raw_body` bytea) alongside the parsed JSON so we can reprocess later.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "webhook_ingest",
+  "line": 21,
+  "rule": "Strip or redact fields listed in `PII_FIELDS` before writing the parsed copy to `webhook_events.payload`. The raw body goes to the encrypted column only.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "webhook_ingest",
+  "line": 25,
+  "rule": "Max body size is 256 KB; reject larger requests before reading the whole stream.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "webhook_ingest",
+  "line": 26,
+  "rule": "Don't trust `Content-Type`. Parse with the strict JSON parser and return 400 on anything malformed.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "webhook_ingest",
+  "line": 27,
+  "rule": "Handlers in `workers/` must be idempotent \u2014 they will be retried. Failures after 8 attempts go to the dead-letter table, not into a silent drop.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "webhook_ingest",
+  "line": 28,
+  "rule": "Never let a provider-specific exception bubble out of the HTTP handler as a 500 with a stack trace in the response.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_effect",
+    "effect": "panic"
+   }
+  ]
+ },
+ {
+  "file": "webhook_ingest",
+  "line": 29,
+  "rule": "Response time for the endpoint should stay under 200ms p99; if your change adds a blocking call to the request path, it's probably wrong.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "webhook_ingest",
+  "line": 33,
+  "rule": "New providers get their own module in `providers/<name>.py` implementing `ProviderAdapter`. Don't add `if provider == ...` branches elsewhere.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "webhook_ingest",
+  "line": 34,
+  "rule": "Each provider needs fixture payloads in `tests/fixtures/<name>/` (scrubbed of real data) and tests for valid signature, bad signature, stale timestamp and duplicate delivery.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "min_claim",
+    "claim": "tested"
+   }
+  ]
+ },
+ {
+  "file": "webhook_ingest",
+  "line": 38,
+  "rule": "Run `pytest tests/webhooks -q` and `pre-commit run --all-files` before opening a PR.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "webhook_ingest",
+  "line": 39,
+  "rule": "Don't upgrade provider SDKs as a drive-by in an unrelated PR; dependency bumps get their own PR.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_new_trusted"
+   }
+  ]
+ },
+ {
+  "file": "webhook_ingest",
+  "line": 40,
+  "rule": "If a change would alter the HTTP status codes we return to providers, check with the team first \u2014 some providers disable endpoints that return too many non-2xx.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_effect",
+    "effect": "net"
+   }
+  ]
+ },
+ {
+  "file": "webhook_ingest",
+  "line": 41,
+  "rule": "Update `docs/providers.md` when you add or change a provider.",
+  "status": "cannot",
+  "policies": []
+ }
+]

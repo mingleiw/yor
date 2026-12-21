@@ -1,0 +1,335 @@
+{
+ "rules": [
+  {
+   "line": 3,
+   "md": "This package issues session and API tokens, verifies them, and handles password hashing. It's security-critical. Prefer boring, well-understood code, and ask before changing anything about token formats or hashing parameters.",
+   "status": "cannot",
+   "policies": [],
+   "note": "guidance for the agent's judgment, not a checkable property",
+   "breaks_now": []
+  },
+  {
+   "line": 9,
+   "md": "Hash passwords with argon2id via `hash_password`. Don't introduce bcrypt, sha256, or any home-grown scheme, and don't change the cost parameters without approval.",
+   "status": "language",
+   "policies": [],
+   "note": "yor values are copied: a function can never change its caller's data",
+   "breaks_now": []
+  },
+  {
+   "line": 10,
+   "md": "`verify_password` must run in constant time relative to the stored hash, and should rehash on login if the parameters are outdated (`needs_rehash`).",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R1",
+     "kind": "label",
+     "label": "secret",
+     "params": "secret|token|password|passwd|pwd|api_?key|apikey|key$|^key|credential|pin$|otp|private_?key|session",
+     "fns": [
+      "verify_password",
+      "needs_rehash"
+     ],
+     "md": "`verify_password` must run in constant time relative to the stored hash, and should rehash on login if the parameters are outdated (`needs_rehash`).",
+     "source": "auth_tokens.md line 10"
+    }
+   ],
+   "note": "parameters holding the secret are `secret`: no branch, index, division or print may depend on them",
+   "breaks_now": []
+  },
+  {
+   "line": 11,
+   "md": "Plaintext passwords never leave the request scope: not in logs, error messages, exceptions, metrics labels, or the database.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R2",
+     "kind": "label",
+     "label": "private",
+     "params": "secret|token|password|passwd|pwd|api_?key|apikey|key$|^key|credential|pin$|otp|private_?key|session",
+     "md": "Plaintext passwords never leave the request scope: not in logs, error messages, exceptions, metrics labels, or the database.",
+     "source": "auth_tokens.md line 11"
+    }
+   ],
+   "note": "parameters holding it are `private`: it may not be printed, returned unlabeled or passed to an unlabeled parameter; only a `-> public` redactor removes the label",
+   "breaks_now": []
+  },
+  {
+   "line": 12,
+   "md": "Minimum length is 12; maximum is 256 (to avoid hashing DoS). Check against the breached-password list in `check_breached` before accepting a new password.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 16,
+   "md": "Generate token secrets with `secrets.token_bytes(32)` or better. Never use `random`, `uuid4`, timestamps or user ids as token material.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R3",
+     "kind": "no_effect",
+     "effect": "clock",
+     "desc": "reading the clock",
+     "fns": [
+      "random",
+      "uuid4"
+     ],
+     "md": "Generate token secrets with `secrets.token_bytes(32)` or better. Never use `random`, `uuid4`, timestamps or user ids as token material.",
+     "source": "auth_tokens.md line 16"
+    }
+   ],
+   "note": "`clock` is a named effect (reading the clock); functions outside the rule may not list it, so they can't call anything that does it",
+   "breaks_now": []
+  },
+  {
+   "line": 17,
+   "md": "Store only a SHA-256 hash of API tokens (`token_hash`), never the token itself. The plaintext is shown to the user once at creation.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R4",
+     "kind": "label",
+     "label": "private",
+     "params": "secret|token|password|passwd|pwd|api_?key|apikey|key$|^key|credential|pin$|otp|private_?key|session",
+     "fns": [
+      "token_hash"
+     ],
+     "md": "Store only a SHA-256 hash of API tokens (`token_hash`), never the token itself. The plaintext is shown to the user once at creation.",
+     "source": "auth_tokens.md line 17"
+    }
+   ],
+   "note": "parameters holding it are `private`: it may not be printed, returned unlabeled or passed to an unlabeled parameter; only a `-> public` redactor removes the label",
+   "breaks_now": []
+  },
+  {
+   "line": 18,
+   "md": "Compare tokens and hashes with `hmac.compare_digest`.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 19,
+   "md": "Session tokens expire after 12 hours of inactivity and 7 days absolute. These values live in `settings.py`; don't hardcode them elsewhere.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 20,
+   "md": "`verify_token` must check expiry, revocation, and scope on every call. Don't add a cache that skips the revocation check.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no function here states the limits yet: write them as `requires` and run `yor lock`",
+   "breaks_now": []
+  },
+  {
+   "line": 21,
+   "md": "JWTs (where we still use them, in `legacy_jwt.py`): pin the algorithm to RS256, reject `alg: none`, and always validate `exp`, `aud` and `iss`. No new code should use JWTs.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R5",
+     "kind": "only_callers",
+     "callee": "exp",
+     "callers": [],
+     "md": "JWTs (where we still use them, in `legacy_jwt.py`): pin the algorithm to RS256, reject `alg: none`, and always validate `exp`, `aud` and `iss`. No new code should use JWTs.",
+     "source": "auth_tokens.md line 21"
+    },
+    {
+     "id": "R6",
+     "kind": "only_callers",
+     "callee": "aud",
+     "callers": [],
+     "md": "JWTs (where we still use them, in `legacy_jwt.py`): pin the algorithm to RS256, reject `alg: none`, and always validate `exp`, `aud` and `iss`. No new code should use JWTs.",
+     "source": "auth_tokens.md line 21"
+    },
+    {
+     "id": "R7",
+     "kind": "only_callers",
+     "callee": "iss",
+     "callers": [],
+     "md": "JWTs (where we still use them, in `legacy_jwt.py`): pin the algorithm to RS256, reject `alg: none`, and always validate `exp`, `aud` and `iss`. No new code should use JWTs.",
+     "source": "auth_tokens.md line 21"
+    }
+   ],
+   "note": "nothing may call exp, aud, iss",
+   "breaks_now": []
+  },
+  {
+   "line": 25,
+   "md": "`auth_tokens/core/` is pure: no database, no network, no filesystem. Persistence is in `auth_tokens/store.py`.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R8",
+     "kind": "no_effect",
+     "effect": "net",
+     "desc": "network access",
+     "md": "`auth_tokens/core/` is pure: no database, no network, no filesystem. Persistence is in `auth_tokens/store.py`.",
+     "source": "auth_tokens.md line 25"
+    }
+   ],
+   "note": "`net` is a named effect (network access); functions outside the rule may not list it, so they can't call anything that does it",
+   "breaks_now": []
+  },
+  {
+   "line": 26,
+   "md": "Other services authenticate through `authenticate(request)` only. They must not import `store.py` or read the `api_tokens` table.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 27,
+   "md": "Signing keys come from KMS via `keys.current_signing_key()`. Never commit key material, and never write keys to disk or temp files.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R9",
+     "kind": "no_effect",
+     "effect": "fs",
+     "desc": "file system access",
+     "md": "Signing keys come from KMS via `keys.current_signing_key()`. Never commit key material, and never write keys to disk or temp files.",
+     "source": "auth_tokens.md line 27"
+    }
+   ],
+   "note": "`fs` is a named effect (file system access); functions outside the rule may not list it, so they can't call anything that does it",
+   "breaks_now": []
+  },
+  {
+   "line": 31,
+   "md": "Authentication failures return the same generic error (`InvalidCredentials`) for unknown user, wrong password and locked account.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R10",
+     "kind": "label",
+     "label": "private",
+     "params": "secret|token|password|passwd|pwd|api_?key|apikey|key$|^key|credential|pin$|otp|private_?key|session",
+     "md": "Authentication failures return the same generic error (`InvalidCredentials`) for unknown user, wrong password and locked account.",
+     "source": "auth_tokens.md line 31"
+    }
+   ],
+   "note": "parameters holding it are `private`: it may not be printed, returned unlabeled or passed to an unlabeled parameter; only a `-> public` redactor removes the label",
+   "breaks_now": []
+  },
+  {
+   "line": 32,
+   "md": "Login and token-creation endpoints are rate limited (`rate_limit(\"login\", 5, per=\"minute\")`). Don't remove or raise the limit in tests' production config.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R11",
+     "kind": "label",
+     "label": "private",
+     "params": "secret|token|password|passwd|pwd|api_?key|apikey|key$|^key|credential|pin$|otp|private_?key|session",
+     "fns": [
+      "rate_limit"
+     ],
+     "md": "Login and token-creation endpoints are rate limited (`rate_limit(\"login\", 5, per=\"minute\")`). Don't remove or raise the limit in tests' production config.",
+     "source": "auth_tokens.md line 32"
+    }
+   ],
+   "note": "parameters holding it are `private`: it may not be printed, returned unlabeled or passed to an unlabeled parameter; only a `-> public` redactor removes the label",
+   "breaks_now": []
+  },
+  {
+   "line": 33,
+   "md": "Log failed logins with user id (if known), IP and reason code \u2014 not the submitted username string, and never the password.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R12",
+     "kind": "label",
+     "label": "private",
+     "params": "secret|token|password|passwd|pwd|api_?key|apikey|key$|^key|credential|pin$|otp|private_?key|session|(^|_)ip($|_)|ip_?addr",
+     "md": "Log failed logins with user id (if known), IP and reason code \u2014 not the submitted username string, and never the password.",
+     "source": "auth_tokens.md line 33"
+    }
+   ],
+   "note": "parameters holding it are `private`: it may not be printed, returned unlabeled or passed to an unlabeled parameter; only a `-> public` redactor removes the label",
+   "breaks_now": []
+  },
+  {
+   "line": 37,
+   "md": "`make test-auth` must pass; coverage for `auth_tokens/` must stay at or above 95%.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R13",
+     "kind": "min_claim",
+     "claim": "tested",
+     "md": "`make test-auth` must pass; coverage for `auth_tokens/` must stay at or above 95%.",
+     "source": "auth_tokens.md line 37"
+    }
+   ],
+   "note": "every function claims at least `tested`; yor collects the evidence before `done`",
+   "breaks_now": [
+    "line 1: 'noop' is a draft fn, below the required tested"
+   ]
+  },
+  {
+   "line": 38,
+   "md": "Any change here needs a test for the failure path, not just the happy path (expired token, revoked token, wrong scope, tampered signature).",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R14",
+     "kind": "min_claim",
+     "claim": "tested",
+     "md": "Any change here needs a test for the failure path, not just the happy path (expired token, revoked token, wrong scope, tampered signature).",
+     "source": "auth_tokens.md line 38"
+    }
+   ],
+   "note": "every function claims at least `tested`; yor collects the evidence before `done`",
+   "breaks_now": [
+    "line 1: 'noop' is a draft fn, below the required tested"
+   ]
+  },
+  {
+   "line": 39,
+   "md": "PRs touching this package require a review from someone on the security rota. Label them `security-review` and don't merge on a single approval.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R15",
+     "kind": "no_new_trusted",
+     "md": "PRs touching this package require a review from someone on the security rota. Label them `security-review` and don't merge on a single approval.",
+     "source": "auth_tokens.md line 39"
+    }
+   ],
+   "note": "no new `trusted` functions: unchecked code and host bindings (the only way in for outside code) are the locked ones",
+   "breaks_now": []
+  },
+  {
+   "line": 40,
+   "md": "Keep dependencies minimal. Adding a crypto library is a design discussion, not a PR \u2014 ask first.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R16",
+     "kind": "no_new_trusted",
+     "md": "Keep dependencies minimal. Adding a crypto library is a design discussion, not a PR \u2014 ask first.",
+     "source": "auth_tokens.md line 40"
+    }
+   ],
+   "note": "no new `trusted` functions: unchecked code and host bindings (the only way in for outside code) are the locked ones",
+   "breaks_now": []
+  },
+  {
+   "line": 41,
+   "md": "Write commit messages in the imperative (\"Add token revocation check\") and reference the ticket.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a rule about how changes are made (git, review), not about the code; it stays in md",
+   "breaks_now": []
+  }
+ ],
+ "written": null
+}

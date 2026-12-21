@@ -284,6 +284,40 @@ fine. If a request can only be met by changing a locked contract, keep the
 contract, do the rest, and say in your report which rule blocks it: changing
 a rule is its owner's decision (they edit the contract and run `yor lock`).
 
+The lock also keeps data labels, named effects and the set of validators,
+and it may hold project policies imported from the project's md rules (`yor
+rules show F.yor` lists them in English). Policies apply to code you add,
+too: "nothing prints", "parameters named email are private", "only `save_*`
+has `db`", "every function is at least tested", "no new trusted code", "only
+`save` calls `db_put`", "this function's text is frozen". An error that
+quotes a project rule means: change your code to keep it.
+
+### Named effects and data labels
+
+A project names what its code may touch: `effect db "database access";`
+at the top of the file, then `effects { db }` on a function. A caller's row
+must include every named effect of what it calls (like `io`), so a function
+without `db` can't reach the database by any path. Host bindings, the
+functions that really do the thing, are `trusted "..." fn` with the effect.
+
+Data carries labels from parameters to everything computed from them
+(`let`, assignment, array and field writes, operators, calls; `len` carries
+none):
+
+| Label | Where | Rule |
+|---|---|---|
+| `x: private T` | personal or confidential data | never printed, never returned unless the result is `-> private T`, passed only to `private` (or `secret`) parameters |
+| `x: untrusted T` | input from outside | never printed, returned only as `-> untrusted T`, passed only to `untrusted` parameters, never to a `clean` one |
+| `x: clean T` | a sink (query, command, log line) | takes no untrusted data |
+| `-> clean T` | a validator | its result is clean; it must be `tested` or `proved` with an `ensures` about `result` |
+| `-> public T` | a redactor | its result is no longer private; same evidence rule |
+
+To pass user input to a query, call a validator that returns the checked
+value (`db_exec(checked_name(name))`); checking in an `if` and then passing
+the original doesn't count. To show something private, show a redacted
+value from a `-> public` function. Never remove a label to make an error go
+away: the error is the rule working.
+
 ### Run-time cost of checks
 
 `run` and `call` (production runs) check every `requires`; an `ensures` or

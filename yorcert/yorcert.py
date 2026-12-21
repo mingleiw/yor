@@ -160,6 +160,14 @@ class Parse:
         fns, lines = Prog(), {}
         fns.structs = {}
         while self.peek()[0] != "end":
+            if self.word("effect") and self.peek(1)[0] == "id":
+                # `effect NAME "description";` declares a named effect: a label for rules,
+                # with no meaning for proofs
+                self.i += 2
+                if self.peek()[0] == "str":
+                    self.i += 1
+                self.take(";")
+                continue
             if self.is_("struct"):
                 line = self.take("struct")[2]
                 name = self.ident()
@@ -233,7 +241,9 @@ class Parse:
         while not self.is_(")"):
             p = self.name()
             self.take(":")
-            if self.word("secret") and not self.is_(",", 1) and not self.is_(")", 1):
+            # secret and the data labels (private, untrusted, clean) say nothing to proofs
+            while any(self.word(w) for w in ("secret", "private", "untrusted", "clean")) and \
+                    not self.is_(",", 1) and not self.is_(")", 1):
                 self.i += 1
             f["params"].append((p, self.ty()))
             if not self.is_(")"):
@@ -241,6 +251,16 @@ class Parse:
         self.take(")")
         if self.is_("->"):
             self.i += 1
+            labels = ("private", "untrusted", "clean", "public")
+            while True:
+                nx = self.peek(1)
+                if any(self.word(w) for w in labels) and (
+                        nx[0] == "kw" and nx[1] in ("int", "i64", "bool", "str") or self.is_("[", 1)
+                        or nx[0] == "id" and (nx[1] in self.snames or nx[1] in labels)
+                        or self.is_("{", 1) and self.peek(2)[0] == "kw" and self.peek(2)[1] in ("int", "i64", "bool")):
+                    self.i += 1      # a data label on the result: nothing for proofs
+                else:
+                    break
             f["ret"] = self.ty()
         if claim == "pure":
             # a definition: optional requires and decreases, then = body;
@@ -306,6 +326,8 @@ class Parse:
                 self.i += 1
                 if tk[1] in ("panic", "diverge"):
                     f[tk[1]] = True
+            elif tk[0] == "id":
+                self.i += 1      # a named effect (declared with `effect`): nothing for proofs
             else:
                 raise Reject(f"line {tk[2]}: unknown effect {tk[1]!r}")
             if not self.is_("}"):

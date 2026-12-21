@@ -1,0 +1,703 @@
+[
+ {
+  "file": "billing_invoices",
+  "line": 3,
+  "rule": "The invoices module builds invoices from usage and subscriptions, calculates tax, renders PDFs, emails them to customers, and reconciles against the payment provider (Stripe). Mistakes here cost real money and show up on customers' books, so go slow.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "billing_invoices",
+  "line": 10,
+  "rule": "All amounts are integer minor units (`amount_cents`) paired with an ISO currency code. No floats anywhere in money math, including intermediate values and tests.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "billing_invoices",
+  "line": 11,
+  "rule": "Rounding happens once per line item using `round_half_even` in `money.py`. Don't round totals separately from lines \u2014 the invoice total must equal the sum of its lines plus tax.",
+  "status": "needs_contract",
+  "policies": []
+ },
+ {
+  "file": "billing_invoices",
+  "line": 12,
+  "rule": "`compute_totals` and `calculate_tax` are pure functions. They don't read the clock, the DB, or config files; tax rates are passed in as a `TaxTable` resolved earlier by `tax/resolver.py`.",
+  "status": "unscoped",
+  "policies": []
+ },
+ {
+  "file": "billing_invoices",
+  "line": 13,
+  "rule": "Never mix currencies on one invoice. `add_line_item` should raise if the currency doesn't match the invoice's.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "billing_invoices",
+  "line": 14,
+  "rule": "Finalized invoices are immutable. Corrections go through credit notes (`issue_credit_note`), never by editing a finalized invoice row.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "billing_invoices",
+  "line": 18,
+  "rule": "`core/` (models, totals, tax) has no I/O. `render/`, `mail/`, and `payments/` are adapters and are called only from `service/invoice_service.py`.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "billing_invoices",
+  "line": 19,
+  "rule": "Only `payments/stripe_gateway.py` imports the Stripe SDK. Don't call Stripe from handlers, jobs, or `render/`.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "billing_invoices",
+  "line": 20,
+  "rule": "`render_pdf` takes a fully computed `InvoiceView` and does no lookups of its own \u2014 no DB queries, no recomputing totals inside templates.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "billing_invoices",
+  "line": 24,
+  "rule": "Every call to the payment provider that creates or captures money passes an idempotency key derived from the invoice id and attempt number (`idempotency_key_for`). Never generate a random key per call.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_effect",
+    "effect": "random"
+   }
+  ]
+ },
+ {
+  "file": "billing_invoices",
+  "line": 25,
+  "rule": "Webhooks from Stripe are verified with the signing secret before anything is read from the payload. Unverified webhooks get a 400 and nothing else.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "billing_invoices",
+  "line": 26,
+  "rule": "`send_invoice_email` only sends to the billing contact on the account, never to an address supplied in the request body. Sending is done via the outbox table so a failed send can be retried without double-sending.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "label",
+    "label": "untrusted",
+    "params": "input|request|req$|^req|body|query_?string|^raw|_raw|raw_|^user_|form|param|payload|untrusted|external",
+    "fns": [
+     "*"
+    ]
+   },
+   {
+    "kind": "sink",
+    "fns": [
+     "send_invoice_email"
+    ],
+    "params": "^(q|s|sql|stmt|statement|cmd|command|text|html|template|expr|line|msg|message)$|query|sql|cmd|command"
+   }
+  ]
+ },
+ {
+  "file": "billing_invoices",
+  "line": 27,
+  "rule": "Don't put card details, full bank numbers, or Stripe secret keys in logs, PDFs, or emails. Last four digits are the most we ever show.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "billing_invoices",
+  "line": 31,
+  "rule": "Provider errors are mapped into our `PaymentError` hierarchy in `payments/errors.py`. Don't let raw Stripe exceptions escape the gateway.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_effect",
+    "effect": "panic"
+   }
+  ]
+ },
+ {
+  "file": "billing_invoices",
+  "line": 32,
+  "rule": "If PDF rendering fails, the invoice is still finalized and the email is queued with a retry; rendering failure must not roll back the ledger entry.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "billing_invoices",
+  "line": 36,
+  "rule": "`make test` runs unit tests; `make test-stripe` runs against stripe-mock. Both must pass. Tests that hit real Stripe test mode are opt-in (`-m live`) and never run in CI.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "billing_invoices",
+  "line": 37,
+  "rule": "Any change to tax logic needs new cases in `tests/tax/golden_cases.yaml` with the expected amounts worked out by hand in the PR description.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "billing_invoices",
+  "line": 38,
+  "rule": "PDF template changes need an updated snapshot (`make snapshots`) and a screenshot in the PR.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "billing_invoices",
+  "line": 39,
+  "rule": "Python style: black + isort + flake8 via `pre-commit run --all-files`. Type hints on all public functions.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "billing_invoices",
+  "line": 40,
+  "rule": "Commits reference the BILL ticket (`BILL-123: ...`). Keep migrations in their own commit.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "billing_invoices",
+  "line": 41,
+  "rule": "Ask before touching anything that changes amounts on already-issued invoices, the tax resolver's jurisdiction rules, or the Stripe API version pin in `requirements.txt`.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "feature_flags",
+  "line": 3,
+  "rule": "flagkit is the feature-flag library embedded in ~40 services. It evaluates flags locally against a cached ruleset that a background fetcher pulls from the flag service. Because it runs inside everyone else's process, the bar for safety and performance is higher than for a normal service.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "feature_flags",
+  "line": 10,
+  "rule": "`evaluate()` and everything under `eval/` must be pure and deterministic: same ruleset + same context = same result. No network, no file reads, no env lookups, no randomness, no `time.Now()`. Time-based rules receive the timestamp from the caller via `EvalContext.Now`.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_effect",
+    "effect": "net",
+    "fns": [
+     "time.Now"
+    ]
+   },
+   {
+    "kind": "no_effect",
+    "effect": "fs",
+    "fns": [
+     "time.Now"
+    ]
+   },
+   {
+    "kind": "no_effect",
+    "effect": "clock",
+    "fns": [
+     "time.Now"
+    ]
+   },
+   {
+    "kind": "no_effect",
+    "effect": "random",
+    "fns": [
+     "time.Now"
+    ]
+   }
+  ]
+ },
+ {
+  "file": "feature_flags",
+  "line": 11,
+  "rule": "Percentage rollouts use `bucket.Hash(flagKey, salt, unitID)` \u2014 murmur3, stable across languages. Don't swap the hash or change how the input string is assembled; that reshuffles every user's bucket.",
+  "status": "language",
+  "policies": []
+ },
+ {
+  "file": "feature_flags",
+  "line": 12,
+  "rule": "`evaluate()` never panics and never returns an error to the caller. On a malformed rule or a missing flag, return the flag's default and record the reason in `EvalResult.Reason`.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_effect",
+    "effect": "panic",
+    "fns": [
+     "evaluate"
+    ]
+   }
+  ]
+ },
+ {
+  "file": "feature_flags",
+  "line": 13,
+  "rule": "Evaluation must not allocate on the hot path for simple boolean flags. There's a benchmark (`BenchmarkEvaluateBool`) \u2014 keep it at 0 allocs/op and under 200ns.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "feature_flags",
+  "line": 14,
+  "rule": "Don't evaluate against fields that aren't in the declared `EvalContext`. No reflection over arbitrary structs.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "feature_flags",
+  "line": 18,
+  "rule": "Only `fetch/` does I/O. It polls the flag service, verifies the ruleset signature with `verify.Signature`, and atomically swaps the cache. An unsigned or badly signed ruleset is rejected and the old one kept.",
+  "status": "needs_contract",
+  "policies": []
+ },
+ {
+  "file": "feature_flags",
+  "line": 19,
+  "rule": "The cache is read lock-free (`atomic.Pointer`). Don't introduce a mutex on the read path.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "feature_flags",
+  "line": 20,
+  "rule": "If the flag service is unreachable at startup, fall back to the bundled snapshot passed in `Options.Bootstrap`; never block service startup for more than `Options.StartupTimeout` (default 2s).",
+  "status": "needs_contract",
+  "policies": []
+ },
+ {
+  "file": "feature_flags",
+  "line": 21,
+  "rule": "Backoff on fetch failures is exponential with jitter, capped at 60s. No tight retry loops.",
+  "status": "needs_contract",
+  "policies": []
+ },
+ {
+  "file": "feature_flags",
+  "line": 22,
+  "rule": "Never log full evaluation contexts \u2014 they carry user ids, emails, and sometimes IP. Log flag keys and reasons only.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_effect",
+    "effect": "io"
+   }
+  ]
+ },
+ {
+  "file": "feature_flags",
+  "line": 26,
+  "rule": "Anything exported from the root package is public API used by other teams. Don't rename or change signatures without a deprecation cycle; ask first.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "feature_flags",
+  "line": 27,
+  "rule": "Zero non-stdlib dependencies in the root and `eval/` packages. `fetch/` may use the internal `httpx` wrapper and nothing else. New deps need a discussion in the PR, before you write the code.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "feature_flags",
+  "line": 28,
+  "rule": "Errors returned from `fetch/` wrap with `%w` and use the sentinel errors in `errors.go` so callers can `errors.Is`.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "feature_flags",
+  "line": 32,
+  "rule": "`go test ./... -race` must pass. Changes to `eval/` must also pass the cross-language conformance suite: `make conformance` (compares against the golden file in `testdata/conformance.json`).",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "feature_flags",
+  "line": 33,
+  "rule": "New rule operators need table-driven tests covering type mismatches and missing attributes, not just the happy path.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "min_claim",
+    "claim": "tested"
+   }
+  ]
+ },
+ {
+  "file": "feature_flags",
+  "line": 34,
+  "rule": "Run `gofmt` and `golangci-lint run`. Keep exported identifiers documented \u2014 the linter enforces it.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "feature_flags",
+  "line": 35,
+  "rule": "Update `CHANGELOG.md` under \"Unreleased\" for any user-visible change. Conventional commit prefixes (`feat:`, `fix:`, `perf:`) \u2014 the release tooling reads them.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "feature_flags",
+  "line": 36,
+  "rule": "Bumping the major version or changing the ruleset wire format needs sign-off from the platform team. Don't do it in a drive-by.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "medical_records",
+  "line": 3,
+  "rule": "The records service stores and serves patient records (encounters, labs, medications, notes) to clinician-facing apps. Everything here is PHI and we are under HIPAA. When in doubt, stop and ask in #records-eng rather than guess.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "medical_records",
+  "line": 9,
+  "rule": "PHI never goes in logs, metrics labels, exception messages, or trace attributes. Log the record id and the actor id; nothing else about the patient. `phi_safe_logger` redacts known fields but it is a backstop, not a license.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_effect",
+    "effect": "panic"
+   }
+  ]
+ },
+ {
+  "file": "medical_records",
+  "line": 10,
+  "rule": "Do not put real patient data in tests, fixtures, screenshots, or PR descriptions. Use the generators in `testing/synthetic.py`.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "medical_records",
+  "line": 11,
+  "rule": "All reads of a patient record go through `RecordAccess.fetch`, which checks the caller's relationship to the patient. Do not query `records` tables directly from handlers, jobs, or scripts.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "medical_records",
+  "line": 12,
+  "rule": "Minimum necessary: endpoints return only the sections the caller's role is allowed (`ROLE_SECTIONS`). Don't add a \"return everything\" flag, even for internal tools.",
+  "status": "needs_contract",
+  "policies": []
+ },
+ {
+  "file": "medical_records",
+  "line": 13,
+  "rule": "Notes flagged `sensitive` (behavioral health, substance use, HIV status) need the extra consent check in `consent/sensitive.py` on every read path \u2014 including exports and search.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "medical_records",
+  "line": 14,
+  "rule": "Data at rest is encrypted via the KMS envelope in `store/crypto.py`. Never write PHI to local disk, `/tmp`, or a cache that isn't the encrypted Redis cluster.",
+  "status": "unscoped",
+  "policies": []
+ },
+ {
+  "file": "medical_records",
+  "line": 18,
+  "rule": "Every read, write, export, and failed access attempt must produce an audit event via `audit.record(...)`. If you add an endpoint and it doesn't emit audit events, the PR is not done.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "medical_records",
+  "line": 19,
+  "rule": "The audit write happens before the response is returned. If the audit write fails, the request fails (fail closed) \u2014 don't wrap it in a try/except that swallows the error.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "medical_records",
+  "line": 20,
+  "rule": "`audit_log` is append-only. No UPDATE or DELETE statements against it anywhere, including migrations.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "medical_records",
+  "line": 24,
+  "rule": "`domain/` has no I/O: no DB sessions, no HTTP, no `datetime.now()`. Pass a clock in (`Clock` protocol) so tests can control time.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_effect",
+    "effect": "net",
+    "fns": [
+     "datetime.now"
+    ]
+   },
+   {
+    "kind": "no_effect",
+    "effect": "db",
+    "fns": [
+     "datetime.now"
+    ]
+   },
+   {
+    "kind": "no_effect",
+    "effect": "clock",
+    "fns": [
+     "datetime.now"
+    ]
+   }
+  ]
+ },
+ {
+  "file": "medical_records",
+  "line": 25,
+  "rule": "Only `store/` imports SQLAlchemy. Only `integrations/fhir_client.py` makes outbound calls to the EHR.",
+  "status": "unscoped",
+  "policies": []
+ },
+ {
+  "file": "medical_records",
+  "line": 26,
+  "rule": "Deleting a record is a soft delete with a retention timestamp; hard deletes happen only through the retention job after legal hold checks. Don't add another delete path.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "medical_records",
+  "line": 30,
+  "rule": "Inputs from the API are validated with the pydantic models in `api/schemas.py`; reject unknown fields. MRNs and patient ids are validated against their format before any lookup.",
+  "status": "needs_contract",
+  "policies": []
+ },
+ {
+  "file": "medical_records",
+  "line": 31,
+  "rule": "Secrets come from Vault at startup. No credentials in code, `.env` files committed to the repo, or CI config.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "label",
+    "label": "private",
+    "params": "secret|token|password|passwd|pwd|api_?key|apikey|key$|^key|credential|pin$|otp|private_?key|session"
+   }
+  ]
+ },
+ {
+  "file": "medical_records",
+  "line": 32,
+  "rule": "Don't add third-party packages without a security review ticket \u2014 this includes \"small\" utility libs. Pin exact versions.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_new_trusted"
+   }
+  ]
+ },
+ {
+  "file": "medical_records",
+  "line": 36,
+  "rule": "Run `make check` (lint, mypy, unit tests) and `make test-access` (the access-control suite) before pushing. The access-control suite is required to pass; don't skip or xfail tests in it.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "medical_records",
+  "line": 37,
+  "rule": "Any change touching `RecordAccess`, `consent/`, or `audit/` needs two reviewers, one from the privacy on-call rotation.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "medical_records",
+  "line": 38,
+  "rule": "Schema migrations go in `migrations/` with a down migration, and need sign-off before merge. Ask before writing one.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "medical_records",
+  "line": 39,
+  "rule": "Branch names: `rec-<ticket>-short-desc`. Squash-merge; the squash message should say what changed and why, not \"fix stuff.\"",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "search_api",
+  "line": 3,
+  "rule": "This service sits behind the storefront and the partner API. It parses free-text queries, applies user-supplied filters, hits the search index (OpenSearch) for ranking, and hydrates results from the Postgres catalog. Read this before you touch anything under `search/`.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "search_api",
+  "line": 10,
+  "rule": "`query/` is pure: `parse_query` and everything it calls take a string and return a `ParsedQuery`. No network, no DB, no logging side effects, no reading env vars. If you need config in the parser, pass it in.",
+  "status": "unscoped",
+  "policies": []
+ },
+ {
+  "file": "search_api",
+  "line": 11,
+  "rule": "Only `index_client.py` talks to OpenSearch and only `catalog/repo.py` talks to Postgres. Handlers in `api/` go through `SearchService`; they should never import the index client or open a DB session themselves.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "search_api",
+  "line": 12,
+  "rule": "`ranking/` must not know about HTTP. Don't pass `Request` objects or headers into ranking functions \u2014 extract what you need (locale, user segment) in the handler.",
+  "status": "unscoped",
+  "policies": []
+ },
+ {
+  "file": "search_api",
+  "line": 13,
+  "rule": "Please don't add a second path to the catalog \"just for this endpoint.\" If `CatalogRepo` is missing a method, add it there with a test.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "search_api",
+  "line": 17,
+  "rule": "Every filter key coming from the client is checked against `ALLOWED_FILTER_FIELDS` before it gets anywhere near the index or SQL. Unknown keys are a 400, not silently dropped.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "search_api",
+  "line": 18,
+  "rule": "Never build SQL by string formatting or f-strings, including for `ORDER BY` and column names. Values go in as bound params; sort columns are mapped through `SORT_COLUMNS` (an explicit dict).",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "sink",
+    "fns": [
+     "*query*",
+     "*sql*",
+     "*exec*"
+    ],
+    "params": "^(q|s|sql|stmt|statement|cmd|command|text|html|template|expr|line|msg|message)$|query|sql|cmd|command"
+   }
+  ]
+ },
+ {
+  "file": "search_api",
+  "line": 19,
+  "rule": "Same idea for the index: build queries with the DSL builders in `index_query.py`. Do not pass raw user text into `query_string` queries \u2014 use `multi_match`/`simple_query_string`, which don't accept the Lucene syntax users can abuse.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "search_api",
+  "line": 20,
+  "rule": "Cap the query string at 512 chars and at most 20 filter clauses per request; reject (400) rather than truncate silently.",
+  "status": "needs_contract",
+  "policies": []
+ },
+ {
+  "file": "search_api",
+  "line": 21,
+  "rule": "`page_size` max is 100. Deep pagination past 10k results uses `search_after`, never `from`.",
+  "status": "needs_contract",
+  "policies": []
+ },
+ {
+  "file": "search_api",
+  "line": 25,
+  "rule": "Raw query text is personal data in some regions. Don't log it at INFO or above. `log_query_event` hashes it \u2014 use that instead of writing your own log line.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_effect",
+    "effect": "io"
+   }
+  ]
+ },
+ {
+  "file": "search_api",
+  "line": 26,
+  "rule": "Results for logged-in users may include personalised boosts; never cache a personalised response under a shared cache key. Cache keys must include `user_segment` or skip the cache.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "search_api",
+  "line": 27,
+  "rule": "Don't return catalog fields that aren't in `PublicProductSchema` (cost price, supplier id, internal notes are in the row and must stay internal).",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "search_api",
+  "line": 31,
+  "rule": "Index timeouts fall back to the catalog-only path (`fallback_search`) and set `degraded: true` in the response. Don't turn an index timeout into a 500.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_effect",
+    "effect": "panic"
+   }
+  ]
+ },
+ {
+  "file": "search_api",
+  "line": 32,
+  "rule": "The p99 budget for `/search` is 250 ms. Anything that adds a round trip to the request path needs a note in the PR on what it costs.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "search_api",
+  "line": 33,
+  "rule": "Catalog hydration is one batched query per page (`get_products_by_ids`). An N+1 here will get flagged in review.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "search_api",
+  "line": 37,
+  "rule": "`make test` runs unit tests; `make test-integration` spins up OpenSearch + Postgres via docker compose. Both need to pass before you open a PR.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "search_api",
+  "line": 38,
+  "rule": "New filter fields need a test showing an invalid value is rejected, plus a test against the injection fixtures in `tests/fixtures/hostile_queries.txt`.",
+  "status": "needs_contract",
+  "policies": []
+ },
+ {
+  "file": "search_api",
+  "line": 39,
+  "rule": "Formatting is `ruff format` + `ruff check`; type-check with `mypy --strict search/`. Don't add `# type: ignore` without a comment saying why.",
+  "status": "enforced",
+  "policies": [
+   {
+    "kind": "no_new_trusted"
+   }
+  ]
+ },
+ {
+  "file": "search_api",
+  "line": 40,
+  "rule": "Commit messages: `search: <imperative summary>`, one logical change per commit. Link the ticket in the PR description.",
+  "status": "cannot",
+  "policies": []
+ },
+ {
+  "file": "search_api",
+  "line": 41,
+  "rule": "Ask before changing the index mapping (`mappings/products.json`) \u2014 it needs a reindex and a coordinated deploy. Same for adding a new dependency to `pyproject.toml`.",
+  "status": "cannot",
+  "policies": []
+ }
+]

@@ -84,6 +84,7 @@ def check_effects(prog: Program):
 def row(fn: Fn) -> list:
     """The function's row as a list of entries, in canonical order."""
     out = [n for n in NAMES if (fn.io if n == "io" else getattr(fn, n))]
+    out += sorted(getattr(fn, "caps", ()))
     if fn.bound_steps is not None:
         out.append(f"steps <= {show(fn.bound_steps)}")
     if fn.bound_depth is not None:
@@ -161,6 +162,12 @@ def summary(prog: Program, fn: Fn) -> dict:
             "timing and memory accesses don't depend on " + ", ".join(sorted(fn.secret)) + " (checked on the source)"
     elif fn.leak:
         d["leak"] = "may reveal secrets passed to it"
+    if fn.caps:
+        d["named"] = sorted(fn.caps)
+    if fn.labels:
+        d["labels"] = dict(fn.labels)
+    if fn.ret_label:
+        d["result_label"] = fn.ret_label
     return d
 
 
@@ -197,4 +204,18 @@ def english(prog: Program, fn: Fn) -> list:
             lines.append(f"It may reveal {names} through its timing or memory accesses (leak is in its effects).")
         else:
             lines.append(f"Its timing and memory accesses don't depend on {names}.")
+    for c in sorted(fn.caps):
+        desc = prog.effects.get(c, ("", 0))[0]
+        lines.append(f"It may do {c}" + (f" ({desc})" if desc else "") + "; its callers must list it too.")
+    for p, lab in fn.labels.items():
+        lines.append({"private": f"{p} is private: it is never printed, returned unlabeled or passed to an "
+                                 f"unlabeled parameter.",
+                      "untrusted": f"{p} is untrusted input: it reaches no clean parameter, print or unlabeled "
+                                   f"result without a validator.",
+                      "clean": f"{p} takes only clean data: never untrusted input that hasn't been validated."}[lab])
+    for w in (fn.ret_label or "").split():
+        lines.append({"private": "Its result is private.", "untrusted": "Its result is untrusted input.",
+                      "clean": "It is a validator: its result counts as clean (it must back its ensures).",
+                      "public": "It is a redactor: its result is no longer private (it must back its ensures)."
+                      }[w])
     return lines

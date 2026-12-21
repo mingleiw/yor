@@ -591,7 +591,7 @@ class FnVerifier:
             return out
         if isinstance(e, CollOp):
             c, key = sub(e.coll), sub(e.key)
-            return self.vals.insert(e.ty, c, key) if e.op == "add" else self.vals.remove(e.ty, c, key)
+            return self.vals.insert(e.ty, c, key) if e.op in ("add", "push") else self.vals.remove(e.ty, c, key)
         if isinstance(e, Index):
             arr, n = sub(e.arr)
             i = sub(e.idx)

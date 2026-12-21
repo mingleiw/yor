@@ -15,6 +15,10 @@ I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
 # raised well past what PURE_DEPTH allows; deeper recursion is reported as
 # "recursion too deep" (out of fuel), never as a Python crash.
 PURE_DEPTH = 20_000
+# Nested calls of code functions: deep enough for recursive-descent parsers
+# and tree walks over every input a spec allows (each level is a few Python
+# frames, well inside the raised recursion limit).
+CALL_DEPTH = 10_000
 if sys.getrecursionlimit() < 200_000:
     sys.setrecursionlimit(200_000)
 
@@ -141,6 +145,10 @@ def _order(k):
 
 
 def coll_op(op, c, k):
+    if op == "push":
+        out = vcopy(c)
+        out.append(vcopy(k))
+        return out
     if op == "add":
         out = YSet(c)
         out.add(k)
@@ -390,7 +398,8 @@ class TreeInterp:
                 self.memo[key] = (v, args)
                 return v
             return self._pure(fn, name, args)
-        args = [vcopy(a) for a in args]
+        # Parameters are read-only and every binding, store and push takes its own copy, so a call
+        # shares the caller's arrays instead of copying them (recursion over a large array stays cheap).
         env = {p: a for (p, _), a in zip(fn.params, args)}
         # In a function with secret parameters, run-time checks of contracts must not reveal the secret
         # through timing: quantifiers then visit every index instead of stopping at the first false one.
@@ -424,8 +433,8 @@ class TreeInterp:
 
     def _call_body(self, fn, env):
         self.depth += 1
-        if self.depth > 150:
-            raise OutOfFuel("recursion too deep")
+        if self.depth > CALL_DEPTH:
+            raise OutOfFuel(f"recursion too deep (more than {CALL_DEPTH:,} nested calls)")
         self.steps.append(0)
         self.deep.append(1)
         self.frame_fuel.append(self.fuel)
@@ -871,6 +880,25 @@ def _compile_expr(e):
 
 
 def _compile_stmt(s):
+    if isinstance(s, Assign) and isinstance(s.value, CollOp) and s.value.op == "push" \
+            and isinstance(s.value.coll, Var) and s.value.coll.name == s.name:
+        # a = push(a, x): append in place (a is this variable's own copy)
+        gk, name = _cx(s.value.key), s.name
+
+        def push_self(it, env, fn):
+            _fuel(it)
+            x = gk(it, env, fn)
+            env[name].append(vcopy(x))
+            if it.memo:
+                it.memo.clear()
+        return push_self
+    if isinstance(s, (Let, Assign)) and getattr(getattr(s.value, "ty", None), "name", None) in ("int", "i64", "bool"):
+        gv, name = _cx(s.value), s.name
+
+        def let_scalar(it, env, fn):
+            _fuel(it)
+            env[name] = gv(it, env, fn)
+        return let_scalar
     if isinstance(s, (Let, Assign)):
         gv, name = _cx(s.value), s.name
 

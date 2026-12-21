@@ -243,7 +243,7 @@ class SX:
     def coll(self, e, sub):
         if isinstance(e, CollOp):
             c, key = sub(e.coll), sub(e.key)
-            return self.vals.insert(e.ty, c, key) if e.op == "add" else self.vals.remove(e.ty, c, key)
+            return self.vals.insert(e.ty, c, key) if e.op in ("add", "push") else self.vals.remove(e.ty, c, key)
         out = self.vals.default(e.ty)
         if isinstance(e, SetLit):
             for x in e.elems:

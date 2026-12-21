@@ -56,7 +56,9 @@ HINTS = [
      "A pure fn is one expression after `=`, not a block: `pure fn f(x: int) -> int = if x < 0 then 0 else x;`. "
      "For a fold (sum, count, max) recurse on a prefix with `decreases n`."),
     (r"shadows|already (defined|declared)",
-     "yor has no shadowing: every `let` name and quantified name must be new in the function. Rename it."),
+     "yor has no shadowing: a `let` name can't be declared again while an earlier one is still in scope "
+     "(the same block or an enclosing one); quantified names must be new in the function. Rename it, or "
+     "assign the existing variable (`x = e;`)."),
     (r"parameter.*read-only|assign to parameter|can't assign",
      "Parameters are read-only: copy one into a `let` and change the copy."),
     (r"is for contracts",

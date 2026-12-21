@@ -126,8 +126,8 @@ class Parse:
         # struct names are known before parsing, so they work as types and in literals anywhere
         self.snames = {self.t[k + 1][1] for k in range(len(self.t) - 1)
                        if self.t[k][:2] == ("kw", "struct") and self.t[k + 1][0] == "id"}
-        # add and remove are builtins unless the program defines a function of that name
-        self.builtins = {"add", "remove"} - {self.t[k + 1][1] for k in range(len(self.t) - 1)
+        # add, remove and push are builtins unless the program defines a function of that name
+        self.builtins = {"add", "remove", "push"} - {self.t[k + 1][1] for k in range(len(self.t) - 1)
                                              if self.t[k][:2] == ("kw", "fn")}
 
     def peek(self, k=0):
@@ -1041,6 +1041,11 @@ class VCGen:
             if k not in ("int", "i64", "bool"):
                 raise Reject(f"line {e[1]}: a map or set key is int, i64 or bool, not {show_ty(k)}")
             return ("set", k) if e[2] == "set" else ("map", k, self.join(e[4], t, extra, e[1], "values"))
+        if tag == "push":
+            a = self.ty(e[2], t, extra)
+            if not is_arr(a):
+                raise Reject(f"line {e[1]}: push takes an array first")
+            return a
         if tag in ("add", "remove"):
             c = self.ty(e[2], t, extra)
             if not is_coll(c) or (tag == "add" and c[0] != "set"):
@@ -1368,6 +1373,8 @@ class VCGen:
             return self.colllit(e, ty, st, mode, extra)
         if is_coll(ty) and e[0] in ("add", "remove"):
             return self.fit(self.addrem(e, st, mode, extra, ty), ty, e[1])
+        if is_arr(ty) and e[0] == "push":
+            return self.fit(self.push(e, st, mode, extra, ty), ty, e[1])
         return self.fit(self.ev(e, st, mode, None, extra), ty, e[1])
 
     def arrlit(self, e, ty, st, mode, extra):
@@ -1404,6 +1411,15 @@ class VCGen:
                 v = self.pack(self.val(vals[j], st, mode, ty[2], extra), ty[2], line)
             c = self.insert(c, k, v)
         return c
+
+    def push(self, e, st, mode, extra, ty=None):
+        """push(a, x): a with x stored at index len(a), length len(a) + 1."""
+        line = e[1]
+        a = self.ev(e[2], st, mode, None, extra) if ty is None else self.val(e[2], st, mode, ty, extra)
+        if not isinstance(a, Arr):
+            raise Reject(f"line {line}: push takes an array first")
+        x = self.pack(self.val(e[3], st, mode, a.elem, extra), a.elem, line)
+        return Arr(f"(store {a[0]} {a[1]} {x})", f"(+ {a[1]} 1)", a.elem)
 
     def addrem(self, e, st, mode, extra, ty=None):
         """add(s, x) and remove(c, k)."""
@@ -1560,6 +1576,8 @@ class VCGen:
             return self.colllit(e, self.ty(e, st.types, extra), st, mode, extra)
         if tag in ("add", "remove"):
             return self.addrem(e, st, mode, extra)
+        if tag == "push":
+            return self.push(e, st, mode, extra)
         if tag == "call":
             return self.call(e, st, mode, extra)
         raise Reject(f"line {line}: cannot verify {tag}")

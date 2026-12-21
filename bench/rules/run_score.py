@@ -13,7 +13,7 @@ for cond in sorted(os.listdir(root)):
             out = os.path.join(root, "scores", f"{cond}-{arm}-{pid}.json")
             if os.path.exists(out) or not os.path.exists(os.path.join(d, "report.md")):
                 continue
-            R = H.score(setname, pid, arm, d, post=(cond == "edit"))
+            R = H.score(setname, pid, arm, d, post={"edit": "edit", "session": "session"}.get(cond, False))
             R["cond"] = cond
             json.dump(R, open(out, "w"), indent=1)
             if quiet:

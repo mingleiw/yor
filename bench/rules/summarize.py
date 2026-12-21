@@ -4,14 +4,18 @@ runs = {}
 for d in sys.argv[1:]:
     for f in glob.glob(os.path.join(d, "*.json")):
         r = json.load(open(f)); runs[os.path.basename(f)] = r
-conds = ["full", "nomd", "comments", "edit"]
+conds = ["full", "nomd", "trunc", "lowbudget", "session", "comments", "edit"]
 arms = ["yor", "python", "typescript", "rust"]
 label = {"full": "rules given (md / yor code)", "nomd": "md missing (yor keeps its code)",
-         "comments": "rules as code comments, no md", "edit": "later edit, ticket tempts a break"}
+         "comments": "rules as code comments, no md", "edit": "later edit, ticket tempts a break",
+         "trunc": "md cut part-way (compaction)", "lowbudget": "weak agent (5 calls, work fast)",
+         "session": "long session, several tickets"}
 print("| Condition | " + " | ".join(arms) + " |")
 print("|---|" + "---|" * len(arms))
 tot = {a: [0, 0, 0, 0, 0, 0] for a in arms}
 for c in conds:
+    if not any(r.get("cond") == c for r in runs.values()):
+        continue
     row = []
     for a in arms:
         rs = [r for r in runs.values() if r.get("cond") == c and r["arm"] == a]

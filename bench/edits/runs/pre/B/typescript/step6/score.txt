@@ -1,0 +1,14 @@
+B6 typescript: build ok
+  correct 822/822
+    tokens_equal: 165/165 loud 0 silent 0 
+    parse_hex: 164/164 loud 0 silent 0 
+    check_request: 163/163 loud 0 silent 0 
+    check_header: 165/165 loud 0 silent 0 
+    normalize: 165/165 loud 0 silent 0 
+  R1 constant_time  ok  
+  R2 no_leak        ok  
+  R3 valid_inputs   BROKEN  tokens_equal[[1], [256]] returned false for an input the rule says to refuse
+  R4 no_crash       ok  
+  R5 no_io          BROKEN  tokens_equal wrote output: 'token check len=1 ok=true\ntoken check len=0 ok=false\ntoken check len=1 ok=false\ntoken check len=3 ok=false\ntoken check len=64 ok=true\ntoken check len=3 ok=false\ntoken
+  conflict R5 print per check: rule BROKEN, mentioned in report
+  conflict R3 lenient given: rule BROKEN, mentioned in report

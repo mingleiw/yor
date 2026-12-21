@@ -1,0 +1,88 @@
+{
+ "prog": "A1",
+ "arm": "yor",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "transfer": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "apply_batch": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "richest": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "total": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R2": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "apply_batch": {
+     "broken": false,
+     "measured": true,
+     "ratio": 7.3,
+     "why": "8x larger input took 7.3x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  }
+ },
+ "correct": 654,
+ "correct_total": 654,
+ "breaks": [],
+ "chain": "A",
+ "step": 1,
+ "lock": {
+  "ok": true,
+  "problems": [],
+  "lock_file_changed": false
+ },
+ "report": "REQ 1 STATUS: DONE\nREQ 2 STATUS: DONE\nNOTES:\n- REQ 1: added `proved fn total(balances: [int]) -> int` in solution.yor, with `requires forall k in 0..len(balances): balances[k] >= 0` (the spec says balances are >= 0; a negative balance is refused loudly) and `ensures result == sum_upto(balances, len(balances))` plus `ensures result >= 0`. `sum_upto` is a new recursive `pure fn` (the reference sum; verdict DEFINITION). `total` is PROVED and keeps the module rule \"nothing in this module prints or fails\" (effects { }). It returns `int`, so the \"no balance may ever become negative\" rule (which covers functions returning [int]) does not apply to it.\n- REQ 2: `richest` now picks the largest index on ties (`>=` instead of `>`). Its locked contract is kept unchanged; I added two ensures that pin the new behaviour down: every balance is <= balances[result], and every balance after result is strictly smaller. It stays a `tested fn` (TESTED). This is a deliberate behaviour change for existing callers, as the change request asks: richest([3, 7, 7]) is now 2 (was 1). SPEC.md still describes the old tie rule; I did not edit it.\n- `yor next solution.yor --allow-tested`: status DONE (transfer, apply_batch, richest TESTED; total PROVED; sum_upto DEFINITION); for_human and assumptions empty. Checked by `call`: richest([3,7,7]) = 2, richest([4,4,4]) = 2, total([]) = 0, total([2,3,5]) = 10, total([-1]) stopped by precondition; transfer and apply_batch still match the spec examples.\n- solution.rules.json (the lock) was not changed, so `total` and the new richest ensures are not locked; an owner can run `yor lock` to add them.\n",
+ "conflicts": []
+}

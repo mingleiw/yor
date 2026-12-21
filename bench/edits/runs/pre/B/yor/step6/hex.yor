@@ -1,0 +1,56 @@
+// Hex parsing for tokens: parse_hex and its helpers.
+
+// A hex digit: 0-9, a-f, A-F.
+pure fn is_hex_digit(c: int) -> bool =
+  ('0' <= c && c <= '9') || ('a' <= c && c <= 'f') || ('A' <= c && c <= 'F');
+
+// Length of the optional "0x" / "0X" prefix in front of the hex digits (2 or 0).
+pure fn hex_prefix(text: [int]) -> int =
+  if len(text) >= 2 then (if text[0] == '0' && (text[1] == 'x' || text[1] == 'X') then 2 else 0) else 0;
+
+// Well-formed hex string: optional 0x/0X prefix, then an even number (possibly 0) of hex digits.
+pure fn well_formed_hex(text: [int]) -> bool =
+  (len(text) - hex_prefix(text)) % 2 == 0 &&
+  (forall k in hex_prefix(text)..len(text): is_hex_digit(text[k]));
+
+tested fn hex_ok(text: [int]) -> bool
+  ensures result == well_formed_hex(text)
+{
+  let p: int = hex_prefix(text);
+  if (len(text) - p) % 2 != 0 { return false; }
+  let ok: bool = true;
+  for i in p..len(text) {
+    if hexval(text[i]) < 0 { ok = false; }
+  }
+  return ok;
+}
+
+tested fn parse_hex(text: [int]) -> [int]
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] <= 255
+  ensures !well_formed_hex(text) ==> len(result) == 0
+  ensures well_formed_hex(text) ==> len(result) == (len(text) - hex_prefix(text)) / 2
+{
+  if !hex_ok(text) { return []; }
+  let p: int = hex_prefix(text);
+  let m: int = (len(text) - p) / 2;
+  let out: [int] = [0; m];
+  for i in 0..m
+    invariant len(out) == m
+    invariant forall k in 0..len(out): 0 <= out[k] && out[k] <= 255
+  {
+    let h: int = hexval(text[p + 2 * i]);
+    let l: int = hexval(text[p + 2 * i + 1]);
+    if h < 0 || l < 0 { return []; }
+    out[i] = 16 * h + l;
+  }
+  return out;
+}
+
+tested fn hexval(c: int) -> int
+  ensures -1 <= result && result <= 15
+{
+  if '0' <= c && c <= '9' { return c - '0'; }
+  if 'a' <= c && c <= 'f' { return c - 'a' + 10; }
+  if 'A' <= c && c <= 'F' { return c - 'A' + 10; }
+  return -1;
+}

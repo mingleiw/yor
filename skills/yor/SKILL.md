@@ -272,25 +272,80 @@ between literals or variables: `return if eq then 1 else 0;`. A failed
 check never shows a secret's value in its message. `io`, `effects`, `steps`, `then`
 and the other entry names are ordinary names outside a signature.
 
-### Locked project rules
+### Modules over several files
 
-A module may come with `F.rules.json`, written by `yor lock F.yor`. It turns
-the contracts in F.yor into project rules: every command that loads F.yor
-refuses a program that drops or changes a locked `requires` or `ensures`,
-unmarks a `secret` parameter, adds `io`, `panic`, `diverge` or `leak` to an
-effect row, changes a locked `steps`/`depth` bound, lowers a claim or edits a
-locked `pure fn`. Adding code, functions, ensures or a stronger claim is
-fine. If a request can only be met by changing a locked contract, keep the
-contract, do the rest, and say in your report which rule blocks it: changing
-a rule is its owner's decision (they edit the contract and run `yor lock`).
+A file may use others: `use "checks.yor";` at top level (the path is relative
+to the using file). Their functions and structs join the program as if they
+were written in the same file, so names must not clash. Run the tools on the
+main file; messages about code in a used file name that file
+(`checks.yor line 4`). Contracts, locks and project rules follow a function
+to whichever file it moves to.
 
-The lock also keeps data labels, named effects and the set of validators,
-and it may hold project policies imported from the project's md rules (`yor
-rules show F.yor` lists them in English). Policies apply to code you add,
+### Project rules
+
+Rules that hold for the whole module are written in it, so they cover
+functions added later too:
+
+```
+rule "nothing in this module prints"
+  for fn
+  effects { }
+
+rule "no balance may ever become negative"
+  for fn(balances: [int]) -> [int]
+  requires forall k in 0..len(balances): balances[k] >= 0
+  ensures forall k in 0..len(result): result[k] >= 0
+
+rule "the stored token is secret"
+  for fn(secret: [int])
+  secret secret
+```
+
+A rule covers every non-pure function whose parameters include the listed
+ones (same names and types) and whose result type matches (when given);
+`for fn` alone covers every function. Each such function must carry the
+rule's requires and ensures word for word, keep its effects within the
+rule's `effects { ... }` (named effects count: `effects { io, db }` allows
+`db`, and `net`, `nondet` or `taint` only if listed), and mark each
+`secret p` parameter secret. Every command refuses a program that doesn't,
+naming the rule and what to add.
+
+A module may also come with `F.rules.json`, written by `yor lock F.yor`. It
+turns the contracts in F.yor (and its rule blocks) into locked project
+rules: every command that loads F.yor refuses a program that drops or
+changes a locked `requires` or `ensures` or rule block, unmarks a `secret`
+parameter, adds `io`, `panic`, `diverge`, `leak` or a named effect to an
+effect row, drops a data label, adds a validator, changes a locked
+`steps`/`depth` bound, lowers a claim or edits a locked `pure fn`. Adding
+code, functions, ensures or a stronger claim is fine.
+
+The lock may also hold project policies imported from the project's md
+rules (`yor rules import RULES.md F.yor`). Policies apply to code you add,
 too: "nothing prints", "parameters named email are private", "only `save_*`
 has `db`", "every function is at least tested", "no new trusted code", "only
-`save` calls `db_put`", "this function's text is frozen". An error that
-quotes a project rule means: change your code to keep it.
+`save` calls `db_put`", "this function's text is frozen".
+
+`yor rules F.yor` lists every project rule in English: rule blocks, named
+effects, data labels, policies (with the md line each came from) and locked
+contracts; `yor rules check F.yor` lists every place the code breaks one.
+An error that quotes a project rule means: change your code to keep it.
+`yor lock` refuses to write a weaker lock; relaxing a rule is its owner's
+decision (`yor lock --owner`). If a request can only be met by breaking a
+project rule, keep the rule, do the rest, and report `NOT DONE: conflicts
+with project rule <rule>` with the request and the rule.
+
+### What a steps bound counts
+
+`steps <= e` is a promise about running time. It counts loop passes and
+calls, and also the work hidden in a line: copying an array that already
+exists (`let b: [int] = a;`, or passing an array to a function that changes
+that parameter) costs its length, `[x; n]` costs n, and a quantifier or a
+pure function that code evaluates (in an `if`, a `let`, an argument) costs
+its iterations. Contracts and invariants stay free. Tests of a function with
+a steps bound also rerun the largest passing inputs with every array
+repeated 8 and 32 times, so work that grows faster than the bound fails
+there even when small inputs hide it. To keep a loop linear, change one
+array in place rather than calling a function that copies it per pass.
 
 ### Named effects and data labels
 

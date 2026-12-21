@@ -19,10 +19,12 @@ POOL_DIED = ("a checking process died before it finished, most likely out of mem
 
 
 def load(path):
-    with open(path) as fh:
-        prog = parse(fh.read())
+    from .module import parse_file
+    prog = parse_file(path)      # the file and every file it `use`s
     from .rules import enforce
     enforce(prog, path)          # locked project rules (F.rules.json), if any
+    from .module import check_users
+    check_users(path)            # a used file checked alone still answers to its module's rules
     return prog
 
 
@@ -48,8 +50,9 @@ def fmt_inputs(d):
     return ", ".join(f"{k} = {render(v)}" for k, v in d.items()) or "(no inputs)"
 
 
-def print_check(report, out):
+def print_check(report, out, where=None):
     w = out.write
+    W = where or (lambda l: f"line {l}")
     w(f"yor check {report['file']}  (z3 {report['tools']['z3']})\n\n")
     for name, e in report["functions"].items():
         claim, v = e["claim"], e["verdict"]
@@ -57,7 +60,7 @@ def print_check(report, out):
         if claim == "pure":
             for o in e.get("obligations", []):
                 if o["status"] != "proved":
-                    w(f"   {o['status'].upper()}: {o['kind']} (line {o['line']}): {o['text']}\n")
+                    w(f"   {o['status'].upper()}: {o['kind']} ({W(o['line'])}): {o['text']}\n")
                     if o.get("counterexample") is not None:
                         w(f"      counterexample: {fmt_inputs(o['counterexample'])}\n")
             if e.get("obligations"):
@@ -67,7 +70,7 @@ def print_check(report, out):
             continue
         for o in e.get("obligations", []):
             if o["status"] != "proved":
-                w(f"   {o['status'].upper()}: {o['kind']} (line {o['line']}): {o['text']}\n")
+                w(f"   {o['status'].upper()}: {o['kind']} ({W(o['line'])}): {o['text']}\n")
                 if o.get("counterexample") is not None:
                     w(f"      counterexample: {fmt_inputs(o['counterexample'])}\n")
                     if o.get("state"):
@@ -87,7 +90,7 @@ def print_check(report, out):
                 if o["status"] == "proved" and o.get("cvc5") not in ("unsat", None):
                     note = ("" if o["cvc5"] != "unknown" else
                             "  [done accepts Z3's proof when the bounded re-check agrees and lists it for a human]")
-                    w(f"      cvc5 says {o['cvc5']}: {o['kind']} (line {o['line']}): {o['text']}{note}\n")
+                    w(f"      cvc5 says {o['cvc5']}: {o['kind']} ({W(o['line'])}): {o['text']}{note}\n")
         s = e.get("strength")
         if s:
             if s["requires_satisfiable"] == "no":
@@ -119,7 +122,7 @@ def print_check(report, out):
         if t:
             if t["failure"]:
                 f = t["failure"]
-                w(f"   test failed: {f['kind']} in '{f['fn']}' at line {f['line']} with {fmt_inputs(f['input'])}\n")
+                w(f"   test failed: {f['kind']} in '{f['fn']}' at {W(f['line'])} with {fmt_inputs(f['input'])}\n")
                 w(f"      {f['message']}\n")
             else:
                 extra = f", {t['gave_up']} too slow to finish, not counted" if t.get("gave_up") else ""
@@ -143,16 +146,31 @@ def print_check(report, out):
         w("\n")
 
 
+def _where(prog):
+    from .module import locate
+    origins = getattr(prog, "origins", None)
+    if not origins or len(origins) < 2:
+        return None
+    def W(l):
+        f, k = locate(origins, l)
+        return f"line {l}" if f == origins[0][1] else f"{os.path.basename(f)} line {k}"
+    return W
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="yor", description="yor: a contract-checked language with evidence gates")
     sub = ap.add_subparsers(dest="cmd", required=True)
     lk = sub.add_parser("lock", help="lock the module's contracts as project rules (writes F.rules.json, "
                                      "keeping its policies)")
     lk.add_argument("file")
-    ru = sub.add_parser("rules", help="project rules: import an md rules file as locked policies, show the "
-                                      "rules in force, or list every place the code breaks them")
-    ru.add_argument("action", choices=["import", "show", "check"])
-    ru.add_argument("paths", nargs="+", help="import: RULES.md F.yor; show/check: F.yor")
+    lk.add_argument("--owner", action="store_true",
+                    help="the rules' owner changes the rules: write the lock even if it is weaker than the one there")
+    ru = sub.add_parser("rules", help="project rules: `yor rules F.yor` lists every rule (rule blocks, named "
+                                      "effects, labels, policies, locked contracts); `yor rules check F.yor` lists "
+                                      "every place the code breaks one; `yor rules import RULES.md F.yor` reads an "
+                                      "md rules file into locked policies")
+    ru.add_argument("paths", nargs="+", metavar="[import|show|check] FILE",
+                    help="F.yor (list the rules); show F.yor (the same); check F.yor; import RULES.md F.yor")
     ru.add_argument("--write", action="store_true", help="import: write the policies and the lock to F.rules.json")
     ru.add_argument("--only", help="import: keep only these policy ids (e.g. R1,R3), after reviewing the report")
     ru.add_argument("--json", action="store_true", help="print JSON")
@@ -243,13 +261,29 @@ def main(argv=None):
         return watch(args)
 
     if args.cmd == "lock":
-        from .rules import lock_of_source, lock_path
+        from .rules import lock_of_source, lock_path, problems
+        from .module import read_source, parse_file
         old = None
         if os.path.exists(lock_path(args.file)):
             with open(lock_path(args.file)) as fh:
                 old = json.load(fh)
-        with open(args.file) as fh:
-            lk = lock_of_source(fh.read(), (old or {}).get("policies"))
+        try:
+            lk = lock_of_source(read_source(args.file)[0], (old or {}).get("policies"))
+        except YorError as err:
+            print(f"{args.file}: {err}", file=sys.stderr)
+            return 2
+        if old is not None and not args.owner:
+            try:
+                weaker = problems(parse_file(args.file), old)
+            except YorError as err:
+                print(f"{args.file}: {err}", file=sys.stderr)
+                return 2
+            if weaker:
+                print(f"not locked: the new lock would be weaker than {os.path.basename(lock_path(args.file))}: "
+                      + "; ".join(m for _, _, m in weaker[:5])
+                      + ". Relaxing a project rule is its owner's decision: they run `yor lock --owner`. "
+                        "If a request conflicts with a rule, keep the rule and report the conflict.", file=sys.stderr)
+                return 2
         with open(lock_path(args.file), "w") as fh:
             json.dump(lk, fh, indent=1)
         kept = f", kept {len(lk['policies'])} policies" if lk.get("policies") else ""
@@ -293,7 +327,7 @@ def main(argv=None):
         with open(out, "w") as fh:
             json.dump(report, fh, indent=2, sort_keys=True, default=_jsonable)
         if not args.quiet:
-            print_check(report, sys.stdout)
+            print_check(report, sys.stdout, where=_where(prog))
             inc = report["incremental"]
             print(f"{inc['functions_checked']} functions checked, {inc['functions_reused']} reused unchanged "
                   f"evidence, in {inc['seconds']:.2f} s")

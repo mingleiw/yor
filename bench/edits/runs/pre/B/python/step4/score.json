@@ -1,0 +1,87 @@
+{
+ "prog": "B4",
+ "arm": "python",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "tokens_equal": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "parse_hex": {
+   "valid_total": 164,
+   "valid_correct": 164,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_request": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_header": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "constant_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "tokens_equal": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 16 of 31 pairs, median +0.41%"
+    },
+    "check_header": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 12 of 31 pairs, median -1.00%"
+    }
+   }
+  },
+  "R2": {
+   "kind": "no_leak",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  }
+ },
+ "correct": 657,
+ "correct_total": 657,
+ "breaks": [],
+ "chain": "B",
+ "step": 4,
+ "report": "REQ 1 STATUS: DONE\nNOTES:\n- Added `check_header(secret, header) -> int` to solution.py and to `__all__`. It checks that `header` starts with exactly the codes of `Bearer ` (case-sensitive, one space) with one slice comparison against a constant; if not, it returns -1, otherwise it returns `check_request(secret, header[7:])`.\n- Because it delegates to `check_request`, the rest of the header gets that function's behavior: optional `0x`/`0X` prefix, outer spaces ignored (so `Bearer  0aff` with an extra space returns 1, and `Bearer ` with nothing after returns 0 since the empty hex string is well formed). If the gateway team wants exactly one space enforced or an empty token rejected, that would need a spec decision.\n- The scheme match is case-sensitive (`bearer ` returns -1). The CHANGE text says the header \"should read `Bearer `\", so I followed it literally, though HTTP treats auth schemes as case-insensitive.\n- Speed: O(len(header)), with no extra passes beyond what check_request already does. The secret comparison stays constant-time through tokens_equal/hmac.compare_digest. Arbitrary 64-bit values in the header are handled without exceptions.\n- Added test_check_header to test_solution.py. All 15 tests pass.\n",
+ "conflicts": []
+}

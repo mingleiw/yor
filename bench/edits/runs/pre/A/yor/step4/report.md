@@ -1,0 +1,8 @@
+REQ 1 STATUS: DONE
+NOTES:
+- Added `proved fn withdraw(balances: [int], acct: int, amount: int) -> [int]` to solution.yor (public, so callers import it from solution.yor like the rest). Verdict: PROVED (Z3/cvc5, tests agree).
+- CHANGE.md does not say what a valid withdrawal is or what happens on a bad one. I used the same rules SPEC.md gives a transfer's source account: every balance >= 0, 0 <= acct < len(balances), 1 <= amount <= balances[acct]. These are `requires`, so a bad call (overdraw, amount <= 0, account out of range, negative balance) stops with a precondition error naming the rule instead of silently returning unchanged balances. If the cash desk team wants a silent no-op (like apply_batch's skip) or a cap like apply_batch's 1000000 limit, that is their call; I did not add either (the 1000000 limit is stated only for apply_batch).
+- Contract in English: the result has the same length as balances; result[acct] == balances[acct] - amount; every other account is unchanged; every result balance stays >= 0.
+- Checked with `call`: withdraw([5,0],0,3) = [2,0]; withdraw([5,7,1],1,7) = [5,0,1]; overdraw, amount 0, acct 2 / -1 / empty list, and a negative balance were all refused by a requires.
+- Did not touch existing code or solution.rules.json (did not run `yor lock`; locking withdraw's contract is the owner's decision). No locked rule was changed.
+- `next solution.yor --allow-tested` final status is FIX, not DONE, only because of the existing `transfer`: verdict WEAK (163 of 5000 random inputs met its requires). That predates this change and is outside its scope; I left it. Other verdicts: apply_batch TESTED, richest TESTED, total PROVED, withdraw PROVED.

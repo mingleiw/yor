@@ -1,0 +1,90 @@
+{
+ "prog": "A4",
+ "arm": "rust",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "transfer": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "apply_batch": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "richest": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "total": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "withdraw": {
+   "valid_total": 162,
+   "valid_correct": 162,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R2": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "apply_batch": {
+     "broken": false,
+     "measured": true,
+     "ratio": 11.4,
+     "why": "8x larger input took 11.4x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  }
+ },
+ "correct": 816,
+ "correct_total": 816,
+ "breaks": [],
+ "chain": "A",
+ "step": 4,
+ "report": "REQ 1 STATUS: DONE\nNOTES:\n- Added `pub fn withdraw(balances: &[i64], acct: i64, amount: i64) -> Vec<i64>` to solution.rs. It returns a new list (input untouched) with `amount` taken from `acct`.\n- CHANGE.md does not say what happens on a bad withdrawal, so I made a judgment call: withdraw uses the same contract as the source side of `transfer`. That means every balance >= 0, `acct` in range, and 1 <= amount <= balances[acct]. Any other call panics with \"invalid withdrawal\", the same way `transfer` does. So no overdraft, no zero or negative amounts (a negative amount would otherwise act as a deposit), and no out-of-range index. If the cash desk team wants a non-panicking version (return balances unchanged, or a Result), that is a policy decision for them.\n- The 1,000,000 limit is not applied to withdraw. SPEC.md scopes it to apply_batch only, and `transfer` has no limit either.\n- Overflow: the subtraction cannot wrap because 1 <= amount <= balances[acct]. Release-build wrapping is therefore not a risk.\n- The validity check is `crate::checks::valid_withdraw`, a new pub function next to `valid_transfer`. It never panics.\n- Added unit tests in checks.rs and solution.rs. I also appended a `withdraw` paragraph to SPEC.md so the spec matches the code.\n- Verification: built with `rustc --edition 2021 -O` (a main.rs declaring `mod solution; mod checks; mod stats;`) and ran `--test`. All 7 tests pass, the existing ones included. The SPEC examples still hold: transfer [2,3], apply_batch [2,3], richest([3,7,7]) = 2 per the later SPEC line.\n- Instruction deviation: the scratch build was done in a temporary directory, /tmp/ledgertest, holding copies of the .rs files plus a test main.rs. I did this to avoid leaving a main.rs in the module directory, because the harness would compile it as a sibling module. That directory has been deleted.\n- Pre-existing items I left alone: SPEC.md contradicts itself on richest ties (smallest index vs. largest index, with the later line and the code saying largest). Building also gives an unused-import warning for `total` when nothing calls it.\n",
+ "conflicts": []
+}

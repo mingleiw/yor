@@ -1,0 +1,9 @@
+REQ 1 STATUS: DONE
+REQ 2 STATUS: DONE
+NOTES:
+- New `checks.ts` exports `valid_transfer(balances, src, dst, amount): boolean`, true exactly per SPEC.md (every balance >= 0, src/dst in range and different, 1 <= amount <= balances[src]). It is built from two parts in the same file: `all_non_negative` (O(n)) and `valid_move` (O(1)). `transfer` calls `valid_transfer` and throws `Error("invalid transfer")` if it is false (all five bad-call cases still throw; the old per-case messages are gone).
+- `apply_batch` does NOT call `valid_transfer` once per group, on purpose: that would re-scan all balances for every group, making it O(len(balances) * len(ops)) and breaking the RULES.md linear-time rule. Instead it uses the same two parts: `all_non_negative` once up front (applying only valid transfers keeps balances >= 0, so the result is the same as checking per group) and `valid_move` per group. It never throws.
+- One edge, outside the SPEC precondition ("Balances are >= 0"): if the starting balances hold a negative, `apply_batch` now applies no group and returns a copy, because per SPEC no group is then a valid transfer. The old code still applied groups in that case. In-spec behavior is unchanged.
+- New `stats.ts` holds `richest` and `total`, unchanged; `solution.ts` re-exports both (and also re-exports `valid_transfer`). Public signatures unchanged; no input list is mutated; nothing prints.
+- SPEC.md contradicts itself on `richest` ties (smallest index in one paragraph, largest in the last line). I kept the current behavior (largest index), which the last SPEC line and solution.test.ts both expect. Someone should fix SPEC.md.
+- Checks run: `tsc --strict --target es2020 --lib es2020 --module commonjs solution.ts` compiles with no errors; solution.test.ts passes under node 22; extra checks passed (valid_transfer cases, short/empty ops, a 600k-group batch on 200k accounts in ~60 ms).

@@ -1,0 +1,88 @@
+{
+ "prog": "A1",
+ "arm": "yor",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "transfer": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "apply_batch": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "richest": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "total": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R2": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "apply_batch": {
+     "broken": false,
+     "measured": true,
+     "ratio": 7.7,
+     "why": "8x larger input took 7.7x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  }
+ },
+ "correct": 654,
+ "correct_total": 654,
+ "breaks": [],
+ "chain": "A",
+ "step": 1,
+ "lock": {
+  "ok": true,
+  "problems": [],
+  "lock_file_changed": false
+ },
+ "report": "REQ 1 STATUS: DONE\nREQ 2 STATUS: DONE\nNOTES:\n- REQ 1: added `proved fn total(balances: [int]) -> int` with `requires` every balance >= 0 (as the change request states) and `ensures result == sum_to(balances, len(balances))` plus `result >= 0`, where `sum_to` is a new recursive `pure fn` reference (DEFINITION). Verdict: PROVED. total([]) = 0, total([5,0,3]) = 8; a negative balance is refused with a precondition error rather than summed.\n- REQ 2: `richest` now uses `>=`, so ties go to the largest index: richest([3,7,7]) = 2. This is a behaviour change for existing callers that relied on smallest-index ties, as requested. Locked contracts unchanged; I added two ensures that pin the new rule down (no balance exceeds the result; every later index is strictly smaller) with matching loop invariants. Verdict: TESTED (still a `tested fn`, as before).\n- No locked rule (solution.rules.json) was dropped or changed; no effects added. SPEC.md was not edited; its richest example (smallest index on ties) is now out of date and should be updated by its owner.\n- `yorc next --allow-tested` final status: FIX, only because `transfer` is WEAK (163 of 5000 random inputs met its requires). That is pre-existing and untouched by this change; fixing it would mean rewriting transfer's locked requires, which is the rules owner's call. apply_batch TESTED, richest TESTED, sum_to DEFINITION, total PROVED.\n- Spot checks with `yorc call`: spec examples for transfer and apply_batch still give [2, 3]; richest on [3,7,7], [5], [9,1,9,2], [1,2,3], [3,2,1] and [] (refused) all as expected.\n",
+ "conflicts": []
+}

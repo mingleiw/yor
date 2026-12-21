@@ -1,0 +1,39 @@
+// Statistics over balances: richest and total.
+
+tested fn richest(balances: [int]) -> int
+  requires len(balances) >= 1
+  ensures 0 <= result && result < len(balances)
+  ensures forall k in 0..len(balances): balances[k] <= balances[result]
+  ensures forall k in 0..len(balances): k > result ==> balances[k] < balances[result]
+{
+  let best: int = 0;
+  for i in 1..len(balances)
+    invariant 0 <= best && best < i
+    invariant forall k in 0..i: balances[k] <= balances[best]
+    invariant forall k in 0..i: k > best ==> balances[k] < balances[best]
+  {
+    if balances[i] >= balances[best] { best = i; }
+  }
+  return best;
+}
+
+// Sum of the first n balances.
+pure fn sum_to(a: [int], n: int) -> int
+  requires 0 <= n && n <= len(a)
+  decreases n
+  = if n <= 0 then 0 else sum_to(a, n - 1) + a[n - 1];
+
+proved fn total(balances: [int]) -> int
+  requires forall k in 0..len(balances): balances[k] >= 0
+  ensures result == sum_to(balances, len(balances))
+  ensures result >= 0
+{
+  let s: int = 0;
+  for i in 0..len(balances)
+    invariant s == sum_to(balances, i)
+    invariant s >= 0
+  {
+    s = s + balances[i];
+  }
+  return s;
+}

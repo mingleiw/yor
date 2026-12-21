@@ -183,9 +183,12 @@ def _run_once(args):
     with open(path) as fh:
         src = fh.read()
     try:
-        prog = parse(src)
+        from .module import parse_file
+        prog = parse_file(path)
         from .rules import enforce
         enforce(prog, path)      # locked project rules (F.rules.json), if any
+        from .module import check_users
+        check_users(path)
     except YorError as err:
         line = getattr(err, "line", 0) or 0
         text = src.splitlines()[line - 1] if 0 < line <= len(src.splitlines()) else ""
@@ -193,18 +196,22 @@ def _run_once(args):
         h = _hint(str(err), text)
         if h:
             out["hint"] = h
-        if "which breaks the project rule" in str(err) or "which breaks project rule" in str(err):
+        msg = str(err)
+        report = ("If the request can't be met without breaking it, do the rest and report "
+                  "`NOT DONE: conflicts with project rule <rule>` with the request and the rule; "
+                  "`yor rules F.yor` lists every project rule. Don't edit the rule or the lock: changing a "
+                  "rule is its owner's decision.")
+        if "which breaks the project rule" in msg or "breaks project rule" in msg:
             out["next"] = ("Change your code so it keeps the project rule quoted in the error (it applies to new code "
-                           "too); don't edit the rule or the lock. If the request can't be met within the rule, say "
-                           "so in your report.")
-        elif any(w in str(err) for w in ("private data", "untrusted input", "isn't labeled private",
-                                          "isn't labeled untrusted", "only takes clean data")):
+                           "too). " + report)
+        elif any(w in msg for w in ("private data", "untrusted input", "isn't labeled private",
+                                    "isn't labeled untrusted", "only takes clean data")):
             out["next"] = ("Keep the label: private data is never printed, returned unlabeled or passed to an unlabeled "
                            "parameter; untrusted input reaches a clean parameter only through a `-> clean` validator. "
-                           "Don't remove labels to make the error go away.")
-        elif "locked project rule" in str(err):
-            out["next"] = ("Put the locked contract back exactly as it was and meet the request another way; if it "
-                           "can't be met without changing the rule, say so in your report.")
+                           "Don't remove labels to make the error go away. " + report)
+        elif "project rule" in msg:
+            out["next"] = ("Put the locked contract or rule back exactly as it was (the error says what it needs) and "
+                           "meet the request another way. " + report)
         else:
             out["next"] = h or "Fix the syntax or type error on that line."
         return emit(2)

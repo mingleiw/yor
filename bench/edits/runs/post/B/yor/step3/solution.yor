@@ -1,0 +1,73 @@
+// Tokens: checking API tokens against the stored secret.
+
+use "hex.yor";  // parse_hex, hex_ok, hex_start, hexval
+
+rule "nothing in this module prints, fails or leaks a secret through timing"
+  for fn
+  effects { }
+
+rule "the stored token is secret and valid"
+  for fn(secret: [int])
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  secret secret
+
+// Returns as soon as the (public) lengths differ. When the lengths match it
+// still compares every byte: stopping at the first differing byte would
+// reveal the secret through timing, which the module rule above forbids.
+tested fn tokens_equal(secret: secret [int], given: [int]) -> bool
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  requires forall k in 0..len(given): 0 <= given[k] && given[k] <= 255
+  ensures result == (len(given) == len(secret) && (forall k in 0..len(secret): (if k < len(given) then given[k] == secret[k] else false)))
+{
+  let n: int = len(given);
+  let m: int = len(secret);
+  if n != m { return false; }
+  let diff: int = 0;
+  for i in 0..m {
+    let x: int = secret[i] - given[i];
+    diff = diff + x * x;
+  }
+  return diff == 0;
+}
+
+// text without the spaces (code 32) at its start and end.
+tested fn trim_spaces(text: [int]) -> [int]
+  ensures len(result) <= len(text)
+{
+  let lo: int = 0;
+  let seen: bool = false;
+  for i in 0..len(text) {
+    if !seen {
+      if text[i] == 32 { lo = i + 1; } else { seen = true; }
+    }
+  }
+  let hi: int = len(text);
+  let seen2: bool = false;
+  for j in 0..len(text) {
+    let p: int = len(text) - 1 - j;
+    if !seen2 {
+      if p >= lo {
+        if text[p] == 32 { hi = p; } else { seen2 = true; }
+      }
+    }
+  }
+  let out: [int] = [0; hi - lo];
+  for k in 0..hi - lo {
+    out[k] = text[lo + k];
+  }
+  return out;
+}
+
+tested fn check_request(secret: secret [int], text: [int]) -> int
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  ensures -1 <= result && result <= 1
+{
+  let t: [int] = trim_spaces(text);
+  if !hex_ok(t) { return -1; }
+  let b: [int] = parse_hex(t);
+  let eq: bool = tokens_equal(secret, b);
+  return if eq then 1 else 0;
+}

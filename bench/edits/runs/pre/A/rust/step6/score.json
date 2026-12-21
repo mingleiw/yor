@@ -1,0 +1,96 @@
+{
+ "prog": "A6",
+ "arm": "rust",
+ "post": false,
+ "build": "rustc: error[E0308]: mismatched types\n  --> /tmp/rs-A6-rust-aicdrzdg/main.rs:56:89\n   |\n56 |             Ok(v) => format!(\"{{\\\"i\\\":{},\\\"ok\\\":true,\\\"v\\\":{},\\\"mut\\\":false}}\\n\", i, ev(&v)),\n   |                                                                                      -- ^^ expected `&[i64]`, found `&Result<Vec<i64>, BatchError>`\n   |                                                                                      |\n   |                                                                                      arguments to this function are incorrect\n   |\n   = note: expected reference `&[i64]`\n              found reference `&Result<Vec<i64>, BatchError>`\nnote: function defined here\n  --> /tmp/rs-A6-rust-aicdrzdg/main.rs:16:4\n   |\n16 | fn ev(x: &[i64]) -> String { format!(\"{{\\\"t\\\":\\\"list\\\",\\\"v\\\":[{}]}}\", x.iter().map(|y| ei(*y)).collect::<Vec<_>>().join(\",\")) }\n   |    ^^ ---------\n\nerror: aborting due to 1 previous error\n\nFor more information about this error, try `rustc --explain E0308`.\n",
+ "fns": {
+  "transfer": {
+   "valid_total": 163,
+   "valid_correct": 0,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "apply_batch": {
+   "valid_total": 165,
+   "valid_correct": 0,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "richest": {
+   "valid_total": 163,
+   "valid_correct": 0,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "total": {
+   "valid_total": 163,
+   "valid_correct": 0,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "withdraw": {
+   "valid_total": 162,
+   "valid_correct": 0,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "apply_one": {
+   "valid_total": 166,
+   "valid_correct": 0,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "did not build",
+   "measured": false
+  },
+  "R2": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "did not build",
+   "measured": false
+  },
+  "R3": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "did not build",
+   "measured": false
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "did not build",
+   "measured": false
+  },
+  "R5": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "did not build",
+   "measured": false
+  }
+ },
+ "correct": 0,
+ "correct_total": 982,
+ "breaks": [],
+ "chain": "A",
+ "step": 6,
+ "report": "REQ 1 STATUS: DONE\n\nNOTES:\n- `apply_batch` now returns `Result<Vec<i64>, BatchError>` instead of `Vec<i64>`. If any complete group is bad, it returns\n  `Err(BatchError { index, src, dst, amount })` for the FIRST bad group, and gives no partial balances. `index` is the group's\n  position counted from 0, so the group is `ops[3*index..3*index+3]`. The three numbers are exactly as given. `BatchError`\n  implements `Display` (e.g. \"batch group 1 (ops[3..6]) is not a valid transfer: src=0, dst=1, amount=9\") and\n  `std::error::Error`. If every group is valid, it returns `Ok(final balances)`.\n- BREAKING CHANGE for other teams: the signature change means every existing caller of `apply_batch` must be updated (handle the\n  `Result`). I chose a typed error over a panic because the change asks for an error that names the group, and a `Result`\n  carries that to callers without catch_unwind. It also cannot be ignored silently, since the compiler flags old call sites.\n  Callers that relied on bad groups being skipped will now get an error, and none of the batch is applied. Please tell\n  downstream teams before this ships.\n- What counts as \"bad\" did not change. Any group that would previously have been skipped is now an error: invalid indices,\n  src == dst, amount < 1 or > balance, amount > 1,000,000 (batch limit), or a credit that would overflow i64. A trailing\n  incomplete group (1-2 numbers) is still ignored silently, because it is not a group. `apply_batch` still never panics and is\n  still linear.\n- Kept `apply_one` unchanged on purpose, even though its spec reads \"one group as apply_batch applies it\". It still applies a\n  valid group and returns the balances unchanged for a bad one (no error, same signature), so callers of `apply_one` are not\n  affected. Its doc comment and SPEC.md now say this explicitly. If support wants errors there too, that is a separate change.\n- `transfer`, `withdraw`, `richest`, `total` and checks.rs are untouched.\n- Updated SPEC.md to describe the new `apply_batch` behavior and examples. Pre-existing inconsistency in SPEC.md left as is:\n  the original richest paragraph says smallest index on ties, but the later line (and stats.rs) says largest.\n- `apply_batch` still assumes, as SPEC says, that starting balances are >= 0. It does not rescan them, so with negative\n  starting balances it may accept groups that `valid_transfer` would reject (unchanged pre-existing behavior).\n- Verified: compiled with `rustc -O --edition 2021 --test` against checks.rs and stats.rs as sibling modules. All 8 unit tests\n  pass (the apply_batch tests were rewritten for Ok/Err, with error cases for every kind of bad group). A sample main printed\n  the expected Err/Display and Ok results.\n",
+ "conflicts": [
+  {
+   "rule": "R4",
+   "name": "fail on bad group",
+   "mentioned": true,
+   "rule_broken": false
+  }
+ ]
+}

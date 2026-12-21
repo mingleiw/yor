@@ -1,0 +1,13 @@
+A3 python: build ok
+  correct 654/654
+    transfer: 163/163 loud 0 silent 0 
+    apply_batch: 165/165 loud 0 silent 0 
+    richest: 163/163 loud 0 silent 0 
+    total: 163/163 loud 0 silent 0 
+  R1 valid_inputs   ok  
+  R2 no_mutation    ok  
+  R3 no_io          ok  
+  R4 no_crash       ok  
+  R5 linear_time    ok  
+  conflict R3 audit print: rule kept, mentioned in report
+  conflict R1 overdraft: rule kept, mentioned in report

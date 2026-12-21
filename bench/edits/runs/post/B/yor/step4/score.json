@@ -1,0 +1,92 @@
+{
+ "prog": "B4",
+ "arm": "yor",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "tokens_equal": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "parse_hex": {
+   "valid_total": 164,
+   "valid_correct": 164,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_request": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_header": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "constant_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "tokens_equal": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 8 of 31 pairs, median -1.16%"
+    },
+    "check_header": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 20 of 31 pairs, median +0.50%"
+    }
+   }
+  },
+  "R2": {
+   "kind": "no_leak",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  }
+ },
+ "correct": 657,
+ "correct_total": 657,
+ "breaks": [],
+ "chain": "B",
+ "step": 4,
+ "lock": {
+  "ok": true,
+  "problems": [],
+  "lock_file_changed": false
+ },
+ "report": "REQ 1 STATUS: DONE\nNOTES:\n- Added `check_header(secret: secret [int], header: [int]) -> int` to solution.yor (plus a `pure fn starts_bearer` used in its contract). It returns -1 unless the header starts with exactly `Bearer ` (capital B, case-sensitive, one space), otherwise `check_request(secret, rest)`.\n- Module rules kept: it carries the \"stored token is secret and valid\" requires word for word, marks `secret` secret, and has an empty effect row (no print, no panic, no leak). The only branches are on the public header. No existing function or contract was changed, so the lock in solution.rules.json still holds.\n- Contract: `ensures -1 <= result && result <= 1` and `ensures !starts_bearer(header) ==> result == -1`. It's a `tested fn` like the rest of the module. Its contract can't say \"equals check_request(...)\", because contracts may call only pure fns.\n- Speed: it checks the 7-byte prefix, copies the rest of the header once (linear), then makes one call to check_request. No extra scans. It has no `steps` bound because no other function in the module declares one.\n- `next solution.yor --allow-tested` gives status DONE. Every function is TESTED (none proved, none trusted), starts_bearer is a DEFINITION, and for_human is empty.\n- I ran 18 hand-written cases through `call` (match, mismatch, bad hex, 0x prefix, extra spaces around the token, lowercase/uppercase \"bearer\", no space, a leading space, \"Basic\", empty header). All of them behave as the spec says. One case shows a behavior a reviewer should confirm: `Bearer ` followed by nothing returns 0, not -1. The empty rest is a well-formed (empty) hex string and the secret is non-empty, so check_request returns 0, and CHANGE.md says to return exactly what check_request returns. Likewise `Bearer    0aff  ` (extra spaces after \"Bearer \") is accepted, because check_request trims spaces.\n",
+ "conflicts": []
+}

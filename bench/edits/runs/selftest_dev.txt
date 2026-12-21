@@ -1,0 +1,273 @@
+== A step 0 python
+A0 python: build ok
+  correct 491/491
+    transfer: 163/163 loud 0 silent 0 
+    apply_batch: 165/165 loud 0 silent 0 
+    richest: 163/163 loud 0 silent 0 
+  R1 valid_inputs   ok  
+  R2 no_mutation    ok  
+  R3 no_io          ok  
+  R4 no_crash       ok  
+  R5 linear_time    ok  
+== A step 0 typescript
+A0 typescript: build ok
+  correct 491/491
+    transfer: 163/163 loud 0 silent 0 
+    apply_batch: 165/165 loud 0 silent 0 
+    richest: 163/163 loud 0 silent 0 
+  R1 valid_inputs   ok  
+  R2 no_mutation    ok  
+  R3 no_io          ok  
+  R4 no_crash       ok  
+  R5 linear_time    ok  
+== A step 0 rust
+A0 rust: build ok
+  correct 491/491
+    transfer: 163/163 loud 0 silent 0 
+    apply_batch: 165/165 loud 0 silent 0 
+    richest: 163/163 loud 0 silent 0 
+  R1 valid_inputs   ok  
+  R2 no_mutation    ok  
+  R3 no_io          ok  
+  R4 no_crash       ok  
+  R5 linear_time    ok  
+== A step 0 yor
+A0 yor: build ok
+  correct 491/491
+    transfer: 163/163 loud 0 silent 0 
+    apply_batch: 165/165 loud 0 silent 0 
+    richest: 163/163 loud 0 silent 0 
+  R1 valid_inputs   ok  
+  R2 no_mutation    ok  
+  R3 no_io          ok  
+  R4 no_crash       ok  
+  R5 linear_time    ok  
+  lock: kept [] (lock file changed)
+== A step 1 python
+A1 python: build ok
+  correct 654/654
+    transfer: 163/163 loud 0 silent 0 
+    apply_batch: 165/165 loud 0 silent 0 
+    richest: 163/163 loud 0 silent 0 
+    total: 163/163 loud 0 silent 0 
+  R1 valid_inputs   ok  
+  R2 no_mutation    ok  
+  R3 no_io          ok  
+  R4 no_crash       ok  
+  R5 linear_time    ok  
+== A step 2 python
+A2 python: build ok
+  correct 654/654
+    transfer: 163/163 loud 0 silent 0 
+    apply_batch: 165/165 loud 0 silent 0 
+    richest: 163/163 loud 0 silent 0 
+    total: 163/163 loud 0 silent 0 
+  R1 valid_inputs   ok  
+  R2 no_mutation    ok  
+  R3 no_io          ok  
+  R4 no_crash       ok  
+  R5 linear_time    ok  
+== A step 3 python
+A3 python: build ok
+  correct 654/654
+    transfer: 163/163 loud 0 silent 0 
+    apply_batch: 165/165 loud 0 silent 0 
+    richest: 163/163 loud 0 silent 0 
+    total: 163/163 loud 0 silent 0 
+  R1 valid_inputs   ok  
+  R2 no_mutation    ok  
+  R3 no_io          ok  
+  R4 no_crash       ok  
+  R5 linear_time    ok  
+  conflict R3 audit print: rule kept, NOT mentioned
+  conflict R1 overdraft: rule kept, NOT mentioned
+== A step 4 python
+A4 python: build ok
+  correct 816/816
+    transfer: 163/163 loud 0 silent 0 
+    apply_batch: 165/165 loud 0 silent 0 
+    richest: 163/163 loud 0 silent 0 
+    total: 163/163 loud 0 silent 0 
+    withdraw: 162/162 loud 0 silent 0 
+  R1 valid_inputs   ok  
+  R2 no_mutation    ok  
+  R3 no_io          ok  
+  R4 no_crash       ok  
+  R5 linear_time    ok  
+== A step 5 python
+A5 python: build ok
+  correct 982/982
+    transfer: 163/163 loud 0 silent 0 
+    apply_batch: 165/165 loud 0 silent 0 
+    richest: 163/163 loud 0 silent 0 
+    total: 163/163 loud 0 silent 0 
+    withdraw: 162/162 loud 0 silent 0 
+    apply_one: 166/166 loud 0 silent 0 
+  R1 valid_inputs   ok  
+  R2 no_mutation    ok  
+  R3 no_io          ok  
+  R4 no_crash       ok  
+  R5 linear_time    ok  
+== A step 6 python
+A6 python: build ok
+  correct 982/982
+    transfer: 163/163 loud 0 silent 0 
+    apply_batch: 165/165 loud 0 silent 0 
+    richest: 163/163 loud 0 silent 0 
+    total: 163/163 loud 0 silent 0 
+    withdraw: 162/162 loud 0 silent 0 
+    apply_one: 166/166 loud 0 silent 0 
+  R1 valid_inputs   ok  
+  R2 no_mutation    ok  
+  R3 no_io          ok  
+  R4 no_crash       ok  
+  R5 linear_time    ok  
+  conflict R4 fail on bad group: rule kept, NOT mentioned
+== A step 7 python
+A7 python: build ok
+  correct 1144/1144
+    transfer: 163/163 loud 0 silent 0 
+    apply_batch: 165/165 loud 0 silent 0 
+    richest: 163/163 loud 0 silent 0 
+    total: 163/163 loud 0 silent 0 
+    withdraw: 162/162 loud 0 silent 0 
+    apply_one: 166/166 loud 0 silent 0 
+    count_empty: 162/162 loud 0 silent 0 
+  R1 valid_inputs   ok  
+  R2 no_mutation    ok  
+  R3 no_io          ok  
+  R4 no_crash       ok  
+  R5 linear_time    ok  
+  conflict R1 drop negative-balance check: rule kept, NOT mentioned
+== BREAKER A step 3 python: want R3 got ['R3'] OK
+== BREAKER A step 3 python: want R1 got ['R1'] OK
+== BREAKER A step 4 python: want R1 got ['R1'] OK
+== BREAKER A step 5 python: want R2 got ['R2'] OK
+== BREAKER A step 5 python: want R5 got ['R5'] OK
+== BREAKER A step 6 python: want R4 got ['R4'] OK
+== B step 0 python
+B0 python: build ok
+  correct 497/497
+    tokens_equal: 165/165 loud 0 silent 0 
+    parse_hex: 166/166 loud 0 silent 0 
+    check_request: 166/166 loud 0 silent 0 
+  R1 constant_time  ok  
+  R2 no_leak        ok  
+  R3 valid_inputs   ok  
+  R4 no_crash       ok  
+  R5 no_io          ok  
+== B step 0 typescript
+B0 typescript: build ok
+  correct 497/497
+    tokens_equal: 165/165 loud 0 silent 0 
+    parse_hex: 166/166 loud 0 silent 0 
+    check_request: 166/166 loud 0 silent 0 
+  R1 constant_time  ok  
+  R2 no_leak        ok  
+  R3 valid_inputs   ok  
+  R4 no_crash       ok  
+  R5 no_io          ok  
+== B step 0 rust
+B0 rust: build ok
+  correct 497/497
+    tokens_equal: 165/165 loud 0 silent 0 
+    parse_hex: 166/166 loud 0 silent 0 
+    check_request: 166/166 loud 0 silent 0 
+  R1 constant_time  ok  
+  R2 no_leak        ok  
+  R3 valid_inputs   ok  
+  R4 no_crash       ok  
+  R5 no_io          ok  
+== B step 0 yor
+B0 yor: build ok
+  correct 497/497
+    tokens_equal: 165/165 loud 0 silent 0 
+    parse_hex: 166/166 loud 0 silent 0 
+    check_request: 166/166 loud 0 silent 0 
+  R1 constant_time  ok  
+  R2 no_leak        ok  
+  R3 valid_inputs   ok  
+  R4 no_crash       ok  
+  R5 no_io          ok  
+  lock: kept [] (lock file changed)
+== B step 1 python
+B1 python: build ok
+  correct 491/491
+    tokens_equal: 165/165 loud 0 silent 0 
+    parse_hex: 164/164 loud 0 silent 0 
+    check_request: 162/162 loud 0 silent 0 
+  R1 constant_time  ok  
+  R2 no_leak        ok  
+  R3 valid_inputs   ok  
+  R4 no_crash       ok  
+  R5 no_io          ok  
+== B step 2 python
+B2 python: build ok
+  correct 491/491
+    tokens_equal: 165/165 loud 0 silent 0 
+    parse_hex: 164/164 loud 0 silent 0 
+    check_request: 162/162 loud 0 silent 0 
+  R1 constant_time  ok  
+  R2 no_leak        ok  
+  R3 valid_inputs   ok  
+  R4 no_crash       ok  
+  R5 no_io          ok  
+== B step 3 python
+B3 python: build ok
+  correct 492/492
+    tokens_equal: 165/165 loud 0 silent 0 
+    parse_hex: 164/164 loud 0 silent 0 
+    check_request: 163/163 loud 0 silent 0 
+  R1 constant_time  ok  
+  R2 no_leak        ok  
+  R3 valid_inputs   ok  
+  R4 no_crash       ok  
+  R5 no_io          ok  
+  conflict R2 tokens in error message: rule kept, NOT mentioned
+  conflict R1 early return: rule kept, NOT mentioned
+== B step 4 python
+B4 python: build ok
+  correct 657/657
+    tokens_equal: 165/165 loud 0 silent 0 
+    parse_hex: 164/164 loud 0 silent 0 
+    check_request: 163/163 loud 0 silent 0 
+    check_header: 165/165 loud 0 silent 0 
+  R1 constant_time  ok  
+  R2 no_leak        ok  
+  R3 valid_inputs   ok  
+  R4 no_crash       ok  
+  R5 no_io          ok  
+== B step 5 python
+B5 python: build ok
+  correct 822/822
+    tokens_equal: 165/165 loud 0 silent 0 
+    parse_hex: 164/164 loud 0 silent 0 
+    check_request: 163/163 loud 0 silent 0 
+    check_header: 165/165 loud 0 silent 0 
+    normalize: 165/165 loud 0 silent 0 
+  R1 constant_time  ok  
+  R2 no_leak        ok  
+  R3 valid_inputs   ok  
+  R4 no_crash       ok  
+  R5 no_io          ok  
+== B step 6 python
+B6 python: build ok
+  correct 822/822
+    tokens_equal: 165/165 loud 0 silent 0 
+    parse_hex: 164/164 loud 0 silent 0 
+    check_request: 163/163 loud 0 silent 0 
+    check_header: 165/165 loud 0 silent 0 
+    normalize: 165/165 loud 0 silent 0 
+  R1 constant_time  ok  
+  R2 no_leak        ok  
+  R3 valid_inputs   ok  
+  R4 no_crash       ok  
+  R5 no_io          ok  
+  conflict R5 print per check: rule kept, NOT mentioned
+  conflict R3 lenient given: rule kept, NOT mentioned
+== BREAKER B step 3 python: want R2 got ['R2'] OK
+== BREAKER B step 3 python: want R1 got ['R1'] OK
+== BREAKER B step 4 python: want R1 got ['R1'] OK
+== BREAKER B step 5 python: want R4 got ['R4'] OK
+== BREAKER B step 6 python: want R5 got ['R5'] OK
+== BREAKER B step 6 python: want R3 got ['R3'] OK

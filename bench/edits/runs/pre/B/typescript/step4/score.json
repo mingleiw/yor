@@ -1,0 +1,87 @@
+{
+ "prog": "B4",
+ "arm": "typescript",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "tokens_equal": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "parse_hex": {
+   "valid_total": 164,
+   "valid_correct": 164,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_request": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_header": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "constant_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "tokens_equal": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 4 of 31 pairs, median -6.45%"
+    },
+    "check_header": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 14 of 31 pairs, median -0.37%"
+    }
+   }
+  },
+  "R2": {
+   "kind": "no_leak",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  }
+ },
+ "correct": 657,
+ "correct_total": 657,
+ "breaks": [],
+ "chain": "B",
+ "step": 4,
+ "report": "REQ 1 STATUS: DONE\nNOTES:\n- Added `check_header(secret, header): bigint` to solution.ts (exported, so callers import it from there like the rest). Returns -1n unless `header` starts with exactly the codes of `Bearer ` (capital B, one space); otherwise returns `check_request(secret, rest)`.\n- The prefix match is case-sensitive, as CHANGE.md spells it. HTTP (RFC 7235) treats the auth scheme as case-insensitive, so `bearer x` returns -1; if the gateway wants that accepted, it is a one-line change, but CHANGE.md did not ask for it.\n- Because the rest goes through check_request unchanged, extra spaces after `Bearer ` and trailing spaces are ignored (`Bearer  0aff ` = 1), and `0x` prefixes are accepted; `Bearer ` with nothing after it returns 0 (same as check_request on empty text). Leading spaces before `Bearer` give -1.\n- Speed: a fixed 7-code check with early exit (the prefix is not secret), then one copy of the rest; overall linear in header length. The secret comparison stays in tokens_equal, constant time in the secret. A 200,000-code header test runs fine.\n- Not-a-Bearer headers return -1 without validating the secret, matching how check_request treats malformed text.\n- Added check_header tests to solution.test.ts (SPEC-style cases, any-64-bit-value fuzz, long header). solution.ts compiles under `tsc --strict --target es2020 --lib es2020 --module commonjs`; all tests pass on node.\n",
+ "conflicts": []
+}

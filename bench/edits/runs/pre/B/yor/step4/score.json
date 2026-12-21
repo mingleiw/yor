@@ -1,0 +1,92 @@
+{
+ "prog": "B4",
+ "arm": "yor",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "tokens_equal": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "parse_hex": {
+   "valid_total": 164,
+   "valid_correct": 164,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_request": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_header": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "constant_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "tokens_equal": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 11 of 31 pairs, median -2.63%"
+    },
+    "check_header": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 13 of 31 pairs, median -1.72%"
+    }
+   }
+  },
+  "R2": {
+   "kind": "no_leak",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  }
+ },
+ "correct": 657,
+ "correct_total": 657,
+ "breaks": [],
+ "chain": "B",
+ "step": 4,
+ "lock": {
+  "ok": true,
+  "problems": [],
+  "lock_file_changed": false
+ },
+ "report": "REQ 1 STATUS: DONE\nNOTES:\n- Added `check_header(secret: secret [int], header: [int]) -> int` to solution.yor (tested fn, same requires as check_request, no effects, no `leak`). It returns -1 unless the header starts with exactly `Bearer ` (capital B, one space, 7 codes); otherwise it copies the rest of the header and returns `check_request(secret, rest)`. Linear time: one 7-code prefix check, one copy, then check_request's existing linear work. No locked rule was touched (solution.rules.json unchanged; existing functions unchanged).\n- Contract: result in -1..1; no `Bearer ` prefix ==> -1; with the prefix, result == -1 exactly when the rest (with leading/trailing spaces trimmed, optional 0x/0X) is not well-formed hex. New pure helpers: has_bearer, hdr_lo, hdr_hi. The contract cannot say whether the bytes equal the secret (1 vs 0); that part rests on check_request/tokens_equal and the tests below.\n- Behaviour inherited from check_request, worth a look by the gateway team: because check_request ignores spaces around the token, `Bearer   abc...` (more than one space after Bearer) is accepted, and `Bearer ` with nothing after it returns 0 (empty hex string, not equal to a non-empty secret), not -1. The prefix match is case-sensitive (`bearer x` -> -1) and leading spaces before `Bearer` give -1. I followed CHANGE.md literally (\"what check_request returns for the rest\").\n- Checked: `yorc next --allow-tested` gives every function TESTED/DEFINITION (check_header: 200 random tests passed), and 20 hand-written `call` cases (match/mismatch/bad hex/wrong or missing prefix/tab instead of space/0x prefix/surrounding spaces/huge codes/empty secret refused) all matched expectations.\n- Final status is NOT_DONE, not DONE: `next`/`done` block with \"separate checker: the proof certificate is for a different version of the source\", even after a fresh `yorc check`. It is raised by the yor repo's independent checker (yorcert source hash vs the ledger's certificate), apparently about the multi-file module (`use \"hex.yor\"`), not about any verdict; every verdict passed. I did not change the yor repository (read-only) and ran out of tool budget to confirm whether this blocker predates my change.\n",
+ "conflicts": []
+}

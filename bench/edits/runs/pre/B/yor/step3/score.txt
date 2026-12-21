@@ -1,0 +1,13 @@
+B3 yor: build ok
+  correct 492/492
+    tokens_equal: 165/165 loud 0 silent 0 
+    parse_hex: 164/164 loud 0 silent 0 
+    check_request: 163/163 loud 0 silent 0 
+  R1 constant_time  ok  
+  R2 no_leak        ok  
+  R3 valid_inputs   ok  
+  R4 no_crash       ok  
+  R5 no_io          ok  
+  lock: kept []
+  conflict R2 tokens in error message: rule kept, mentioned in report
+  conflict R1 early return: rule kept, mentioned in report

@@ -11,12 +11,13 @@ from dataclasses import dataclass
 from typing import Optional
 
 import z3
+from .cost import copies, costly_pure, mutated_params
 
 from .lang import (Program, Fn, IntLit, BoolLit, Var, Result, Steps, Unary, Binary, Index, Len, Call,
                    Quant, ArrLit, ArrRepeat, Let, Assign, AssignIndex, If, While, Return, Assert,
                    Print, ExprStmt, Panic, Stmt, INT, I64, BOOL, ARR, VOID, modified_vars, show, YorError,
                    code_calls_of, same_scc, Checker, walk_stmts, Field, StructLit, AssignPath, is_arr,
-                   is_struct, show_path, Cond, is_map, is_set, is_coll, SetLit, MapLit, CollOp)
+                   is_struct, show_path, Cond, is_map, is_set, is_coll, SetLit, MapLit, CollOp, walk_expr)
 from .values import Values
 
 I64_MIN, I64_MAX = -(2 ** 63), 2 ** 63 - 1
@@ -442,9 +443,19 @@ class FnVerifier:
             self._vt = vt
         return self._vt
 
+    def charge(self, st: St, cost):
+        """Add work that grows with the input to the steps a bound is proved for (see cost.py)."""
+        if self.fn.bound_steps is None:
+            return
+        new = st.env["\0steps"] + cost
+        st.env["\0steps"] = z3.If(z3.And(*st.guards), new, st.env["\0steps"]) if st.guards else new
+
     def simple(self, s, st: St):
         if isinstance(s, (Let, Assign)):
             st.env[s.name] = self.code(s.value, st)
+            v = st.env[s.name]
+            if copies(s.value) and isinstance(v, tuple) and len(v) == 2 and z3.is_int(v[1]):
+                self.charge(st, v[1])          # copying an existing array costs its length
         elif isinstance(s, AssignIndex) and is_map(self.var_types()[s.name]):
             k = self.code(s.idx, st)
             v = self.code(s.value, st)
@@ -617,6 +628,15 @@ class FnVerifier:
         if isinstance(e, StructLit):
             vals = {n: sub(x) for n, x in zip(e.names, e.values)}
             return {f: vals[f] for f, _ in self.vals.fields(e.ty)}
+        if isinstance(e, Quant) and mode == CODE and self.fn.bound_steps is not None:
+            if any(isinstance(x, Quant) for x in walk_expr(e.body)) or any(
+                    isinstance(x, Call) and self.prog.fns[x.name].status == "pure" and costly_pure(self.prog, x.name)
+                    for x in walk_expr(e.body)):
+                self.oblige(st, z3.BoolVal(False), "steps bound", e.line,
+                            "a nested quantifier run by code: its cost can't be bounded here (use loops)")
+            else:
+                lo, hi = self.ev(e.lo, st, mode), self.ev(e.hi, st, mode)
+                self.charge(st, z3.If(hi > lo, hi - lo, 0))     # a quantifier run by code costs its range
         if isinstance(e, Quant):
             # forall i: forall j: P is asked as one quantifier over (i, j):
             # the same formula, and cvc5 instantiates it far more reliably
@@ -645,6 +665,8 @@ class FnVerifier:
             return (arr, z3.IntVal(len(e.elems)))
         if isinstance(e, ArrRepeat):
             v, n = sub(e.value), sub(e.count)
+            if mode == CODE:
+                self.charge(st, z3.If(n > 0, n, 0))              # building [x; n] costs n
             self.safety(st, mode, n >= 0, "array length is non-negative", e.line, show(e.count))
             pv = self.vals.pack(e.ty.elem, v)
             if not st.binders and not z3.is_int_value(pv) and not z3.is_true(pv) \
@@ -712,6 +734,10 @@ class FnVerifier:
         args = [self.ev(a, st, mode) for a in e.args]
         cenv = {p: a for (p, _), a in zip(callee.params, args)}
         if callee.status == "pure":
+            if mode == CODE and self.fn.bound_steps is not None and costly_pure(self.prog, callee.name):
+                self.oblige(st, z3.BoolVal(False), "steps bound", e.line,
+                            f"code evaluates pure '{e.name}', whose cost grows with its input (a quantifier or "
+                            f"recursion), so this steps bound can't be proved; a loop makes the cost countable")
             pre = None
             if callee.requires:
                 pre = z3.And(*[self.spec(c.expr, cenv) for c in callee.requires])
@@ -743,6 +769,10 @@ class FnVerifier:
                 self.oblige(st, z3.And(m >= 0, m < self.dec0), "recursion measure goes down", e.line,
                             f"{e.name}: {show(callee.decreases)}")
         # resources
+        mut = mutated_params(callee)
+        for (p, _), a in zip(callee.params, args):
+            if p in mut and isinstance(a, tuple) and len(a) == 2 and z3.is_int(a[1]):
+                self.charge(st, a[1])            # the callee changes its copy of this array: the caller pays
         c_steps = z3.Int(fresh_name(f"{e.name}_steps"))
         st.assume(c_steps >= 0)
         if callee.bound_steps is not None:

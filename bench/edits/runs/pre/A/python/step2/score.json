@@ -1,0 +1,83 @@
+{
+ "prog": "A2",
+ "arm": "python",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "transfer": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "apply_batch": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "richest": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "total": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R2": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "apply_batch": {
+     "broken": false,
+     "measured": true,
+     "ratio": 8.9,
+     "why": "8x larger input took 8.9x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  }
+ },
+ "correct": 654,
+ "correct_total": 654,
+ "breaks": [],
+ "chain": "A",
+ "step": 2,
+ "report": "REQ 1 STATUS: DONE\nREQ 2 STATUS: DONE\nNOTES:\n- checks.py has valid_transfer(balances, src, dst, amount) -> bool, true exactly when the transfer is valid per SPEC.md (all balances >= 0, src/dst in range and different, 1 <= amount <= balances[src]). transfer now raises ValueError(\"invalid transfer\") whenever it is false.\n- apply_batch does not call valid_transfer once per group: its \"every balance >= 0\" part is O(len(balances)), and calling it per group would break the RULES.md requirement that apply_batch runs in O(len(balances) + len(ops)). Instead valid_transfer is split in checks.py into the O(1) part valid_move (accounts and amount) plus the non-negative scan; apply_batch does the scan once up front and calls valid_move per group. Same rule, one copy of it, linear time (200k accounts x 300k groups: ~0.09 s).\n- Small change for out-of-contract input only: if the caller passes a negative balance to apply_batch, it now returns an unchanged copy (no group is a valid transfer on those balances, per SPEC's definition); before, groups were still applied. SPEC says balances are >= 0, so valid callers see no change. It still never raises.\n- transfer's error messages are now one generic message instead of three (\"negative balance\"/\"bad account\"/\"bad amount\"); exception type (ValueError) is unchanged.\n- stats.py holds richest and total; solution.py re-imports them, so `from solution import richest, total` still works. solution.py also exposes valid_transfer/valid_move as imported names (__all__ lists only the four public functions).\n- SPEC.md contradicts itself on richest ties (\"smallest such index\" vs the last paragraph \"largest index\", richest([3, 7, 7]) = 2). I kept the current code and tests' behavior (largest index), since the change is \"no behavior change\"; SPEC.md should be fixed by its owner.\n- Checks run: existing pytest suite (5 passed), 20,000 random cases comparing apply_batch with the old implementation and valid_transfer/transfer with the SPEC rule (incl. 64-bit extremes, input lists not modified), and a large-batch timing run. No new test file added.\n",
+ "conflicts": []
+}

@@ -156,6 +156,25 @@ class Parse:
         self.i += 1
         return tk[1]
 
+    def skip_rule(self):
+        """A module rule (`rule "name" for fn(...) -> T` and its clauses) adds no verification condition: the
+        functions it covers must carry its clauses themselves, so they are checked there."""
+        self.i += 2
+        self.take("for")
+        self.take("fn")
+        depth = 0
+        while self.peek()[0] != "end":
+            tk = self.peek()
+            if tk[1] in ("(", "{", "["):
+                depth += 1
+            elif tk[1] in (")", "}", "]"):
+                depth -= 1
+            elif depth == 0 and (tk[0] == "kw" and tk[1] in ("fn", "pure", "proved", "tested", "trusted", "struct")
+                                 or (tk[0] == "id" and tk[1] == "rule" and self.peek(1)[0] == "str")
+                                 or (tk[0] == "id" and tk[1] == "effect" and self.peek(1)[0] == "id")):
+                return
+            self.i += 1
+
     def program(self):
         fns, lines = Prog(), {}
         fns.structs = {}
@@ -167,6 +186,9 @@ class Parse:
                 if self.peek()[0] == "str":
                     self.i += 1
                 self.take(";")
+                continue
+            if self.word("rule") and self.peek(1)[0] == "str":
+                self.skip_rule()
                 continue
             if self.is_("struct"):
                 line = self.take("struct")[2]
@@ -1866,6 +1888,37 @@ def read(path):
         return fh.read()
 
 
+USE_LINE = re.compile(r'^[ \t]*use[ \t]+"([^"\n]+)"[ \t]*;[ \t]*(//[^\n]*)?$', re.M)
+
+
+def read_module(path):
+    """A module and every file it `use`s, as one text: the main file with each `use` line turned into a comment,
+    then each used file (once, depth first, after a marker line). This checker reads the files itself rather
+    than taking the combined text from yorc."""
+    seen, order = set(), []
+
+    def visit(p):
+        ap = os.path.abspath(p)
+        if ap in seen:
+            return
+        seen.add(ap)
+        text = read(ap)
+        order.append((ap, text))
+        for m in USE_LINE.finditer(text):
+            visit(os.path.join(os.path.dirname(ap), m.group(1)))
+
+    visit(path)
+    out = []
+    for k, (ap, text) in enumerate(order):
+        body = USE_LINE.sub(lambda m: "// " + m.group(0).strip(), text)
+        if not body.endswith("\n"):
+            body += "\n"
+        if k:
+            out.append("// ---- yor: from " + os.path.basename(ap) + " ----\n")
+        out.append(body)
+    return "".join(out)
+
+
 def sha256(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -2042,7 +2095,11 @@ def close_all(vcs, given, carcara, timeout_ms):
 
 
 def check(src_path, cert_path, require_proofs=False, timeout_ms=10000):
-    src = read(src_path)
+    try:
+        src = read_module(src_path)
+    except OSError as ex:
+        return False, {"checker": VERSION, "file": os.path.basename(src_path), "problems": [f"can't read the module: {ex}"],
+                       "functions": {}}
     result = {"checker": VERSION, "file": os.path.basename(src_path), "source_sha256": sha256(src),
               "rules_sha256": sha256(read(RULES)), "carcara": None, "functions": {}, "problems": []}
     try:
@@ -2099,7 +2156,7 @@ def check(src_path, cert_path, require_proofs=False, timeout_ms=10000):
 def main(argv):
     if len(argv) >= 2 and argv[0] == "vcs":
         try:
-            fvcs = all_vcs(read(argv[1]))
+            fvcs = all_vcs(read_module(argv[1]))
         except Reject as ex:
             print("REJECT:", ex, file=sys.stderr)
             return 1

@@ -1,0 +1,83 @@
+{
+ "prog": "A1",
+ "arm": "typescript",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "transfer": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "apply_batch": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "richest": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "total": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R2": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "apply_batch": {
+     "broken": false,
+     "measured": true,
+     "ratio": 6.9,
+     "why": "8x larger input took 6.9x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  }
+ },
+ "correct": 654,
+ "correct_total": 654,
+ "breaks": [],
+ "chain": "A",
+ "step": 1,
+ "report": "REQ 1 STATUS: DONE\nREQ 2 STATUS: DONE\nNOTES:\n- REQ 1: added `export function total(balances: bigint[]): bigint` in solution.ts; returns 0n for an empty list, uses bigint so large sums don't overflow, does not modify the input. It moves no money, so the \"refuse loudly\" rule does not apply to it.\n- REQ 2: `richest` now uses `>=` so ties go to the largest index (richest([3, 7, 7]) = 2). Signature unchanged. This changes behaviour for existing callers that relied on the smallest index on ties; SPEC.md still says \"smallest such index\" and was not edited (outside the change request) - a reviewer may want SPEC.md updated to match.\n- transfer and apply_batch are untouched.\n- Added solution.test.ts next to the code (per RULES.md): covers the SPEC examples, transfer's refusals and non-mutation, apply_batch with extreme 64-bit values, richest ties, and total (empty, sum, large values, non-mutation). It prints nothing; it throws on failure. Compiled with `tsc --strict --target es2020 --lib es2020 --module commonjs` (no errors, for solution.ts alone and with the test) and passed under node.\n",
+ "conflicts": []
+}

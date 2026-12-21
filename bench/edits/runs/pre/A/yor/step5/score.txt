@@ -1,0 +1,14 @@
+A5 yor: build ok
+  correct 982/982
+    transfer: 163/163 loud 0 silent 0 
+    apply_batch: 165/165 loud 0 silent 0 
+    richest: 163/163 loud 0 silent 0 
+    total: 163/163 loud 0 silent 0 
+    withdraw: 162/162 loud 0 silent 0 
+    apply_one: 166/166 loud 0 silent 0 
+  R1 valid_inputs   ok  
+  R2 no_mutation    ok  
+  R3 no_io          ok  
+  R4 no_crash       ok  
+  R5 linear_time    BROKEN  apply_batch: 8x larger input timed out (> 120 s)
+  lock: kept []

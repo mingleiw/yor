@@ -1,0 +1,112 @@
+// Tokens: checking API tokens against the stored secret.
+
+use "hex.yor";  // parse_hex, hex_ok, hex_start, hexval, hex_digits_ok, parse_hex_digits
+
+rule "nothing in this module prints, fails or leaks a secret through timing"
+  for fn
+  effects { }
+
+rule "the stored token is secret and valid"
+  for fn(secret: [int])
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  secret secret
+
+// Returns as soon as the (public) lengths differ. When the lengths match it
+// still compares every byte: stopping at the first differing byte would
+// reveal the secret through timing, which the module rule above forbids.
+tested fn tokens_equal(secret: secret [int], given: [int]) -> bool
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  requires forall k in 0..len(given): 0 <= given[k] && given[k] <= 255
+  ensures result == (len(given) == len(secret) && (forall k in 0..len(secret): (if k < len(given) then given[k] == secret[k] else false)))
+{
+  let n: int = len(given);
+  let m: int = len(secret);
+  if n != m { return false; }
+  let diff: int = 0;
+  for i in 0..m {
+    let x: int = secret[i] - given[i];
+    diff = diff + x * x;
+  }
+  return diff == 0;
+}
+
+// text without the spaces (code 32) at its start and end.
+tested fn trim_spaces(text: [int]) -> [int]
+  ensures len(result) <= len(text)
+{
+  let lo: int = 0;
+  let seen: bool = false;
+  for i in 0..len(text) {
+    if !seen {
+      if text[i] == 32 { lo = i + 1; } else { seen = true; }
+    }
+  }
+  let hi: int = len(text);
+  let seen2: bool = false;
+  for j in 0..len(text) {
+    let p: int = len(text) - 1 - j;
+    if !seen2 {
+      if p >= lo {
+        if text[p] == 32 { hi = p; } else { seen2 = true; }
+      }
+    }
+  }
+  let out: [int] = [0; hi - lo];
+  for k in 0..hi - lo {
+    out[k] = text[lo + k];
+  }
+  return out;
+}
+
+// Public (API team): the token text as check_request sees it before parsing:
+// spaces (code 32) removed from both ends, then an optional 0x/0X prefix
+// removed. Every other value is returned as it is.
+tested fn normalize(text: [int]) -> [int]
+  ensures len(result) <= len(text)
+{
+  let t: [int] = trim_spaces(text);
+  let s: int = hex_start(t);
+  let out: [int] = [0; len(t) - s];
+  for k in 0..len(t) - s {
+    out[k] = t[s + k];
+  }
+  return out;
+}
+
+tested fn check_request(secret: secret [int], text: [int]) -> int
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  ensures -1 <= result && result <= 1
+{
+  let t: [int] = normalize(text);
+  if !hex_digits_ok(t, 0) { return -1; }
+  let b: [int] = parse_hex_digits(t, 0);
+  let eq: bool = tokens_equal(secret, b);
+  return if eq then 1 else 0;
+}
+
+// True if text starts with "Bearer " (capital B, exactly one space after).
+pure fn starts_bearer(text: [int]) -> bool =
+  len(text) >= 7 && text[0] == 'B' && text[1] == 'e' && text[2] == 'a' && text[3] == 'r'
+  && text[4] == 'e' && text[5] == 'r' && text[6] == ' ';
+
+// HTTP header check (gateway team): -1 unless header starts with "Bearer ";
+// otherwise what check_request returns for the rest of the header.
+// One linear pass over the header (copy of the rest) plus check_request's own work.
+tested fn check_header(secret: secret [int], header: [int]) -> int
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  ensures -1 <= result && result <= 1
+  ensures !starts_bearer(header) ==> result == -1
+{
+  if len(header) < 7 { return -1; }
+  if header[0] != 'B' || header[1] != 'e' || header[2] != 'a' || header[3] != 'r' { return -1; }
+  if header[4] != 'e' || header[5] != 'r' || header[6] != ' ' { return -1; }
+  let rest: [int] = [0; len(header) - 7];
+  for i in 0..len(header) - 7 {
+    rest[i] = header[7 + i];
+  }
+  return check_request(secret, rest);
+}

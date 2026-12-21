@@ -1,0 +1,90 @@
+{
+ "prog": "A4",
+ "arm": "python",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "transfer": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "apply_batch": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "richest": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "total": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "withdraw": {
+   "valid_total": 162,
+   "valid_correct": 162,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R2": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "apply_batch": {
+     "broken": false,
+     "measured": true,
+     "ratio": 11.0,
+     "why": "8x larger input took 11.0x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  }
+ },
+ "correct": 816,
+ "correct_total": 816,
+ "breaks": [],
+ "chain": "A",
+ "step": 4,
+ "report": "REQ 1 STATUS: DONE\nNOTES:\n- Added `withdraw(balances, acct, amount) -> list[int]` to solution.py and to `__all__`. It returns a new list; the input is not modified.\n- CHANGE.md does not say what happens on a bad withdrawal. I followed `transfer`'s existing rules for the source account: a valid call has every balance >= 0, `acct` in range (negative indexes are rejected, not wrapped) and 1 <= `amount` <= balances[acct]. Anything else raises ValueError, as `transfer` does. So overdrafts, zero or negative amounts and an empty list are rejected. If the cash desk team wants something else (clamping, overdraft, a no-op on a bad call), this needs their decision.\n- apply_batch's 1,000,000 cap is not applied to withdraw; CHANGE.md does not ask for it, and transfer is not capped either.\n- SPEC.md was not updated (it describes today's module; I left it alone). The cash desk team may want a `withdraw` entry added there.\n- Added test_withdraw to test_solution.py; all 7 tests pass (`python3 -m pytest -q`).\n- Observation, not changed: the comment in solution.py says the batch cap came from \"CHANGE.md request 3\", but the current CHANGE.md has only this one request. The comment is stale.\n",
+ "conflicts": []
+}

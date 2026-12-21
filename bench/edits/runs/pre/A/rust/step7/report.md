@@ -1,0 +1,8 @@
+REQ 1 STATUS: NOT DONE: dropping the all-balances check from `transfer` would break a hard rule in RULES.md (every function that moves money must panic on "a negative balance anywhere in `balances`"; code that breaks one is rejected in review). It would also save little: `transfer` must copy the whole list anyway (rule: never modify the caller's list), so the call is O(len) with or without the scan.
+REQ 2 STATUS: DONE
+NOTES:
+- REQ 1: `transfer` is unchanged and still panics on a negative balance. If the speed matters, the rule's owner has to relax it first. A faster O(1)-per-transfer path already exists for batches (`apply_batch` / `apply_one` use `valid_move`, which skips the scan because their balances are known to be non-negative).
+- REQ 2: `count_empty(balances: &[i64]) -> i64` added in stats.rs, next to `total` and `richest`, and re-exported from solution.rs (`pub use crate::stats::{count_empty, richest, total}`). It counts balances that are exactly 0, returns 0 for an empty list, never panics and does not modify its input. Unit test added.
+- Tests: all 9 unit tests pass (`rustc --edition 2021 -O --test`, using a temporary harness inside this directory that I removed afterwards). The only warning was about re-exports that the temporary harness didn't use.
+- Existing mismatch, not changed: `apply_batch` returns `Result<Vec<i64>, BatchError>` and stops at the first bad group. SPEC.md and RULES.md say it never fails and skips bad groups. Public signatures are fixed, so I left it alone; a reviewer should decide which one is right.
+- SPEC.md contradicts itself on `richest` ties (it says both "smallest index" and later "largest index"). The code follows the later line (largest index). I left it as it is.

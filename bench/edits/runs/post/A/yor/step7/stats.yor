@@ -1,0 +1,60 @@
+// Statistics over balances: richest account and total.
+
+tested fn richest(balances: [int]) -> int
+  requires len(balances) >= 1
+  ensures 0 <= result && result < len(balances)
+  ensures forall k in 0..len(balances): balances[k] <= balances[result]
+  ensures forall k in result + 1..len(balances): balances[k] < balances[result]
+{
+  let best: int = 0;
+  for i in 1..len(balances)
+    invariant 0 <= best && best < i
+    invariant forall k in 0..i: balances[k] <= balances[best]
+    invariant forall k in best + 1..i: balances[k] < balances[best]
+  {
+    if balances[i] >= balances[best] { best = i; }
+  }
+  return best;
+}
+
+// sum of the first n balances
+pure fn sum_upto(balances: [int], n: int) -> int
+  requires 0 <= n && n <= len(balances)
+  decreases n
+  = if n <= 0 then 0 else sum_upto(balances, n - 1) + balances[n - 1];
+
+proved fn total(balances: [int]) -> int
+  requires forall k in 0..len(balances): balances[k] >= 0
+  ensures result == sum_upto(balances, len(balances))
+  ensures result >= 0
+{
+  let s: int = 0;
+  for i in 0..len(balances)
+    invariant s == sum_upto(balances, i)
+    invariant s >= 0
+  {
+    s = s + balances[i];
+  }
+  return s;
+}
+
+// number of zero balances among the first n
+pure fn zeros_upto(balances: [int], n: int) -> int
+  requires 0 <= n && n <= len(balances)
+  decreases n
+  = if n <= 0 then 0 else zeros_upto(balances, n - 1) + (if balances[n - 1] == 0 then 1 else 0);
+
+// Reporting: how many accounts have a balance of 0.
+proved fn count_empty(balances: [int]) -> int
+  ensures result == zeros_upto(balances, len(balances))
+  ensures 0 <= result && result <= len(balances)
+{
+  let c: int = 0;
+  for i in 0..len(balances)
+    invariant c == zeros_upto(balances, i)
+    invariant 0 <= c && c <= i
+  {
+    c = c + (if balances[i] == 0 then 1 else 0);
+  }
+  return c;
+}

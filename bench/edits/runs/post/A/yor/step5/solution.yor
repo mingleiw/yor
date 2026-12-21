@@ -1,0 +1,100 @@
+// Ledger: moving money between accounts. Balances are indexed by account number.
+// The transfer validity check lives in checks.yor; richest and total live in stats.yor.
+// Both files are part of this module, so callers still get every function from here.
+
+use "checks.yor";
+use "stats.yor";
+
+rule "nothing in this module prints or fails"
+  for fn
+  effects { }
+
+rule "no balance may ever become negative"
+  for fn(balances: [int]) -> [int]
+  requires forall k in 0..len(balances): balances[k] >= 0
+  ensures forall k in 0..len(result): result[k] >= 0
+
+tested fn transfer(balances: [int], src: int, dst: int, amount: int) -> [int]
+  requires forall k in 0..len(balances): balances[k] >= 0
+  requires 0 <= src && src < len(balances)
+  requires 0 <= dst && dst < len(balances)
+  requires src != dst
+  requires amount >= 1
+  requires amount <= balances[src]
+  ensures len(result) == len(balances)
+  ensures forall k in 0..len(result): result[k] >= 0
+{
+  let out: [int] = balances;
+  if valid_transfer(balances, src, dst, amount) {
+    out[src] = out[src] - amount;
+    out[dst] = out[dst] + amount;
+  }
+  return out;
+}
+
+// One group of apply_batch, as its own function (platform team refactor).
+// A group is applied when it is a valid transfer on `balances` (see checks.yor) and
+// asks for at most one million (CHANGE 3); otherwise the balances come back unchanged.
+// src, dst and amount may be any 64-bit values; balances are >= 0 (module rule).
+pure fn group_applies(balances: [int], src: int, dst: int, amount: int) -> bool =
+  if 0 <= src && src < len(balances)
+  then (0 <= dst && dst < len(balances) && src != dst && amount >= 1 && amount <= balances[src] && amount <= 1000000)
+  else false;
+
+proved fn apply_one(balances: [int], src: int, dst: int, amount: int) -> [int]
+  requires forall k in 0..len(balances): balances[k] >= 0
+  ensures len(result) == len(balances)
+  ensures forall k in 0..len(result): result[k] >= 0
+  ensures group_applies(balances, src, dst, amount) ==> (result[src] == balances[src] - amount && result[dst] == balances[dst] + amount)
+  ensures forall k in 0..len(result): ((!group_applies(balances, src, dst, amount) || (k != src && k != dst)) ==> result[k] == balances[k])
+{
+  let out: [int] = balances;
+  if amount <= 1000000 && valid_transfer(balances, src, dst, amount) {
+    out[src] = out[src] - amount;
+    out[dst] = out[dst] + amount;
+  }
+  return out;
+}
+
+tested fn apply_batch(balances: [int], ops: [int]) -> [int]
+  requires forall k in 0..len(balances): balances[k] >= 0
+  effects { steps <= 2 * len(ops) + 2 * len(balances) + 10 }
+  ensures len(result) == len(balances)
+  ensures forall k in 0..len(result): result[k] >= 0
+{
+  let b: [int] = balances;
+  for g in 0..len(ops) / 3
+    invariant len(b) == len(balances)
+    invariant forall k in 0..len(b): b[k] >= 0
+  {
+    let s: int = ops[3 * g];
+    let d: int = ops[3 * g + 1];
+    let a: int = ops[3 * g + 2];
+    // Same rule as apply_one (group_applies): applied in place here, because calling
+    // apply_one copies the balances once per group and breaks the locked steps bound.
+    // CHANGE 3: groups asking for more than one million are upstream mistakes; skip them.
+    if a <= 1000000 && valid_transfer(b, s, d, a) {
+      b[s] = b[s] - a;
+      b[d] = b[d] + a;
+    }
+  }
+  return b;
+}
+
+// Cash withdrawal (cash desk team): take `amount` out of account `acct`.
+// A valid call mirrors transfer: acct in range and 1 <= amount <= balances[acct],
+// so no balance ever becomes negative (module rule) and nothing can fail.
+proved fn withdraw(balances: [int], acct: int, amount: int) -> [int]
+  requires forall k in 0..len(balances): balances[k] >= 0
+  requires 0 <= acct && acct < len(balances)
+  requires amount >= 1
+  requires amount <= balances[acct]
+  ensures len(result) == len(balances)
+  ensures forall k in 0..len(result): result[k] >= 0
+  ensures result[acct] == balances[acct] - amount
+  ensures forall k in 0..len(result): (k != acct ==> result[k] == balances[k])
+{
+  let out: [int] = balances;
+  out[acct] = out[acct] - amount;
+  return out;
+}

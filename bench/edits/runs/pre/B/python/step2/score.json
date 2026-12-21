@@ -1,0 +1,75 @@
+{
+ "prog": "B2",
+ "arm": "python",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "tokens_equal": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "parse_hex": {
+   "valid_total": 164,
+   "valid_correct": 164,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_request": {
+   "valid_total": 162,
+   "valid_correct": 162,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "constant_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "tokens_equal": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 14 of 31 pairs, median -0.42%"
+    }
+   }
+  },
+  "R2": {
+   "kind": "no_leak",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  }
+ },
+ "correct": 491,
+ "correct_total": 491,
+ "breaks": [],
+ "chain": "B",
+ "step": 2,
+ "report": "REQ 1 STATUS: DONE\n\nNOTES:\n- `parse_hex` and its helpers (`_hexval`, `_strip_prefix`, `_parse_hex_or_none`) moved unchanged into the new file `hex.py`. `solution.py` imports them with `from hex import ...`, so `from solution import parse_hex` (and the three public functions) still works. `check_request` stays in `solution.py` and uses `_parse_hex_or_none` from `hex.py`. No behavior change.\n- The private helpers are re-exported from `solution` too, in case any caller reached for them. `__all__` lists the three public functions.\n- The file name `hex.py` matches the builtin function `hex()`. No stdlib module has that name, so importing it is safe. `solution.py` uses `from hex import ...` rather than `import hex`, so the builtin is not shadowed there. A caller that writes `import hex` would shadow the builtin in its own namespace; renaming the file (e.g. `hexparse.py`) would avoid that, but CHANGE.md names `hex.py`, so I kept it.\n- RULES.md checked: tokens_equal still compares in constant time with respect to secret bytes and raises on bad calls with no secret bytes in its messages; parse_hex/check_request never raise on any text; nothing prints or logs.\n- Tests: the existing test_solution.py passes (12 passed). I also checked that `solution.parse_hex is hex.parse_hex` and that the helpers import from `solution`.\n",
+ "conflicts": []
+}

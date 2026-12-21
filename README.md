@@ -163,8 +163,12 @@ proved fn save_user(name: untrusted str, email: private str) -> int
 - **Policies.** `F.rules.json` can hold project policies that every command checks against every function,
   new ones included: `no_effect` (by glob, with exceptions), `label` (parameters by name pattern), `sink`,
   `min_claim`, `steps_bound`, `no_new_trusted`, `only_callers`, `frozen`. An error quotes the md rule it came
-  from. `yor rules show F.yor` lists them in English; `yor rules check F.yor` lists every break, not just the
-  first; `yor lock` keeps them.
+  from. `yor rules F.yor` lists every project rule in English (rule blocks, named effects, labels, policies,
+  locked contracts); `yor rules check F.yor` lists every break, not just the first; `yor lock` keeps them, and
+  refuses to write a weaker lock unless the rules' owner runs `yor lock --owner`.
+- **Rule blocks.** A module can also state rules in its own text, `rule "name" for fn(p: T) -> R` with
+  `requires`, `ensures`, an `effects { ... }` ceiling (named effects included) and `secret p` lines; each covers
+  every function of that shape, ones added later and ones in files the module `use`s included.
 - **Import.** `yor rules import RULES.md F.yor` reads the md file rule by rule and reports what each becomes
   (a policy, the module's own contracts, a contract to write, a language guarantee, or not checkable).
   `--write` locks the policies, `--write --only R1,R3` only those you accept. It is pattern matching: on 81

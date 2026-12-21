@@ -55,8 +55,9 @@ def watch(args, out=sys.stdout):
 def _run_once(args, cache, pool, ledger, mtime, prev, out):
     t0 = time.perf_counter()
     try:
-        with open(args.file) as fh:
-            prog = parse(fh.read())
+        if True:
+            from .module import parse_file
+            prog = parse_file(args.file)
             from .rules import enforce
             enforce(prog, args.file)
     except YorError as err:

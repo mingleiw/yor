@@ -416,11 +416,28 @@ class StructDef:
 
 
 @dataclass
+class RuleDef:
+    """A project rule written in the module: `rule "name" for fn(p: T, ...) -> R` followed by requires,
+    ensures, an effects ceiling and `secret p` lines. It covers every function (also ones added later) whose
+    parameters include the listed ones (same names and types) and whose result type matches (when given)."""
+    name: str
+    line: int
+    params: list            # [(name, Type)]
+    ret: object             # Type or None (any)
+    requires: list          # [text]
+    ensures: list           # [text]
+    effects: object         # set of allowed entries (io, panic, diverge, leak) or None (no ceiling)
+    secrets: list           # parameter names that must be secret
+    source: str
+
+
+@dataclass
 class Program:
     fns: dict               # name -> Fn, in source order
     source: str
     structs: dict = field(default_factory=dict)   # name -> StructDef, in source order
     effects: dict = field(default_factory=dict)   # declared named effects: name -> (description, line)
+    rules: list = field(default_factory=list)     # RuleDef, in source order
 
 
 LEVEL = {"draft": 0, "tested": 1, "proved": 2, "trusted": 2, "pure": 2}
@@ -473,7 +490,7 @@ class Parser:
 
     # items
     def program(self) -> Program:
-        fns, structs, effects = {}, {}, {}
+        fns, structs, effects, rules = {}, {}, {}, []
         while self.peek().kind != "eof":
             if self.at_word("effect") and self.peek(1).kind == "name":
                 ln = self.peek().line
@@ -489,6 +506,12 @@ class Parser:
                     self.i += 1
                 self.eat(";")
                 effects[nm.text] = (desc, ln)
+                continue
+            if self.at_word("rule") and self.peek(1).kind == "string":
+                r = self.rule_def()
+                if any(x.name == r.name for x in rules):
+                    raise YorError(f"rule \"{r.name}\" is defined twice", r.line)
+                rules.append(r)
                 continue
             if self.at("struct"):
                 sd = self.struct_def()
@@ -511,7 +534,64 @@ class Parser:
                     raise YorError(f"unknown effect '{c}' in the effects of '{fn.name}'; effects are io, panic, "
                                    f"diverge, leak, steps <= e, depth <= e, and names declared with "
                                    f"`effect NAME;` at the top of the file", fn.caps_line or fn.line)
-        return Program(fns, self.src, structs, effects)
+        for r in rules:
+            for c in sorted((r.effects or set()) - set(BUILTIN_EFFECTS)):
+                if c not in effects:
+                    raise YorError(f"unknown effect '{c}' in the effects of rule \"{r.name}\"; effects are io, "
+                                   f"panic, diverge, leak, net, nondet, taint and names declared with "
+                                   f"`effect NAME;` at the top of the file", r.line)
+        return Program(fns, self.src, structs, effects, rules)
+
+    def rule_def(self) -> RuleDef:
+        start = self.peek()
+        self.i += 1
+        nt = self.peek()
+        self.i += 1
+        name = nt.text[1:-1].strip()
+        if not name:
+            raise YorError("a rule needs a name in quotes, e.g. rule \"nothing prints\" for fn effects { }", nt.line)
+        self.eat("for")
+        self.eat("fn")
+        params, ret = [], None
+        if self.at("("):
+            self.eat("(")
+            while not self.at(")"):
+                p = self.name()
+                self.eat(":")
+                params.append((p.text, self.type()))
+                if not self.at(")"):
+                    self.eat(",")
+            self.eat(")")
+        if self.at("->"):
+            self.i += 1
+            ret = self.type()
+        req, ens, eff, secrets = [], [], None, []
+        while self.at("requires") or self.at("ensures") or (self.at_word("effects") and self.at("{", 1)) or \
+                (self.at_word("secret") and self.peek(1).kind == "name"):
+            kw = self.peek()
+            self.i += 1
+            if kw.text == "effects":
+                row = self.effect_row(kw.line)
+                if row["bounds"]:
+                    raise YorError("a rule's effects list which effects are allowed (io, panic, diverge, leak, "
+                                   "net, nondet, taint or a declared effect); put steps and depth bounds on the "
+                                   "functions", kw.line)
+                eff = set(row["names"]) | set(row["caps"])
+            elif kw.text == "secret":
+                nm = self.name()
+                if nm.text not in [p for p, _ in params]:
+                    raise YorError(f"rule \"{name}\" marks '{nm.text}' secret, but it is not one of the rule's "
+                                   f"parameters", nm.line)
+                secrets.append(nm.text)
+            else:
+                e0 = self.peek().pos
+                self.expr()
+                (req if kw.text == "requires" else ens).append(self.src[e0:self.peek().pos].strip())
+        if not (req or ens or eff is not None or secrets):
+            raise YorError(f"rule \"{name}\" says nothing: give it requires, ensures, effects {{ ... }} or "
+                           f"secret lines", start.line)
+        return RuleDef(name, start.line, params, ret, req, ens, eff, secrets,
+                       self.src[start.pos:self.toks[self.i - 1].pos + len(self.toks[self.i - 1].text)])
 
     def struct_def(self) -> StructDef:
         start = self.eat("struct")
@@ -1163,9 +1243,12 @@ def _add_host_bindings(fns, src):
         fns[n] = f
 
 
-def parse(src: str) -> Program:
+def parse(src: str, check_rules: bool = True) -> Program:
     prog = Parser(src).program()
     check_program(prog)
+    if prog.rules and check_rules:
+        from .rules import check_module_rules
+        check_module_rules(prog)
     return prog
 
 

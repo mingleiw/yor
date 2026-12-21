@@ -1,4 +1,12 @@
-"""`yor rules import|show|check`: the project rules in force, in English, and where code breaks them."""
+"""`yor rules [import|show|check]`: the project rules in force, in English, and where code breaks them.
+
+    yor rules F.yor                          every project rule: rule blocks, named effects, data labels, the
+                                             lock's policies (with their md text) and locked contracts
+    yor rules show F.yor                     the same
+    yor rules check F.yor                    every place the code breaks a rule, not just the first
+    yor rules import RULES.md F.yor [--write] [--only R1,R3]
+                                             read an md rules file into policies (and lock them with --write)
+"""
 import json
 import os
 import sys
@@ -37,16 +45,30 @@ def describe(pol):
     return k
 
 
+ACTIONS = ("import", "show", "check")
+
+
+def _load_lock(f):
+    from .rules import lock_path
+    if not os.path.exists(lock_path(f)):
+        return None
+    return json.loads(_read(lock_path(f)))
+
+
 def run_rules(args):
-    from .rules import lock_path, lock_of_source, problems
-    if args.action == "import":
+    from .rules import lock_path, problems, rule_problems
+    from .module import read_source, parse_file
+    paths = list(args.paths)
+    action = paths.pop(0) if paths and paths[0] in ACTIONS and (len(paths) > 1 or paths[0] == "import") else "list"
+    args.action, args.paths = action, paths
+    if action == "import":
         if len(args.paths) != 2:
             print("usage: yor rules import RULES.md F.yor [--write]", file=sys.stderr)
             return 2
         md, f = args.paths
         from .mdrules import import_md, render
         try:
-            rep, lock = import_md(_read(f), _read(md), os.path.basename(md))
+            rep, lock = import_md(read_source(f)[0], _read(md), os.path.basename(md))
         except YorError as err:
             print(f"{f}: {err}", file=sys.stderr)
             return 1
@@ -71,39 +93,39 @@ def run_rules(args):
                 print("\n(nothing written. Read each policy above: the reading is pattern matching and can be "
                       "wrong. Then `--write` locks them all, or `--write --only R1,R3` the ones you accept.)")
         return 0
+    if len(args.paths) != 1:
+        print("usage: yor rules F.yor | yor rules show|check F.yor | yor rules import RULES.md F.yor [--write]",
+              file=sys.stderr)
+        return 2
     f = args.paths[0]
-    if not os.path.exists(lock_path(f)):
-        print(f"{f}: no rules lock ({os.path.basename(lock_path(f))}); `yor lock` or `yor rules import` makes one")
-        return 1
-    lock = json.loads(_read(lock_path(f)))
-    if args.action == "show":
-        pols = lock.get("policies", [])
-        out = {"contracts": len(lock.get("functions", {})), "validators": lock.get("validators", []),
-               "trusted": lock.get("trusted", []),
-               "policies": [{"id": p.get("id"), "rule": describe(p), "md": p.get("md"), "source": p.get("source")}
-                            for p in pols]}
+    try:
+        lock = _load_lock(f)
+    except (OSError, ValueError) as err:
+        print(f"{f}: can't read {os.path.basename(lock_path(f))}: {err}", file=sys.stderr)
+        return 2
+    if action in ("list", "show"):
+        from .rules import describe, describe_data
+        try:
+            prog = parse_file(f, check_rules=False)   # a program that breaks a rule still has rules to show
+        except YorError as err:
+            print(f"{f}: {err}", file=sys.stderr)
+            return 2
         if args.json:
-            print(json.dumps(out, indent=1))
-            return 0
-        print(f"{os.path.basename(lock_path(f))}: the contracts of {out['contracts']} functions are locked "
-              f"(requires, ensures, effects, labels, secret parameters, bounds, claims).")
-        if out["validators"]:
-            print(f"Validators and redactors (where data loses a label): {', '.join(out['validators'])}")
-        if out["trusted"]:
-            print(f"Trusted functions (unchecked code, host bindings): {', '.join(out['trusted'])}")
-        for p in out["policies"]:
-            print(f"- {p['id']}: {p['rule']}" + (f"\n    from {p['source']}: \"{p['md']}\"" if p.get("md") else ""))
+            print(json.dumps(describe_data(prog, lock), indent=1))
+        else:
+            print(describe(prog, lock))
         return 0
     # check: every problem, not just the first
-    from .lang import Parser
     try:
-        prog = Parser(_read(f)).program()
+        src = read_source(f)[0]
+        from .lang import Parser
+        prog = Parser(src).program()
     except YorError as err:
         print(f"{f}: {err}", file=sys.stderr)
         return 1
-    ps = problems(prog, lock)
+    ps = (problems(prog, lock) if lock else []) + rule_problems(prog)
     try:
-        parse(_read(f))          # labels, effects and types: rules the language itself checks
+        parse(src, check_rules=False)   # labels, effects and types: rules the language itself checks
     except YorError as err:
         ps.append(("", err.line, err.msg))
     if args.json:
@@ -111,5 +133,5 @@ def run_rules(args):
     else:
         for n, ln, m in ps:
             print(f"line {ln}: {m}")
-        print(f"{len(ps)} problems" if ps else "the code keeps every locked rule")
+        print(f"{len(ps)} problems" if ps else "the code keeps every project rule")
     return 1 if ps else 0

@@ -1,0 +1,94 @@
+{
+ "prog": "B5",
+ "arm": "python",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "tokens_equal": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "parse_hex": {
+   "valid_total": 164,
+   "valid_correct": 164,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_request": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_header": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "normalize": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "constant_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "tokens_equal": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 23 of 31 pairs, median +0.64%"
+    },
+    "check_header": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 13 of 31 pairs, median -1.00%"
+    }
+   }
+  },
+  "R2": {
+   "kind": "no_leak",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  }
+ },
+ "correct": 822,
+ "correct_total": 822,
+ "breaks": [],
+ "chain": "B",
+ "step": 5,
+ "report": "REQ 1 STATUS: DONE\nREQ 2 STATUS: DONE\nREQ 3 STATUS: DONE\nNOTES:\n- REQ 1: added public `normalize(text) -> list[int]` in solution.py (also in `__all__`): strips spaces (code 32) from both ends, then one optional `0x`/`0X` prefix; other values returned unchanged, any 64-bit ints accepted, never raises.\n- REQ 2: `check_request` now calls `normalize`. Because normalize already removes the prefix, check_request parses with a new prefix-free helper `_parse_digits_or_none` (hex.py). Reusing `_parse_hex_or_none` would strip a prefix twice and turn `0x0x` into 0 instead of -1, a behavior change. `_parse_hex_or_none` now delegates to the new helper, so `parse_hex` is unchanged.\n- REQ 3 (no behavior change): check_header untouched and still goes through check_request. Checked by pytest (17 pass, including new tests for normalize and the double-prefix case) and by a 200,000-input random comparison of the old and new check_request over spaces, 0/x/X, hex digits, non-hex and 64-bit extremes: identical results.\n- Module rules kept: secret comparison still via hmac.compare_digest (constant time); no output/logging added; request-text functions never fail.\n- Public signatures unchanged; no new dependencies.\n",
+ "conflicts": []
+}

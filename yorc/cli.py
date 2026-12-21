@@ -19,8 +19,8 @@ POOL_DIED = ("a checking process died before it finished, most likely out of mem
 
 
 def load(path):
-    with open(path) as fh:
-        prog = parse(fh.read())
+    from .module import parse_file
+    prog = parse_file(path)      # the file and every file it `use`s
     from .rules import enforce
     enforce(prog, path)          # locked project rules (F.rules.json), if any
     return prog
@@ -48,8 +48,9 @@ def fmt_inputs(d):
     return ", ".join(f"{k} = {render(v)}" for k, v in d.items()) or "(no inputs)"
 
 
-def print_check(report, out):
+def print_check(report, out, where=None):
     w = out.write
+    W = where or (lambda l: f"line {l}")
     w(f"yor check {report['file']}  (z3 {report['tools']['z3']})\n\n")
     for name, e in report["functions"].items():
         claim, v = e["claim"], e["verdict"]
@@ -57,7 +58,7 @@ def print_check(report, out):
         if claim == "pure":
             for o in e.get("obligations", []):
                 if o["status"] != "proved":
-                    w(f"   {o['status'].upper()}: {o['kind']} (line {o['line']}): {o['text']}\n")
+                    w(f"   {o['status'].upper()}: {o['kind']} ({W(o['line'])}): {o['text']}\n")
                     if o.get("counterexample") is not None:
                         w(f"      counterexample: {fmt_inputs(o['counterexample'])}\n")
             if e.get("obligations"):
@@ -67,7 +68,7 @@ def print_check(report, out):
             continue
         for o in e.get("obligations", []):
             if o["status"] != "proved":
-                w(f"   {o['status'].upper()}: {o['kind']} (line {o['line']}): {o['text']}\n")
+                w(f"   {o['status'].upper()}: {o['kind']} ({W(o['line'])}): {o['text']}\n")
                 if o.get("counterexample") is not None:
                     w(f"      counterexample: {fmt_inputs(o['counterexample'])}\n")
                     if o.get("state"):
@@ -87,7 +88,7 @@ def print_check(report, out):
                 if o["status"] == "proved" and o.get("cvc5") not in ("unsat", None):
                     note = ("" if o["cvc5"] != "unknown" else
                             "  [done accepts Z3's proof when the bounded re-check agrees and lists it for a human]")
-                    w(f"      cvc5 says {o['cvc5']}: {o['kind']} (line {o['line']}): {o['text']}{note}\n")
+                    w(f"      cvc5 says {o['cvc5']}: {o['kind']} ({W(o['line'])}): {o['text']}{note}\n")
         s = e.get("strength")
         if s:
             if s["requires_satisfiable"] == "no":
@@ -119,7 +120,7 @@ def print_check(report, out):
         if t:
             if t["failure"]:
                 f = t["failure"]
-                w(f"   test failed: {f['kind']} in '{f['fn']}' at line {f['line']} with {fmt_inputs(f['input'])}\n")
+                w(f"   test failed: {f['kind']} in '{f['fn']}' at {W(f['line'])} with {fmt_inputs(f['input'])}\n")
                 w(f"      {f['message']}\n")
             else:
                 extra = f", {t['gave_up']} too slow to finish, not counted" if t.get("gave_up") else ""
@@ -141,6 +142,17 @@ def print_check(report, out):
         if e.get("assumptions"):
             w(f"   rests on trusted: {', '.join(e['assumptions'])}\n")
         w("\n")
+
+
+def _where(prog):
+    from .module import locate
+    origins = getattr(prog, "origins", None)
+    if not origins or len(origins) < 2:
+        return None
+    def W(l):
+        f, k = locate(origins, l)
+        return f"line {l}" if f == origins[0][1] else f"{os.path.basename(f)} line {k}"
+    return W
 
 
 def main(argv=None):
@@ -236,8 +248,8 @@ def main(argv=None):
 
     if args.cmd == "lock":
         from .rules import lock_of_source, lock_path
-        with open(args.file) as fh:
-            lk = lock_of_source(fh.read())
+        from .module import read_source
+        lk = lock_of_source(read_source(args.file)[0])
         with open(lock_path(args.file), "w") as fh:
             json.dump(lk, fh, indent=1)
         print(f"locked {len(lk['functions'])} functions' contracts in {lock_path(args.file)}")
@@ -276,7 +288,7 @@ def main(argv=None):
         with open(out, "w") as fh:
             json.dump(report, fh, indent=2, sort_keys=True, default=_jsonable)
         if not args.quiet:
-            print_check(report, sys.stdout)
+            print_check(report, sys.stdout, where=_where(prog))
             inc = report["incremental"]
             print(f"{inc['functions_checked']} functions checked, {inc['functions_reused']} reused unchanged "
                   f"evidence, in {inc['seconds']:.2f} s")

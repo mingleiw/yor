@@ -21,7 +21,11 @@ from yorc.lang import parse
 from yorc.interp import Interp
 LOCK = sys.argv[7] if len(sys.argv) > 7 else ""
 try:
-    prog = parse(open(sol).read())
+    try:
+        from yorc.module import parse_file
+        prog = parse_file(sol)
+    except ImportError:
+        prog = parse(open(sol).read())
     if LOCK:                       # the project's canonical rules lock (what CI would enforce)
         from yorc.rules import enforce
         enforce(prog, lock=json.load(open(LOCK)))

@@ -183,7 +183,8 @@ def _run_once(args):
     with open(path) as fh:
         src = fh.read()
     try:
-        prog = parse(src)
+        from .module import parse_file
+        prog = parse_file(path)
         from .rules import enforce
         enforce(prog, path)      # locked project rules (F.rules.json), if any
     except YorError as err:

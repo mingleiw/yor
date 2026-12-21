@@ -1,7 +1,7 @@
 # How much of an md harness `yor rules import` turns into checks
 
 `yor rules import RULES.md F.yor` reads an agent rules file (CLAUDE.md / AGENTS.md style) rule by rule and
-writes the ones yor can check as policies in `F.rules.json` (`--write`, or `--write --only R1,R3`). The reading
+writes the ones yor can check as policies in the module's lock (`--write`; into F.yor, or `F.rules.json` when the module has one, or `--write --only R1,R3`). The reading
 is deterministic pattern matching, so this measures it on files it was not written for.
 
 - **Set A** (`set_a/`): 4 files (users service, payments ledger, webhook ingest, auth tokens), 93 rules, written

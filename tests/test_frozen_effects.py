@@ -43,7 +43,10 @@ def test_lock_refuses_new_effects(tmp_path):
     f.write_text("fn f(x: int) -> int\n{\n  return x;\n}\n")
     env = dict(os.environ, PYTHONPATH=ROOT)
     subprocess.run([sys.executable, "-m", "yorc", "lock", str(f)], check=True, env=env, capture_output=True)
+    locked = f.read_text()                     # the lock is written into m.yor: edit the function, keep the lock
+    assert "// yor-rules-lock v1" in locked
     for eff, body in (("net", "http_post(\"u\", [x])"), ("nondet", "clock()")):
-        f.write_text(f"fn f(x: int) -> int\n  effects {{ {eff} }}\n{{\n  return {body};\n}}\n")
+        f.write_text(locked.replace("fn f(x: int) -> int\n{\n  return x;\n}\n",
+                                    f"fn f(x: int) -> int\n  effects {{ {eff} }}\n{{\n  return {body};\n}}\n"))
         r = subprocess.run([sys.executable, "-m", "yorc", "check", str(f)], env=env, capture_output=True, text=True)
         assert r.returncode != 0 and f"added the effect `{eff}`" in (r.stdout + r.stderr)

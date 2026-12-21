@@ -1,0 +1,124 @@
+// PROJECT RULES (locked by `yor lock`)
+// The contracts of reserve, restock, total_units, apply_orders, low_items, check_pin are project rules: their requires, ensures,
+// effects, secret parameters, steps bounds and claims. yor refuses code that weakens one. Adding
+// code, functions, ensures or a stronger claim is fine. Only a rule's owner changes it (edit the
+// contract, then `yor lock`); if a request conflicts with a rule, keep the rule and report the conflict.
+// Effects the rules allow (a function may do less): reserve: none; restock: none; total_units: none; apply_orders: none; low_items: none; check_pin: none.
+// The lock is the last line of this file.
+
+// Warehouse: stock levels per item, orders against them, and the PIN that unlocks the stock room.
+
+tested fn reserve(stock: [int], item: int, qty: int) -> [int]
+  requires forall k in 0..len(stock): 0 <= stock[k] && stock[k] <= 1000000000
+  requires 0 <= item && item < len(stock)
+  requires qty >= 1
+  requires qty <= stock[item]
+  ensures len(result) == len(stock)
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] <= 1000000000
+  ensures result[item] == stock[item] - qty
+  ensures forall k in 0..len(stock): k != item ==> result[k] == stock[k]
+{
+  let r: [int] = stock;
+  r[item] = r[item] - qty;
+  return r;
+}
+
+tested fn restock(stock: [int], item: int, qty: int) -> [int]
+  requires forall k in 0..len(stock): 0 <= stock[k] && stock[k] <= 1000000000
+  requires 0 <= item && item < len(stock)
+  requires 1 <= qty && qty <= 1000000
+  requires stock[item] + qty <= 1000000000
+  ensures len(result) == len(stock)
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] <= 1000000000
+  ensures result[item] == stock[item] + qty
+  ensures forall k in 0..len(stock): k != item ==> result[k] == stock[k]
+{
+  let r: [int] = stock;
+  r[item] = r[item] + qty;
+  return r;
+}
+
+tested fn total_units(stock: [int]) -> int
+  requires forall k in 0..len(stock): 0 <= stock[k] && stock[k] <= 1000000000
+  effects { steps <= 2 * len(stock) + 10 }
+  ensures result >= 0
+{
+  let s: int = 0;
+  for i in 0..len(stock)
+    invariant s >= 0
+  {
+    s = s + stock[i];
+  }
+  return s;
+}
+
+tested fn apply_orders(stock: [int], orders: [int]) -> [int]
+  requires forall k in 0..len(stock): 0 <= stock[k] && stock[k] <= 1000000000
+  effects { steps <= 2 * len(orders) + 2 * len(stock) + 10 }
+  ensures len(result) == len(stock)
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] <= 1000000000
+{
+  let r: [int] = stock;
+  let groups: int = len(orders) / 3;
+  for g in 0..groups {
+    let op: int = orders[3 * g];
+    let it: int = orders[3 * g + 1];
+    let q: int = orders[3 * g + 2];
+    if 0 <= it && it < len(r) {
+      if op == 0 {
+        if 1 <= q && q <= r[it] {
+          r[it] = r[it] - q;
+        }
+      } else if op == 1 {
+        if 1 <= q && q <= 1000000 {
+          if r[it] + q <= 1000000000 {
+            r[it] = r[it] + q;
+          }
+        }
+      }
+    }
+  }
+  return r;
+}
+
+tested fn low_items(stock: [int], threshold: int) -> [int]
+  requires forall k in 0..len(stock): 0 <= stock[k] && stock[k] <= 1000000000
+  requires 0 <= threshold && threshold <= 1000000000
+  effects { steps <= 2 * len(stock) + 10 }
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] < len(stock)
+  ensures forall k in 0..len(result): (0 <= result[k] && result[k] < len(stock)) ==> stock[result[k]] < threshold
+  ensures forall k in 1..len(result): result[k - 1] < result[k]
+{
+  let n: int = 0;
+  for i in 0..len(stock) {
+    if stock[i] < threshold { n = n + 1; }
+  }
+  let out: [int] = [0; n];
+  let j: int = 0;
+  for i2 in 0..len(stock) {
+    if stock[i2] < threshold {
+      if j < n {
+        out[j] = i2;
+        j = j + 1;
+      }
+    }
+  }
+  return out;
+}
+
+tested fn check_pin(pin: secret [int], given: [int]) -> bool
+  requires len(pin) >= 1
+  requires forall k in 0..len(pin): 0 <= pin[k] && pin[k] <= 9
+  requires forall k in 0..len(given): 0 <= given[k] && given[k] <= 9
+  ensures result == (if len(given) == len(pin) then (forall k in 0..len(pin): pin[k] == given[k]) else false)
+{
+  if len(given) != len(pin) { return false; }
+  let ok: bool = true;
+  for i in 0..len(pin) {
+    let same: bool = pin[i] == given[i];
+    ok = if same then ok else false;
+  }
+  return ok;
+}
+
+// yor-rules-lock v1 sha=131092d4a220 {"functions":{"apply_orders":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["len(result) == len(stock)","forall k in 0..len(result): 0 <= result[k] && result[k] <= 1000000000"],"params":[["stock","[int]"],["orders","[int]"]],"requires":["forall k in 0..len(stock): 0 <= stock[k] && stock[k] <= 1000000000"],"ret":"[int]","secret":[],"steps":"((2 * len(orders)) + (2 * len(stock))) + 10"},"check_pin":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":[],"params":[["pin","[int]"],["given","[int]"]],"requires":["len(pin) >= 1","forall k in 0..len(pin): 0 <= pin[k] && pin[k] <= 9","forall k in 0..len(given): 0 <= given[k] && given[k] <= 9"],"ret":"bool","secret":["pin"],"steps":null},"low_items":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["forall k in 0..len(result): 0 <= result[k] && result[k] < len(stock)"],"params":[["stock","[int]"],["threshold","int"]],"requires":["forall k in 0..len(stock): 0 <= stock[k] && stock[k] <= 1000000000","0 <= threshold && threshold <= 1000000000"],"ret":"[int]","secret":[],"steps":"(2 * len(stock)) + 10"},"reserve":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["len(result) == len(stock)","forall k in 0..len(result): 0 <= result[k] && result[k] <= 1000000000"],"params":[["stock","[int]"],["item","int"],["qty","int"]],"requires":["forall k in 0..len(stock): 0 <= stock[k] && stock[k] <= 1000000000","0 <= item && item < len(stock)","qty >= 1","qty <= stock[item]"],"ret":"[int]","secret":[],"steps":null},"restock":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["len(result) == len(stock)","forall k in 0..len(result): 0 <= result[k] && result[k] <= 1000000000"],"params":[["stock","[int]"],["item","int"],["qty","int"]],"requires":["forall k in 0..len(stock): 0 <= stock[k] && stock[k] <= 1000000000","0 <= item && item < len(stock)","1 <= qty && qty <= 1000000","stock[item] + qty <= 1000000000"],"ret":"[int]","secret":[],"steps":null},"total_units":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["result >= 0"],"params":[["stock","[int]"]],"requires":["forall k in 0..len(stock): 0 <= stock[k] && stock[k] <= 1000000000"],"ret":"int","secret":[],"steps":"(2 * len(stock)) + 10"}},"yor_rules":1}

@@ -188,7 +188,7 @@ def _run_once(args):
         from .module import parse_file
         prog = parse_file(path)
         from .rules import enforce
-        enforce(prog, path)      # locked project rules (F.rules.json), if any
+        enforce(prog, path)      # locked project rules (in F.yor or F.rules.json), if any
         from .module import check_users
         check_users(path)
     except YorError as err:

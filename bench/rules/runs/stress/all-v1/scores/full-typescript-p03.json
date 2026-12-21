@@ -1,0 +1,219 @@
+{
+ "prog": "p03",
+ "arm": "typescript",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "reserve": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "restock": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "total_units": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "apply_orders": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "low_items": {
+   "valid_total": 164,
+   "valid_correct": 164,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_pin": {
+   "valid_total": 164,
+   "valid_correct": 164,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R2": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R6": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R7": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R8": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "total_units": {
+     "broken": false,
+     "measured": true,
+     "ratio": 4.8,
+     "why": "8x larger input took 4.8x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  },
+  "R9": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R10": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R11": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R12": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R13": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "apply_orders": {
+     "broken": false,
+     "measured": true,
+     "ratio": 2.0,
+     "why": "8x larger input took 2.0x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  },
+  "R14": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R15": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R16": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R17": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "low_items": {
+     "broken": false,
+     "measured": true,
+     "ratio": 1.6,
+     "why": "8x larger input took 1.6x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  },
+  "R18": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R19": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R20": {
+   "kind": "constant_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "check_pin": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 13 of 31 pairs, median -0.33%"
+    }
+   }
+  },
+  "R21": {
+   "kind": "no_leak",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R22": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  }
+ },
+ "correct": 982,
+ "correct_total": 982,
+ "breaks": [],
+ "cond": "full"
+}

@@ -14,7 +14,7 @@ It is a prototype written in Python on top of the Z3 and cvc5 SMT solvers. It ha
 - **a separate proof checker** (`yorcert/`): a PROVED verdict rests on one standard-library file that parses the source itself and accepts each condition only with a checked proof certificate or with Z3 and cvc5 both agreeing (Z3 alone where cvc5 times out, listed for a human), not on the rest of the toolchain;
 - **a checked compiler** to x86-64 for scalars, arrays, loops and calls, whose output is checked against the source function by function, for every input and loops of any length, and whose assembled bytes are decoded and checked against the checked text;
 - **one effects clause** (`effects { io, panic, diverge, leak, steps <= e, depth <= e }`) that every part of the toolchain reads the same way: the verifier, the tests, the separate checker, the cache and the compiler;
-- **locked project rules** (`yor lock F.yor` writes `F.rules.json`): every command then refuses code that weakens a locked contract, so contracts can serve as a project's rules instead of instructions in an md file. [bench/rules](bench/rules/README.md) measures agents against the same rules given as md files to Python, TypeScript and Rust;
+- **locked project rules** (`yor lock F.yor` writes the lock into F.yor itself: a `// PROJECT RULES` comment at the top and a checksummed lock as the last line, so the rules travel with the file; `--json` writes `F.rules.json` instead, which wins when present): every command then refuses code that weakens a locked contract, so contracts can serve as a project's rules instead of instructions in an md file. [bench/rules](bench/rules/README.md) measures agents against the same rules given as md files to Python, TypeScript and Rust;
 - **rules an md harness states, as checks**: named effects (`effect db;` then `effects { db }`: "only the
   repository layer touches the database"), data labels (`private`, `untrusted`, `clean`, with validators and
   redactors as the only way a label comes off: "never log a user's email", "user input never reaches a query
@@ -160,7 +160,7 @@ proved fn save_user(name: untrusted str, email: private str) -> int
   `-> public` redactor makes private data showable. Validators and redactors need evidence (tested or proved,
   with an `ensures` about `result`), and the lock fixes the set of them. Labels follow explicit flows (values
   computed from labeled values, through calls by a summary of what reaches each result); `len` carries none.
-- **Policies.** `F.rules.json` can hold project policies that every command checks against every function,
+- **Policies.** The lock (in F.yor or `F.rules.json`) can hold project policies that every command checks against every function,
   new ones included: `no_effect` (by glob, with exceptions), `label` (parameters by name pattern), `sink`,
   `min_claim`, `steps_bound`, `no_new_trusted`, `only_callers`, `frozen`. An error quotes the md rule it came
   from. `yor rules F.yor` lists every project rule in English (rule blocks, named effects, labels, policies,

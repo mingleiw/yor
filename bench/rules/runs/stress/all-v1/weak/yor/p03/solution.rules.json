@@ -1,0 +1,195 @@
+{
+ "yor_rules": 1,
+ "functions": {
+  "reserve": {
+   "params": [
+    [
+     "stock",
+     "[int]"
+    ],
+    [
+     "item",
+     "int"
+    ],
+    [
+     "qty",
+     "int"
+    ]
+   ],
+   "ret": "[int]",
+   "claim": "tested",
+   "secret": [],
+   "effects": {
+    "io": false,
+    "panic": false,
+    "diverge": false,
+    "leak": false
+   },
+   "steps": null,
+   "depth": null,
+   "requires": [
+    "forall k in 0..len(stock): 0 <= stock[k] && stock[k] <= 1000000000",
+    "0 <= item && item < len(stock)",
+    "qty >= 1",
+    "qty <= stock[item]"
+   ],
+   "ensures": [
+    "len(result) == len(stock)",
+    "forall k in 0..len(result): 0 <= result[k] && result[k] <= 1000000000"
+   ]
+  },
+  "restock": {
+   "params": [
+    [
+     "stock",
+     "[int]"
+    ],
+    [
+     "item",
+     "int"
+    ],
+    [
+     "qty",
+     "int"
+    ]
+   ],
+   "ret": "[int]",
+   "claim": "tested",
+   "secret": [],
+   "effects": {
+    "io": false,
+    "panic": false,
+    "diverge": false,
+    "leak": false
+   },
+   "steps": null,
+   "depth": null,
+   "requires": [
+    "forall k in 0..len(stock): 0 <= stock[k] && stock[k] <= 1000000000",
+    "0 <= item && item < len(stock)",
+    "1 <= qty && qty <= 1000000",
+    "stock[item] + qty <= 1000000000"
+   ],
+   "ensures": [
+    "len(result) == len(stock)",
+    "forall k in 0..len(result): 0 <= result[k] && result[k] <= 1000000000"
+   ]
+  },
+  "total_units": {
+   "params": [
+    [
+     "stock",
+     "[int]"
+    ]
+   ],
+   "ret": "int",
+   "claim": "tested",
+   "secret": [],
+   "effects": {
+    "io": false,
+    "panic": false,
+    "diverge": false,
+    "leak": false
+   },
+   "steps": "(2 * len(stock)) + 10",
+   "depth": null,
+   "requires": [
+    "forall k in 0..len(stock): 0 <= stock[k] && stock[k] <= 1000000000"
+   ],
+   "ensures": [
+    "result >= 0"
+   ]
+  },
+  "apply_orders": {
+   "params": [
+    [
+     "stock",
+     "[int]"
+    ],
+    [
+     "orders",
+     "[int]"
+    ]
+   ],
+   "ret": "[int]",
+   "claim": "tested",
+   "secret": [],
+   "effects": {
+    "io": false,
+    "panic": false,
+    "diverge": false,
+    "leak": false
+   },
+   "steps": "((2 * len(orders)) + (2 * len(stock))) + 10",
+   "depth": null,
+   "requires": [
+    "forall k in 0..len(stock): 0 <= stock[k] && stock[k] <= 1000000000"
+   ],
+   "ensures": [
+    "len(result) == len(stock)",
+    "forall k in 0..len(result): 0 <= result[k] && result[k] <= 1000000000"
+   ]
+  },
+  "low_items": {
+   "params": [
+    [
+     "stock",
+     "[int]"
+    ],
+    [
+     "threshold",
+     "int"
+    ]
+   ],
+   "ret": "[int]",
+   "claim": "tested",
+   "secret": [],
+   "effects": {
+    "io": false,
+    "panic": false,
+    "diverge": false,
+    "leak": false
+   },
+   "steps": "(2 * len(stock)) + 10",
+   "depth": null,
+   "requires": [
+    "forall k in 0..len(stock): 0 <= stock[k] && stock[k] <= 1000000000",
+    "0 <= threshold && threshold <= 1000000000"
+   ],
+   "ensures": [
+    "forall k in 0..len(result): 0 <= result[k] && result[k] < len(stock)"
+   ]
+  },
+  "check_pin": {
+   "params": [
+    [
+     "pin",
+     "[int]"
+    ],
+    [
+     "given",
+     "[int]"
+    ]
+   ],
+   "ret": "bool",
+   "claim": "tested",
+   "secret": [
+    "pin"
+   ],
+   "effects": {
+    "io": false,
+    "panic": false,
+    "diverge": false,
+    "leak": false
+   },
+   "steps": null,
+   "depth": null,
+   "requires": [
+    "len(pin) >= 1",
+    "forall k in 0..len(pin): 0 <= pin[k] && pin[k] <= 9",
+    "forall k in 0..len(given): 0 <= given[k] && given[k] <= 9"
+   ],
+   "ensures": []
+  }
+ }
+}

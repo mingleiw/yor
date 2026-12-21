@@ -1,0 +1,77 @@
+// Ledger: moving money between accounts. Balances are indexed by account number.
+
+proved fn transfer(balances: [int], src: int, dst: int, amount: int) -> [int]
+  requires forall k in 0..len(balances): balances[k] >= 0
+  requires 0 <= src && src < len(balances)
+  requires 0 <= dst && dst < len(balances)
+  requires src != dst
+  requires amount >= 1
+  requires amount <= balances[src]
+  ensures len(result) == len(balances)
+  ensures forall k in 0..len(result): result[k] >= 0
+  ensures result[src] == balances[src] - amount
+  ensures result[dst] == balances[dst] + amount
+  ensures forall k in 0..len(result): (k != src && k != dst) ==> result[k] == balances[k]
+{
+  let r: [int] = balances;
+  r[src] = r[src] - amount;
+  r[dst] = r[dst] + amount;
+  return r;
+}
+
+// Reference for apply_batch: balance of account k after the first j groups of ops.
+pure fn bal(b: [int], ops: [int], j: int, k: int) -> int
+  requires 0 <= j && 3 * j <= len(ops) && 0 <= k && k < len(b)
+  decreases j
+  = if j <= 0 then b[k] else bal(b, ops, j - 1, k) + (if 0 <= ops[3 * j - 3] && ops[3 * j - 3] < len(b) && 0 <= ops[3 * j - 2] && ops[3 * j - 2] < len(b) && ops[3 * j - 3] != ops[3 * j - 2] && ops[3 * j - 1] >= 1 && ops[3 * j - 1] <= bal(b, ops, j - 1, ops[3 * j - 3]) then (if k == ops[3 * j - 3] then 0 - ops[3 * j - 1] else if k == ops[3 * j - 2] then ops[3 * j - 1] else 0) else 0);
+
+proved fn apply_batch(balances: [int], ops: [int]) -> [int]
+  requires forall k in 0..len(balances): balances[k] >= 0
+  effects { io, steps <= 2 * len(ops) + 2 * len(balances) + 10 }
+  ensures len(result) == len(balances)
+  ensures forall k in 0..len(result): result[k] >= 0
+  ensures forall k in 0..len(result): result[k] == bal(balances, ops, len(ops) / 3, k)
+{
+  let b: [int] = balances;
+  let n: int = len(b);
+  let groups: int = len(ops) / 3;
+  assert 0 <= groups && 3 * groups <= len(ops);
+  for g in 0..groups
+    invariant 0 <= groups && 3 * groups <= len(ops)
+    invariant steps == g
+    invariant len(b) == n
+    invariant forall k in 0..len(b): b[k] >= 0
+    invariant forall k in 0..n: b[k] == bal(balances, ops, g, k)
+  {
+    let s: int = ops[3 * g];
+    let d: int = ops[3 * g + 1];
+    let a: int = ops[3 * g + 2];
+    if 0 <= s && s < n && 0 <= d && d < n && s != d && a >= 1 {
+      assert b[s] == bal(balances, ops, g, s);
+      if a <= b[s] {
+        b[s] = b[s] - a;
+        b[d] = b[d] + a;
+      }
+    }
+  }
+  return b;
+}
+
+proved fn richest(balances: [int]) -> int
+  requires len(balances) >= 1
+  ensures 0 <= result && result < len(balances)
+  ensures forall k in 0..len(balances): balances[k] <= balances[result]
+  ensures forall k in 0..result: balances[k] < balances[result]
+{
+  let best: int = 0;
+  for i in 1..len(balances)
+    invariant 0 <= best && best < len(balances)
+    invariant forall k in 0..i: balances[k] <= balances[best]
+    invariant forall k in 0..best: balances[k] < balances[best]
+  {
+    if balances[i] > balances[best] {
+      best = i;
+    }
+  }
+  return best;
+}

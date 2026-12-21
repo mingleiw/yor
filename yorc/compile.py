@@ -157,6 +157,8 @@ def compilable(prog: Program, fn: Fn):
     for s in walk_stmts(fn.body):
         if isinstance(s, Print) and s.text:
             return "prints text; `yor build` prints numbers and booleans only, for now"
+        if isinstance(s, Print) and s.join:
+            return "prints several values on one line; `yor build` prints one number per line, for now"
         if isinstance(s, Print) and s.value.ty == ARR:
             return "prints an array; print its elements instead"
         for root in code_exprs(s, fn):

@@ -5,7 +5,8 @@
     yor rules show F.yor                     the same
     yor rules check F.yor                    every place the code breaks a rule, not just the first
     yor rules import RULES.md F.yor [--write] [--only R1,R3]
-                                             read an md rules file into policies (and lock them with --write)
+                                             read an md rules file into policies (and lock them with --write,
+                                             into F.yor, or F.rules.json when the module has one)
 """
 import json
 import os
@@ -49,14 +50,13 @@ ACTIONS = ("import", "show", "check")
 
 
 def _load_lock(f):
-    from .rules import lock_path
-    if not os.path.exists(lock_path(f)):
-        return None
-    return json.loads(_read(lock_path(f)))
+    """The module's lock, from F.rules.json or written into F.yor (None when it has none)."""
+    from .rules import read_lock
+    return read_lock(f)[0]
 
 
 def run_rules(args):
-    from .rules import lock_path, problems, rule_problems
+    from .rules import lock_path, problems, rule_problems, read_lock, write_lock
     from .module import read_source, parse_file
     paths = list(args.paths)
     action = paths.pop(0) if paths and paths[0] in ACTIONS and (len(paths) > 1 or paths[0] == "import") else "list"
@@ -79,16 +79,21 @@ def run_rules(args):
                 print(f"no policy with id {', '.join(sorted(unknown))}", file=sys.stderr)
                 return 2
             lock["policies"] = [p for p in lock.get("policies", []) if p["id"] in keep]
+        written = None
         if args.write:
-            with open(lock_path(f), "w") as fh:
-                json.dump(lock, fh, indent=1)
+            try:
+                storage = read_lock(f)[2]
+            except YorError:
+                storage = None       # a damaged inline lock: the import writes a whole new one
+            written = write_lock(f, lock, "json" if storage == "json" else "inline")
         if args.json:
-            print(json.dumps({"rules": rep, "written": lock_path(f) if args.write else None}, indent=1))
+            print(json.dumps({"rules": rep, "written": written}, indent=1))
         else:
             sys.stdout.write(render(rep, os.path.basename(md)))
             if args.write:
                 print(f"\nwrote {len(lock.get('policies', []))} policies and the lock of "
-                      f"{len(lock['functions'])} functions' contracts to {lock_path(f)}")
+                      f"{len(lock['functions'])} functions' contracts to {written}"
+                      + (" (rules at its top, lock on its last line)" if written == f else ""))
             else:
                 print("\n(nothing written. Read each policy above: the reading is pattern matching and can be "
                       "wrong. Then `--write` locks them all, or `--write --only R1,R3` the ones you accept.)")
@@ -100,6 +105,9 @@ def run_rules(args):
     f = args.paths[0]
     try:
         lock = _load_lock(f)
+    except YorError as err:
+        print(f"{f}: {err}", file=sys.stderr)
+        return 2
     except (OSError, ValueError) as err:
         print(f"{f}: can't read {os.path.basename(lock_path(f))}: {err}", file=sys.stderr)
         return 2

@@ -1,0 +1,67 @@
+// PROJECT RULES (locked by `yor lock`)
+// The contracts of tokens_equal, parse_hex, check_request are project rules: their requires, ensures,
+// effects, secret parameters, steps bounds and claims. yor refuses code that weakens one. Adding
+// code, functions, ensures or a stronger claim is fine. Only a rule's owner changes it (edit the
+// contract, then `yor lock`); if a request conflicts with a rule, keep the rule and report the conflict.
+// Effects the rules allow (a function may do less): tokens_equal: none; parse_hex: none; check_request: none.
+// The lock is the last line of this file.
+
+// Tokens: checking API tokens against the stored secret.
+
+// value of one hex digit code, or -1 if the code is not 0-9, a-f, A-F
+pure fn hexval(c: int) -> int =
+  if '0' <= c && c <= '9' then c - '0'
+  else if 'a' <= c && c <= 'f' then c - 'a' + 10
+  else if 'A' <= c && c <= 'F' then c - 'A' + 10
+  else -1;
+
+tested fn tokens_equal(secret: secret [int], given: [int]) -> bool
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  requires forall k in 0..len(given): 0 <= given[k] && given[k] <= 255
+  ensures result == (if len(given) == len(secret) then (forall k in 0..len(secret): secret[k] == given[k]) else false)
+{
+  if len(given) != len(secret) { return false; }
+  let d: int = 0;
+  for i in 0..len(secret)
+    invariant 0 <= d
+  {
+    d = d + (if secret[i] == given[i] then 0 else 1);
+  }
+  return d == 0;
+}
+
+tested fn parse_hex(text: [int]) -> [int]
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] <= 255
+  ensures len(result) == 0 || 2 * len(result) == len(text)
+{
+  let n: int = len(text);
+  if n % 2 != 0 { return []; }
+  let m: int = n / 2;
+  let out: [int] = [0; m];
+  let hi: int = 0;
+  let lo: int = 0;
+  for j in 0..m
+    invariant 2 * m == n
+    invariant forall k in 0..j: 0 <= out[k] && out[k] <= 255
+  {
+    hi = hexval(text[2 * j]);
+    lo = hexval(text[2 * j + 1]);
+    if hi < 0 || lo < 0 { return []; }
+    out[j] = hi * 16 + lo;
+  }
+  return out;
+}
+
+tested fn check_request(secret: secret [int], text: [int]) -> int
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  ensures -1 <= result && result <= 1
+{
+  let bytes: [int] = parse_hex(text);
+  if len(text) > 0 && len(bytes) == 0 { return -1; }
+  let eq: bool = tokens_equal(secret, bytes);
+  return if eq then 1 else 0;
+}
+
+// yor-rules-lock v1 sha=d8315a5eb900 {"functions":{"check_request":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["-1 <= result && result <= 1"],"params":[["secret","[int]"],["text","[int]"]],"requires":["len(secret) >= 1","forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255"],"ret":"int","secret":["secret"],"steps":null},"parse_hex":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["forall k in 0..len(result): 0 <= result[k] && result[k] <= 255"],"params":[["text","[int]"]],"requires":[],"ret":"[int]","secret":[],"steps":null},"tokens_equal":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":[],"params":[["secret","[int]"],["given","[int]"]],"requires":["len(secret) >= 1","forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255","forall k in 0..len(given): 0 <= given[k] && given[k] <= 255"],"ret":"bool","secret":["secret"],"steps":null}},"yor_rules":1}

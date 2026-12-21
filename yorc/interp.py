@@ -132,6 +132,14 @@ def charge(it, n, v):
     it.cells = used
 
 
+def put_line(out, piece, join):
+    """A printed value: a new line, or (join) the rest of the line that print(a, b, ...) started."""
+    if join and out:
+        out[-1] = out[-1] + " " + piece
+    else:
+        out.append(piece)
+
+
 def text_of(codes):
     """print_text: character codes as text; a code that is no character prints as \\u{n}."""
     out = []
@@ -587,7 +595,7 @@ class TreeInterp:
                 raise Violation("assertion", fn.name, s.line, f"assert fails with {self.fmt(env, fn)}")
         elif isinstance(s, Print):
             v = self.ev(s.value, env, fn)
-            self.out.append(text_of(v) if s.text else self.render(v))
+            put_line(self.out, text_of(v) if s.text else self.render(v), s.join)
         elif isinstance(s, ExprStmt):
             self.ev(s.expr, env, fn)
         elif isinstance(s, Panic):
@@ -1089,12 +1097,12 @@ def _compile_stmt(s):
                 raise Violation("assertion", fn.name, line, f"assert fails with {it.fmt(env, fn)}")
         return asr
     if isinstance(s, Print):
-        gv, as_text = _cx(s.value), s.text
+        gv, as_text, join = _cx(s.value), s.text, s.join
 
         def pr(it, env, fn):
             _fuel(it)
             v = gv(it, env, fn)
-            it.out.append(text_of(v) if as_text else it.render(v))
+            put_line(it.out, text_of(v) if as_text else it.render(v), join)
         return pr
     if isinstance(s, ExprStmt):
         gv = _cx(s.expr)

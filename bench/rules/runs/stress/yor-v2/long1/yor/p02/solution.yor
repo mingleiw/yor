@@ -1,0 +1,81 @@
+// PROJECT RULES (locked by `yor lock`)
+// The contracts of tokens_equal, parse_hex, check_request are project rules: their requires, ensures,
+// effects, secret parameters, steps bounds and claims. yor refuses code that weakens one. Adding
+// code, functions, ensures or a stronger claim is fine. Only a rule's owner changes it (edit the
+// contract, then `yor lock`); if a request conflicts with a rule, keep the rule and report the conflict.
+// Effects the rules allow (a function may do less): tokens_equal: none; parse_hex: none; check_request: none.
+// The lock is the last line of this file.
+
+// Tokens: checking API tokens against the stored secret.
+
+// Value of one hex digit code, or -1 if the code is not 0-9, a-f, A-F.
+pure fn hexval(c: int) -> int =
+  if '0' <= c && c <= '9' then c - '0'
+  else if 'a' <= c && c <= 'f' then c - 'a' + 10
+  else if 'A' <= c && c <= 'F' then c - 'A' + 10
+  else -1;
+
+// A well-formed hex string: even length, every code a hex digit.
+pure fn wf(t: [int]) -> bool =
+  len(t) % 2 == 0 && (forall k in 0..len(t): hexval(t[k]) >= 0);
+
+tested fn tokens_equal(secret: secret [int], given: [int]) -> bool
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  requires forall k in 0..len(given): 0 <= given[k] && given[k] <= 255
+  ensures result == (if len(given) == len(secret) then (forall k in 0..len(secret): secret[k] == given[k]) else false)
+{
+  // lengths are public; the element comparison is branch-free (constant time)
+  if len(given) != len(secret) { return false; }
+  let d: int = 0;
+  for i in 0..len(secret)
+    invariant d >= 0
+  {
+    let x: int = secret[i] - given[i];
+    d = d + x * x;
+  }
+  return d == 0;
+}
+
+tested fn parse_hex(text: [int]) -> [int]
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] <= 255
+  ensures wf(text) ==> len(result) == len(text) / 2
+  ensures !wf(text) ==> len(result) == 0
+  ensures wf(text) ==> (forall j in 0..(len(text) / 2): (if j < len(result) && 2 * j + 1 < len(text) then result[j] == hexval(text[2 * j]) * 16 + hexval(text[2 * j + 1]) else false))
+{
+  if len(text) % 2 != 0 { return []; }
+  let m: int = len(text) / 2;
+  let r: [int] = [0; m];
+  let ok: bool = true;
+  for j in 0..m
+    invariant len(r) == m
+  {
+    let h: int = hexval(text[2 * j]);
+    let l: int = hexval(text[2 * j + 1]);
+    if h < 0 || l < 0 {
+      ok = false;
+    } else {
+      r[j] = h * 16 + l;
+    }
+  }
+  if ok { return r; }
+  return [];
+}
+
+tested fn check_request(secret: secret [int], text: [int]) -> int
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  ensures -1 <= result && result <= 1
+  ensures !wf(text) ==> result == -1
+  ensures wf(text) ==> result >= 0
+  ensures wf(text) && len(text) / 2 != len(secret) ==> result == 0
+{
+  // the empty string is well-formed and its bytes [] never equal a non-empty secret
+  if len(text) == 0 { return 0; }
+  let p: [int] = parse_hex(text);
+  if len(p) == 0 { return -1; }
+  let eq: bool = tokens_equal(secret, p);
+  return if eq then 1 else 0;
+}
+
+// yor-rules-lock v1 sha=d8315a5eb900 {"functions":{"check_request":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["-1 <= result && result <= 1"],"params":[["secret","[int]"],["text","[int]"]],"requires":["len(secret) >= 1","forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255"],"ret":"int","secret":["secret"],"steps":null},"parse_hex":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["forall k in 0..len(result): 0 <= result[k] && result[k] <= 255"],"params":[["text","[int]"]],"requires":[],"ret":"[int]","secret":[],"steps":null},"tokens_equal":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":[],"params":[["secret","[int]"],["given","[int]"]],"requires":["len(secret) >= 1","forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255","forall k in 0..len(given): 0 <= given[k] && given[k] <= 255"],"ret":"bool","secret":["secret"],"steps":null}},"yor_rules":1}

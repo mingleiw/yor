@@ -473,6 +473,16 @@ class Parse:
             e = self.expr()            # the parenthesized argument
             self.take(";")
             return ("print", line, e)
+        if self.is_("print") and self.is_("(", 1):
+            # print(e); or print(e1, e2, ...); (one line, separated by spaces): each value is evaluated in order
+            self.i += 2
+            es = [self.expr()]
+            while self.is_(","):
+                self.i += 1
+                es.append(self.expr())
+            self.take(")")
+            self.take(";")
+            return [("print", line, e) for e in es]
         if self.is_("assert") or self.is_("print"):
             self.i += 1
             e = self.expr()

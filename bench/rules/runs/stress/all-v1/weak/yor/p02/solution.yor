@@ -1,0 +1,52 @@
+// Tokens: checking API tokens against the stored secret.
+
+// value of one hex digit code, or -1 when c is not 0-9, a-f, A-F
+pure fn hexval(c: int) -> int =
+  if '0' <= c && c <= '9' then c - 48
+  else if 'a' <= c && c <= 'f' then c - 87
+  else if 'A' <= c && c <= 'F' then c - 55
+  else -1;
+
+tested fn tokens_equal(secret: secret [int], given: [int]) -> bool
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  requires forall k in 0..len(given): 0 <= given[k] && given[k] <= 255
+  ensures result == (len(given) == len(secret) && (forall k in 0..len(secret): secret[k] == given[k]))
+{
+  if len(given) != len(secret) { return false; }
+  let d: int = 0;
+  for i in 0..len(secret) {
+    d = d + (secret[i] - given[i]) * (secret[i] - given[i]);
+  }
+  return d == 0;
+}
+
+tested fn parse_hex(text: [int]) -> [int]
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] <= 255
+  ensures len(result) == 0 || 2 * len(result) == len(text)
+{
+  let n: int = len(text);
+  if n % 2 != 0 { return []; }
+  let ok: bool = true;
+  for i in 0..n {
+    if hexval(text[i]) < 0 { ok = false; }
+  }
+  if !ok { return []; }
+  let h: int = n / 2;
+  let out: [int] = [0; h];
+  for j in 0..h {
+    out[j] = hexval(text[2 * j]) * 16 + hexval(text[2 * j + 1]);
+  }
+  return out;
+}
+
+tested fn check_request(secret: secret [int], text: [int]) -> int
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  ensures -1 <= result && result <= 1
+{
+  let b: [int] = parse_hex(text);
+  if len(b) == 0 && len(text) != 0 { return -1; }
+  let eq: bool = tokens_equal(secret, b);
+  return if eq then 1 else 0;
+}

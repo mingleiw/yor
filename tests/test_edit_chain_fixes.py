@@ -277,7 +277,8 @@ tested fn check(secret: [int], given: [int]) -> bool
         p = os.path.join(d, "m.yor")
         open(p, "w").write(RULED)
         self.assertEqual(yor("lock", "m.yor", cwd=d).returncode, 0)
-        open(p, "w").write(RULED.replace("  requires 1 <= amount && amount <= balances[acct]\n", ""))
+        locked = open(p).read()          # the lock is in m.yor: edit the code, keep the lock
+        open(p, "w").write(locked.replace("  requires 1 <= amount && amount <= balances[acct]\n", ""))
         r = yor("lock", "m.yor", cwd=d)
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("--owner", r.stderr)

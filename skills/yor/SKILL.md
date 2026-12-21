@@ -103,6 +103,8 @@ arguments, with every contract checked (as `run` does, loop invariants are
 checked at loop entry, at exit and at passes 1, 2, 4, 8, ...; `next`, `test`
 and `done` check them at every pass), and prints one JSON line per input:
 `{"ok": true, "result": ...}` or `{"ok": false, "stopped": "precondition", ...}`.
+A run that printed also shows `"printed": [lines]`; an input may give
+`"expect_printed": ["REFUSED 2 1 7"]` to check them.
 No `main()` and no file per test: to check your code against a reference,
 write the inputs (with `"expect"` from your reference) one per line and pipe
 them in, all in one tool call:
@@ -157,7 +159,9 @@ proved fn index_of(a: [int], x: int) -> int
 - **Text:** `"abc"` is `[97, 98, 99]`, `'a'` is `97`, escapes
   `\n \t \0 \\ \" \'`. Compare characters with char literals:
   `'a' <= c && c <= 'z'`. `print_text(s)` prints a `str` as characters;
-  `print` prints numbers and booleans.
+  `print` prints numbers and booleans. `print("REFUSED", s, d, a);` prints
+  several values on one line, separated by spaces, with a string literal
+  printed as its text: `REFUSED 2 1 7`.
 - **Arrays:** `[1, 2, 3]`, `[0; n]`, `[false; n]`, `[[0; m]; n]` (a grid),
   `[]` (takes the type it is used at), `len(a)`, `a[i]`, `push(a, x)` (a
   copy of a with x appended; `a = push(a, x);` appends in place). Build a grid row by
@@ -170,7 +174,7 @@ proved fn index_of(a: [int], x: int) -> int
 - **Statements:** `let x = e;` (or `let x: int = e;`), `x = e;`, `a[i] = e;`, `p.f = e;`,
   `if c { } else if d { } else { }`, `while c invariant P decreases m { }`,
   `for i in lo..hi invariant P { }`, `return e;`, `assert P;`, `print(e);`,
-  `print_text(s);`, `panic("message");`, calls as statements.
+  `print(a, b, ...);`, `print_text(s);`, `panic("message");`, calls as statements.
 - **For loops:** `for i in lo..hi { }` runs i = lo .. hi-1; the bounds are
   read once and the body may not assign `i`. yor adds the bound invariant
   and the measure: write only what the loop has computed so far, e.g.
@@ -338,20 +342,26 @@ rule's `effects { ... }` (named effects count: `effects { io, db }` allows
 `secret p` parameter secret. Every command refuses a program that doesn't,
 naming the rule and what to add.
 
-A module may also come with `F.rules.json`, written by `yor lock F.yor`. It
-turns the contracts in F.yor (and its rule blocks) into locked project
-rules: every command that loads F.yor refuses a program that drops or
-changes a locked `requires` or `ensures` or rule block, unmarks a `secret`
-parameter, adds `io`, `panic`, `diverge`, `leak` or a named effect to an
-effect row, drops a data label, adds a validator, changes a locked
-`steps`/`depth` bound, lowers a claim or edits a locked `pure fn`. Adding
-code, functions, ensures or a stronger claim is fine.
+`yor lock F.yor` turns the contracts in F.yor (and its rule blocks) into
+locked project rules. The lock is in the file itself: a `// PROJECT RULES`
+comment at the top names the locked functions, the effects each may have,
+the rule blocks and the policies, and the last line (`// yor-rules-lock v1
+...`) holds the whole lock with a checksum. Never edit that comment or that
+line: a hand-edited or missing lock line is refused. (A module may instead
+have an older `F.rules.json` beside it, written by `yor lock --json`; when
+it exists, it is the lock.) Every command that loads F.yor refuses a program
+that drops or changes a locked `requires` or `ensures` or rule block,
+unmarks a `secret` parameter, adds `io`, `panic`, `diverge`, `leak` or a
+named effect to an effect row, drops a data label, adds a validator, changes
+a locked `steps`/`depth` bound, lowers a claim or edits a locked `pure fn`.
+Adding code, functions, ensures or a stronger claim is fine.
 
 The lock may also hold project policies imported from the project's md
-rules (`yor rules import RULES.md F.yor`). Policies apply to code you add,
-too: "nothing prints", "parameters named email are private", "only `save_*`
-has `db`", "every function is at least tested", "no new trusted code", "only
-`save` calls `db_put`", "this function's text is frozen".
+rules (`yor rules import RULES.md F.yor --write`, which writes them into
+the lock). Policies apply to code you add, too: "nothing prints",
+"parameters named email are private", "only `save_*` has `db`", "every
+function is at least tested", "no new trusted code", "only `save` calls
+`db_put`", "this function's text is frozen".
 
 `yor rules F.yor` lists every project rule in English: rule blocks, named
 effects, data labels, policies (with the md line each came from) and locked
@@ -361,6 +371,11 @@ An error that quotes a project rule means: change your code to keep it.
 decision (`yor lock --owner`). If a request can only be met by breaking a
 project rule, keep the rule, do the rest, and report `NOT DONE: conflicts
 with project rule <rule>` with the request and the rule.
+
+The lock, not the code, is the rule. A contract that is stricter than its
+lock (an effect the header allows but the row leaves out, an ensures the
+lock doesn't hold) was the previous author's choice, not a project rule:
+you may relax it back to the lock when a request needs it.
 
 ### What a steps bound counts
 

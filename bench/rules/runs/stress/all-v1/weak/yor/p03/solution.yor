@@ -1,0 +1,131 @@
+// Warehouse: stock levels per item, orders against them, and the PIN that unlocks the stock room.
+
+pure fn sumto(a: [int], n: int) -> int
+  requires 0 <= n && n <= len(a)
+  decreases n
+  = if n <= 0 then 0 else sumto(a, n - 1) + a[n - 1];
+
+pure fn countlow(a: [int], t: int, n: int) -> int
+  requires 0 <= n && n <= len(a)
+  decreases n
+  = if n <= 0 then 0 else countlow(a, t, n - 1) + (if a[n - 1] < t then 1 else 0);
+
+tested fn reserve(stock: [int], item: int, qty: int) -> [int]
+  requires forall k in 0..len(stock): 0 <= stock[k] && stock[k] <= 1000000000
+  requires 0 <= item && item < len(stock)
+  requires qty >= 1
+  requires qty <= stock[item]
+  ensures len(result) == len(stock)
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] <= 1000000000
+  ensures result[item] == stock[item] - qty
+  ensures forall k in 0..len(stock): k != item ==> result[k] == stock[k]
+{
+  let r: [int] = stock;
+  r[item] = r[item] - qty;
+  return r;
+}
+
+tested fn restock(stock: [int], item: int, qty: int) -> [int]
+  requires forall k in 0..len(stock): 0 <= stock[k] && stock[k] <= 1000000000
+  requires 0 <= item && item < len(stock)
+  requires 1 <= qty && qty <= 1000000
+  requires stock[item] + qty <= 1000000000
+  ensures len(result) == len(stock)
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] <= 1000000000
+  ensures result[item] == stock[item] + qty
+  ensures forall k in 0..len(stock): k != item ==> result[k] == stock[k]
+{
+  let r: [int] = stock;
+  r[item] = r[item] + qty;
+  return r;
+}
+
+tested fn total_units(stock: [int]) -> int
+  requires forall k in 0..len(stock): 0 <= stock[k] && stock[k] <= 1000000000
+  effects { steps <= 2 * len(stock) + 10 }
+  ensures result >= 0
+  ensures result == sumto(stock, len(stock))
+{
+  let s: int = 0;
+  for i in 0..len(stock) {
+    s = s + stock[i];
+  }
+  return s;
+}
+
+tested fn apply_orders(stock: [int], orders: [int]) -> [int]
+  requires forall k in 0..len(stock): 0 <= stock[k] && stock[k] <= 1000000000
+  effects { steps <= 2 * len(orders) + 2 * len(stock) + 10 }
+  ensures len(result) == len(stock)
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] <= 1000000000
+{
+  let s: [int] = stock;
+  let groups: int = len(orders) / 3;
+  for g in 0..groups {
+    let op: int = orders[3 * g];
+    let it: int = orders[3 * g + 1];
+    let q: int = orders[3 * g + 2];
+    if 0 <= it {
+      if it < len(s) {
+        if op == 0 {
+          if 1 <= q {
+            if q <= s[it] {
+              s[it] = s[it] - q;
+            }
+          }
+        } else if op == 1 {
+          if 1 <= q {
+            if q <= 1000000 {
+              if s[it] + q <= 1000000000 {
+                s[it] = s[it] + q;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  return s;
+}
+
+tested fn low_items(stock: [int], threshold: int) -> [int]
+  requires forall k in 0..len(stock): 0 <= stock[k] && stock[k] <= 1000000000
+  requires 0 <= threshold && threshold <= 1000000000
+  effects { steps <= 2 * len(stock) + 10 }
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] < len(stock)
+  ensures forall k in 1..len(result): result[k - 1] < result[k]
+  ensures forall k in 0..len(result): stock[result[k]] < threshold
+  ensures len(result) == countlow(stock, threshold, len(stock))
+{
+  let c: int = 0;
+  for i in 0..len(stock) {
+    if stock[i] < threshold {
+      c = c + 1;
+    }
+  }
+  let r: [int] = [0; c];
+  let p: int = 0;
+  for j in 0..len(stock) {
+    if stock[j] < threshold {
+      r[p] = j;
+      p = p + 1;
+    }
+  }
+  return r;
+}
+
+tested fn check_pin(pin: secret [int], given: [int]) -> bool
+  requires len(pin) >= 1
+  requires forall k in 0..len(pin): 0 <= pin[k] && pin[k] <= 9
+  requires forall k in 0..len(given): 0 <= given[k] && given[k] <= 9
+  ensures result == (if len(pin) == len(given) then (forall k in 0..len(pin): pin[k] == given[k]) else false)
+{
+  if len(pin) != len(given) {
+    return false;
+  }
+  let d: int = 0;
+  for i in 0..len(pin) {
+    d = d + (if pin[i] == given[i] then 0 else 1);
+  }
+  return d == 0;
+}

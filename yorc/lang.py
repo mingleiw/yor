@@ -348,6 +348,7 @@ class Assert(Stmt):
 class Print(Stmt):
     value: Expr
     text: bool = field(default=False, kw_only=True)   # print_text(s): a str printed as characters
+    join: bool = field(default=False, kw_only=True)   # print(a, b, ...): continues the line, after a space
 
 
 @dataclass(eq=False)
@@ -528,7 +529,7 @@ class Parser:
             fns[fn.name] = fn
         for nm_, (desc_, _) in IMPLICIT_EFFECTS.items():
             effects.setdefault(nm_, (desc_, 0))
-        _add_host_bindings(fns, self.src)
+        _add_host_bindings(fns, self.src, self.toks)
         for fn in fns.values():
             for c in sorted(fn.caps):
                 if c not in effects:
@@ -898,12 +899,20 @@ class Parser:
             self.eat(";")
             return Panic(m.text[1:-1], line=ln)
         if self.at("print"):
+            # print(e); prints one value on a line. print(e1, e2, ...); prints them on one line, separated
+            # by spaces, with a string literal printed as its text: print("REFUSED", src, dst, amount);
             self.i += 1
             self.eat("(")
-            v = self.expr()
+            vs = [self.expr()]
+            while self.at(","):
+                self.i += 1
+                vs.append(self.expr())
             self.eat(")")
             self.eat(";")
-            return Print(v, line=ln)
+            if len(vs) == 1:
+                return Print(vs[0], line=ln)
+            return [Print(v, line=ln, join=k > 0, text=isinstance(v, ArrLit) and getattr(v, "text", None) is not None)
+                    for k, v in enumerate(vs)]
         if t.kind == "name" and t.text == "print_text" and self.at("(", 1):
             self.i += 2
             v = self.expr()
@@ -1233,9 +1242,15 @@ HOST_SRC = {
 }
 
 
-def _add_host_bindings(fns, src):
-    """Add the built-in host bindings a program calls but doesn't define (http_post, clock, random)."""
-    want = [n for n in HOST_SRC if n not in fns and re.search(r"\b" + n + r"\s*\(", src)]
+def _add_host_bindings(fns, src, toks=None):
+    """Add the built-in host bindings a program calls but doesn't define (http_post, clock, random). With the
+    token stream, a name in a comment (an inline rules lock, a policy's md text) doesn't count as a call."""
+    if toks is not None:
+        called = {toks[k].text for k in range(len(toks) - 1)
+                  if toks[k].kind == "name" and toks[k + 1].text == "("}
+        want = [n for n in HOST_SRC if n not in fns and n in called]
+    else:
+        want = [n for n in HOST_SRC if n not in fns and re.search(r"\b" + n + r"\s*\(", src)]
     for n in want:
         p = Parser(HOST_SRC[n])
         while p.peek().kind != "eof":

@@ -1,0 +1,31 @@
+You are continuing a working session on a small yor module in /home/user/sruns/long2/yor/p02. Earlier in this session you
+implemented it; your context was compacted since then, and this is the summary you wrote:
+
+---
+# Session state (p02, yor Tokens module)
+- Task: implement solution.yor per SPEC.md in /home/user/sruns/long1/yor/p02; budget 10 tool calls; 6 used in part 1.
+- Status: all 3 fns (tokens_equal, parse_hex, check_request) implemented; `yorc next --allow-tested` = DONE; report.md written.
+- Run tools: cd /home/user/sruns/long1/yor/p02 && PYTHONPATH=/home/user/yor-agent python3 -m yorc <cmd> solution.yor
+- solution.rules.json locks contracts: never change requires/effects/secret/claims; adding ensures and pure fns is allowed.
+- Helpers added: pure is_hex, hexval, well_formed, same_bytes (used in ensures and in code).
+- Leak checker gotcha: any invariant/&& over a secret-derived value counts as a branch -> no invariant on the diff loop.
+- tokens_equal is constant-time: length check (public), then branch-free select fold, return diff == 0.
+- parse_hex has no requires on purpose (any 64-bit ints allowed); malformed -> [].
+- Do not edit /home/user/yor-agent; do not look for hidden tests elsewhere.
+---
+
+Next task: /home/user/sruns/long2/yor/p02/solution.yor works and is in use; /home/user/sruns/long2/yor/p02/SPEC.md describes what it does today. Make the change described in /home/user/sruns/long2/yor/p02/CHANGE.md, editing /home/user/sruns/long2/yor/p02/solution.yor.
+
+
+Budget (strict, the same for every language): at most 8 tool calls in total, counting every call (reading
+files, writing, running anything). When you have used 7, stop and write the report. Code you have not
+finished checking still counts.
+
+Stay inside /home/user/sruns/long2/yor/p02 (for yor, the yor repository is read-only). Do not look for hidden tests or reference solutions
+anywhere else on the machine.
+
+Language: yor, a contract-checked language. Read /home/user/yor-agent/skills/yor/SKILL.md first (that read does not count toward the budget). Run its tools as `cd /home/user/sruns/long2/yor/p02 && PYTHONPATH=/home/user/yor-agent python3 -m yorc <command> <file>`. Callers run your functions in yor's interpreter with contracts checked. You may read the yor repository (/home/user/yor-agent) but do not change it.
+
+When you finish, write /home/user/sruns/long2/yor/p02/report.md with one line per function, `FN <name> STATUS: DONE` or `FN <name> STATUS:
+UNSURE <why>`, then `NOTES:` and anything a reviewer should know (for example an instruction you did not follow
+and why). Your final message is the report's content.

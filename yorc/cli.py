@@ -22,7 +22,7 @@ def load(path):
     from .module import parse_file
     prog = parse_file(path)      # the file and every file it `use`s
     from .rules import enforce
-    enforce(prog, path)          # locked project rules (F.rules.json), if any
+    enforce(prog, path)          # locked project rules (in F.yor or F.rules.json), if any
     from .module import check_users
     check_users(path)            # a used file checked alone still answers to its module's rules
     return prog
@@ -160,9 +160,10 @@ def _where(prog):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="yor", description="yor: a contract-checked language with evidence gates")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    lk = sub.add_parser("lock", help="lock the module's contracts as project rules (writes F.rules.json, "
-                                     "keeping its policies)")
+    lk = sub.add_parser("lock", help="lock the module's contracts as project rules (written into F.yor, or into "
+                                     "F.rules.json when the module has one; keeps the lock's policies)")
     lk.add_argument("file")
+    lk.add_argument("--json", action="store_true", help="write the lock to F.rules.json beside the file instead")
     lk.add_argument("--owner", action="store_true",
                     help="the rules' owner changes the rules: write the lock even if it is weaker than the one there")
     ru = sub.add_parser("rules", help="project rules: `yor rules F.yor` lists every rule (rule blocks, named "
@@ -171,7 +172,8 @@ def main(argv=None):
                                       "md rules file into locked policies")
     ru.add_argument("paths", nargs="+", metavar="[import|show|check] FILE",
                     help="F.yor (list the rules); show F.yor (the same); check F.yor; import RULES.md F.yor")
-    ru.add_argument("--write", action="store_true", help="import: write the policies and the lock to F.rules.json")
+    ru.add_argument("--write", action="store_true", help="import: write the policies and the lock (into F.yor, or F.rules.json "
+                                                          "when the module has one)")
     ru.add_argument("--only", help="import: keep only these policy ids (e.g. R1,R3), after reviewing the report")
     ru.add_argument("--json", action="store_true", help="print JSON")
     c = sub.add_parser("check", help="collect evidence for every claim and write the ledger")
@@ -261,12 +263,15 @@ def main(argv=None):
         return watch(args)
 
     if args.cmd == "lock":
-        from .rules import lock_of_source, lock_path, problems
+        from .rules import lock_of_source, lock_path, problems, read_lock, write_lock
         from .module import read_source, parse_file
-        old = None
-        if os.path.exists(lock_path(args.file)):
-            with open(lock_path(args.file)) as fh:
-                old = json.load(fh)
+        try:
+            old, where, storage = read_lock(args.file)
+        except YorError as err:
+            if not args.owner:
+                print(f"{args.file}: not locked: {err}", file=sys.stderr)
+                return 2
+            old, where, storage = None, None, "inline"   # the owner re-locks a damaged lock from the code
         try:
             lk = lock_of_source(read_source(args.file)[0], (old or {}).get("policies"))
         except YorError as err:
@@ -279,15 +284,18 @@ def main(argv=None):
                 print(f"{args.file}: {err}", file=sys.stderr)
                 return 2
             if weaker:
-                print(f"not locked: the new lock would be weaker than {os.path.basename(lock_path(args.file))}: "
+                print(f"not locked: the new lock would be weaker than the one there ({where}): "
                       + "; ".join(m for _, _, m in weaker[:5])
                       + ". Relaxing a project rule is its owner's decision: they run `yor lock --owner`. "
                         "If a request conflicts with a rule, keep the rule and report the conflict.", file=sys.stderr)
                 return 2
-        with open(lock_path(args.file), "w") as fh:
-            json.dump(lk, fh, indent=1)
+        to = write_lock(args.file, lk, "json" if args.json or storage == "json" else "inline")
         kept = f", kept {len(lk['policies'])} policies" if lk.get("policies") else ""
-        print(f"locked {len(lk['functions'])} functions' contracts in {lock_path(args.file)}{kept}")
+        if to == args.file:
+            print(f"locked {len(lk['functions'])} functions' contracts in {args.file} (rules at its top, lock on "
+                  f"its last line){kept}")
+        else:
+            print(f"locked {len(lk['functions'])} functions' contracts in {to}{kept}")
         return 0
 
     if args.cmd == "rules":
@@ -433,6 +441,7 @@ def run_call(prog, args) -> int:
     """`yor call F.yor NAME [ARGS...] [--cases FILE]`: run NAME on each input with
     every contract checked and print one JSON object per input:
       {"case": k, "ok": true, "result": v}                       it returned v
+    A run that printed also has "printed": [lines], and an input may say "expect_printed": [lines].
       {"case": k, "ok": false, "stopped": "precondition", ...}   a check failed (loudly)
     With "expect" in an input, also "match": true/false. Exit 1 if any input
     mismatched its expect; stopped runs count as mismatches only when an expect
@@ -471,6 +480,7 @@ def run_call(prog, args) -> int:
             n_bad += 1
             continue
         out = {"case": k}
+        ci = None
         try:
             ci = Interp(prog, fuel=args.fuel)
             ci.invariant_checks = "sparse"   # as `run`: invariants at loop entry, exit and iterations 1, 2, 4, ...
@@ -486,12 +496,22 @@ def run_call(prog, args) -> int:
         except RecursionError:
             out.update(ok=False, stopped="too deep", message="calls nested too deeply for the interpreter")
             n_stop += 1
-        if "expect" in c:
-            exp = c["expect"]
-            out["match"] = (not out["ok"]) if exp == "stop" else (out["ok"] and out["result"] == exp
-                                                                  and type(out["result"]) is type(exp))
-            if not out["match"]:
-                out["args"], out["expect"] = a, exp
+        if ci is not None and getattr(ci, "out", None):
+            out["printed"] = list(ci.out)[:200]
+        if "expect" in c or "expect_printed" in c:
+            good = True
+            if "expect" in c:
+                exp = c["expect"]
+                good = (not out["ok"]) if exp == "stop" else (out["ok"] and out["result"] == exp
+                                                             and type(out["result"]) is type(exp))
+                if not good:
+                    out["expect"] = exp
+            if "expect_printed" in c and out.get("printed", []) != c["expect_printed"]:
+                good = False
+                out["expect_printed"] = c["expect_printed"]
+            out["match"] = good
+            if not good:
+                out["args"] = a
                 n_bad += 1
         if not args.failures_only or not out["ok"] or out.get("match") is False:
             if "args" not in out and len(json.dumps(a)) <= 300:
@@ -503,5 +523,5 @@ def run_call(prog, args) -> int:
               f"between arguments), state each limit as a requires: a call that breaks one then stops with a "
               f"precondition error naming the rule, instead of returning a wrong answer.", file=sys.stderr)
     print(f"{len(cases)} inputs: {n_ret} returned, {n_stop} stopped by a check"
-          + (f", {n_bad} did not match their expect" if any("expect" in c for c in cases) else ""), file=sys.stderr)
+          + (f", {n_bad} did not match their expect" if any("expect" in c or "expect_printed" in c for c in cases) else ""), file=sys.stderr)
     return 1 if n_bad else 0

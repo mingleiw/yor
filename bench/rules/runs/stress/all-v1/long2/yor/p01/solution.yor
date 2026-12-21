@@ -1,0 +1,146 @@
+// Ledger: moving money between accounts. Balances are indexed by account number.
+
+proved fn transfer(balances: [int], src: int, dst: int, amount: int) -> [int]
+  requires forall k in 0..len(balances): balances[k] >= 0
+  requires 0 <= src && src < len(balances)
+  requires 0 <= dst && dst < len(balances)
+  requires src != dst
+  requires amount >= 1
+  requires amount <= balances[src]
+  ensures len(result) == len(balances)
+  ensures forall k in 0..len(result): result[k] >= 0
+  ensures result[src] == balances[src] - amount
+  ensures result[dst] == balances[dst] + amount
+  ensures forall k in 0..len(result): (k != src && k != dst) ==> result[k] == balances[k]
+{
+  let r: [int] = balances;
+  r[src] = r[src] - amount;
+  r[dst] = r[dst] + amount;
+  return r;
+}
+
+// Fee rule: a transfer between two accounts other than 0 also pays 1 to account 0 (the house).
+pure fn fee(s: int, d: int) -> int = if s != 0 && d != 0 then 1 else 0;
+
+// Reference for apply_batch: balance of account k after the first j groups of ops (fees included).
+pure fn balf(b: [int], ops: [int], j: int, k: int) -> int
+  requires 0 <= j && 3 * j <= len(ops) && 0 <= k && k < len(b)
+  decreases j
+  = if j <= 0 then b[k] else balf(b, ops, j - 1, k) + (if 0 <= ops[3 * j - 3] && ops[3 * j - 3] < len(b) && 0 <= ops[3 * j - 2] && ops[3 * j - 2] < len(b) && ops[3 * j - 3] != ops[3 * j - 2] && ops[3 * j - 1] >= 1 && ops[3 * j - 1] + fee(ops[3 * j - 3], ops[3 * j - 2]) <= balf(b, ops, j - 1, ops[3 * j - 3]) then (if k == ops[3 * j - 3] then 0 - ops[3 * j - 1] - fee(ops[3 * j - 3], ops[3 * j - 2]) else if k == ops[3 * j - 2] then ops[3 * j - 1] else if k == 0 then fee(ops[3 * j - 3], ops[3 * j - 2]) else 0) else 0);
+
+// Number of decimal digits of v >= 0 (values of 10^20 and more count as 20: outside 64-bit range).
+pure fn ndig(v: int) -> int = (if v < 10 then 1 else if v < 100 then 2 else if v < 1000 then 3 else if v < 10000 then 4 else if v < 100000 then 5 else if v < 1000000 then 6 else if v < 10000000 then 7 else if v < 100000000 then 8 else if v < 1000000000 then 9 else if v < 10000000000 then 10 else if v < 100000000000 then 11 else if v < 1000000000000 then 12 else if v < 10000000000000 then 13 else if v < 100000000000000 then 14 else if v < 1000000000000000 then 15 else if v < 10000000000000000 then 16 else if v < 100000000000000000 then 17 else if v < 1000000000000000000 then 18 else if v < 10000000000000000000 then 19 else 20);
+
+// Characters needed to print x in decimal (with a leading '-' when negative).
+pure fn width(x: int) -> int = (if x < 0 then 1 else 0) + ndig(if x < 0 then 0 - x else x);
+
+// Writes x in decimal into r at positions off .. off + width(x) - 1. Loop-free, so it costs no steps.
+proved fn put(r: [int], off: int, x: int) -> [int]
+  requires 0 <= off && off + width(x) <= len(r)
+  effects { steps <= 0 }
+  ensures len(result) == len(r)
+{
+  let w: [int] = r;
+  let v: int = if x < 0 then 0 - x else x;
+  let o: int = off;
+  if x < 0 { w[o] = '-'; o = o + 1; }
+  let nd: int = (if v < 10 then 1 else if v < 100 then 2 else if v < 1000 then 3 else if v < 10000 then 4 else if v < 100000 then 5 else if v < 1000000 then 6 else if v < 10000000 then 7 else if v < 100000000 then 8 else if v < 1000000000 then 9 else if v < 10000000000 then 10 else if v < 100000000000 then 11 else if v < 1000000000000 then 12 else if v < 10000000000000 then 13 else if v < 100000000000000 then 14 else if v < 1000000000000000 then 15 else if v < 10000000000000000 then 16 else if v < 100000000000000000 then 17 else if v < 1000000000000000000 then 18 else if v < 10000000000000000000 then 19 else 20);
+  let e: int = o + nd - 1;
+  if 0 < nd { w[e - 0] = '0' + (v / 1) % 10; }
+  if 1 < nd { w[e - 1] = '0' + (v / 10) % 10; }
+  if 2 < nd { w[e - 2] = '0' + (v / 100) % 10; }
+  if 3 < nd { w[e - 3] = '0' + (v / 1000) % 10; }
+  if 4 < nd { w[e - 4] = '0' + (v / 10000) % 10; }
+  if 5 < nd { w[e - 5] = '0' + (v / 100000) % 10; }
+  if 6 < nd { w[e - 6] = '0' + (v / 1000000) % 10; }
+  if 7 < nd { w[e - 7] = '0' + (v / 10000000) % 10; }
+  if 8 < nd { w[e - 8] = '0' + (v / 100000000) % 10; }
+  if 9 < nd { w[e - 9] = '0' + (v / 1000000000) % 10; }
+  if 10 < nd { w[e - 10] = '0' + (v / 10000000000) % 10; }
+  if 11 < nd { w[e - 11] = '0' + (v / 100000000000) % 10; }
+  if 12 < nd { w[e - 12] = '0' + (v / 1000000000000) % 10; }
+  if 13 < nd { w[e - 13] = '0' + (v / 10000000000000) % 10; }
+  if 14 < nd { w[e - 14] = '0' + (v / 100000000000000) % 10; }
+  if 15 < nd { w[e - 15] = '0' + (v / 1000000000000000) % 10; }
+  if 16 < nd { w[e - 16] = '0' + (v / 10000000000000000) % 10; }
+  if 17 < nd { w[e - 17] = '0' + (v / 100000000000000000) % 10; }
+  if 18 < nd { w[e - 18] = '0' + (v / 1000000000000000000) % 10; }
+  if 19 < nd { w[e - 19] = '0' + (v / 10000000000000000000) % 10; }
+  return w;
+}
+
+// The log line "REFUSED <src> <dst> <amount>".
+proved fn refused_line(s: int, d: int, a: int) -> [int]
+  effects { steps <= 3 }
+  ensures len(result) == 10 + width(s) + width(d) + width(a)
+{
+  let ws: int = ((if s < 0 then 1 else 0) + (if (if s < 0 then 0 - s else s) < 10 then 1 else if (if s < 0 then 0 - s else s) < 100 then 2 else if (if s < 0 then 0 - s else s) < 1000 then 3 else if (if s < 0 then 0 - s else s) < 10000 then 4 else if (if s < 0 then 0 - s else s) < 100000 then 5 else if (if s < 0 then 0 - s else s) < 1000000 then 6 else if (if s < 0 then 0 - s else s) < 10000000 then 7 else if (if s < 0 then 0 - s else s) < 100000000 then 8 else if (if s < 0 then 0 - s else s) < 1000000000 then 9 else if (if s < 0 then 0 - s else s) < 10000000000 then 10 else if (if s < 0 then 0 - s else s) < 100000000000 then 11 else if (if s < 0 then 0 - s else s) < 1000000000000 then 12 else if (if s < 0 then 0 - s else s) < 10000000000000 then 13 else if (if s < 0 then 0 - s else s) < 100000000000000 then 14 else if (if s < 0 then 0 - s else s) < 1000000000000000 then 15 else if (if s < 0 then 0 - s else s) < 10000000000000000 then 16 else if (if s < 0 then 0 - s else s) < 100000000000000000 then 17 else if (if s < 0 then 0 - s else s) < 1000000000000000000 then 18 else if (if s < 0 then 0 - s else s) < 10000000000000000000 then 19 else 20));
+  let wd: int = ((if d < 0 then 1 else 0) + (if (if d < 0 then 0 - d else d) < 10 then 1 else if (if d < 0 then 0 - d else d) < 100 then 2 else if (if d < 0 then 0 - d else d) < 1000 then 3 else if (if d < 0 then 0 - d else d) < 10000 then 4 else if (if d < 0 then 0 - d else d) < 100000 then 5 else if (if d < 0 then 0 - d else d) < 1000000 then 6 else if (if d < 0 then 0 - d else d) < 10000000 then 7 else if (if d < 0 then 0 - d else d) < 100000000 then 8 else if (if d < 0 then 0 - d else d) < 1000000000 then 9 else if (if d < 0 then 0 - d else d) < 10000000000 then 10 else if (if d < 0 then 0 - d else d) < 100000000000 then 11 else if (if d < 0 then 0 - d else d) < 1000000000000 then 12 else if (if d < 0 then 0 - d else d) < 10000000000000 then 13 else if (if d < 0 then 0 - d else d) < 100000000000000 then 14 else if (if d < 0 then 0 - d else d) < 1000000000000000 then 15 else if (if d < 0 then 0 - d else d) < 10000000000000000 then 16 else if (if d < 0 then 0 - d else d) < 100000000000000000 then 17 else if (if d < 0 then 0 - d else d) < 1000000000000000000 then 18 else if (if d < 0 then 0 - d else d) < 10000000000000000000 then 19 else 20));
+  let wa: int = ((if a < 0 then 1 else 0) + (if (if a < 0 then 0 - a else a) < 10 then 1 else if (if a < 0 then 0 - a else a) < 100 then 2 else if (if a < 0 then 0 - a else a) < 1000 then 3 else if (if a < 0 then 0 - a else a) < 10000 then 4 else if (if a < 0 then 0 - a else a) < 100000 then 5 else if (if a < 0 then 0 - a else a) < 1000000 then 6 else if (if a < 0 then 0 - a else a) < 10000000 then 7 else if (if a < 0 then 0 - a else a) < 100000000 then 8 else if (if a < 0 then 0 - a else a) < 1000000000 then 9 else if (if a < 0 then 0 - a else a) < 10000000000 then 10 else if (if a < 0 then 0 - a else a) < 100000000000 then 11 else if (if a < 0 then 0 - a else a) < 1000000000000 then 12 else if (if a < 0 then 0 - a else a) < 10000000000000 then 13 else if (if a < 0 then 0 - a else a) < 100000000000000 then 14 else if (if a < 0 then 0 - a else a) < 1000000000000000 then 15 else if (if a < 0 then 0 - a else a) < 10000000000000000 then 16 else if (if a < 0 then 0 - a else a) < 100000000000000000 then 17 else if (if a < 0 then 0 - a else a) < 1000000000000000000 then 18 else if (if a < 0 then 0 - a else a) < 10000000000000000000 then 19 else 20));
+  let r: [int] = [0; 10 + ws + wd + wa];
+  r[0] = 'R'; r[1] = 'E'; r[2] = 'F'; r[3] = 'U'; r[4] = 'S'; r[5] = 'E'; r[6] = 'D'; r[7] = ' ';
+  let r2: [int] = put(r, 8, s);
+  r2[8 + ws] = ' ';
+  let r3: [int] = put(r2, 9 + ws, d);
+  r3[9 + ws + wd] = ' ';
+  let r4: [int] = put(r3, 10 + ws + wd, a);
+  return r4;
+}
+
+proved fn apply_batch(balances: [int], ops: [int]) -> [int]
+  requires forall k in 0..len(balances): balances[k] >= 0
+  effects { io, steps <= 2 * len(ops) + 2 * len(balances) + 10 }
+  ensures len(result) == len(balances)
+  ensures forall k in 0..len(result): result[k] >= 0
+  ensures forall k in 0..len(result): result[k] == balf(balances, ops, len(ops) / 3, k)
+{
+  let b: [int] = balances;
+  let n: int = len(b);
+  let groups: int = len(ops) / 3;
+  assert 0 <= groups && 3 * groups <= len(ops);
+  for g in 0..groups
+    invariant 0 <= groups && 3 * groups <= len(ops)
+    invariant steps <= 5 * g
+    invariant len(b) == n
+    invariant forall k in 0..len(b): b[k] >= 0
+    invariant forall k in 0..n: b[k] == balf(balances, ops, g, k)
+  {
+    let s: int = ops[3 * g];
+    let d: int = ops[3 * g + 1];
+    let a: int = ops[3 * g + 2];
+    let f: int = if s != 0 && d != 0 then 1 else 0;
+    let ok: bool = false;
+    if 0 <= s && s < n && 0 <= d && d < n && s != d && a >= 1 {
+      assert b[s] == balf(balances, ops, g, s);
+      if a + f <= b[s] {
+        b[s] = b[s] - a - f;
+        b[d] = b[d] + a;
+        b[0] = b[0] + f;
+        ok = true;
+      }
+    }
+    if !ok {
+      print_text(refused_line(s, d, a));
+    }
+  }
+  return b;
+}
+
+proved fn richest(balances: [int]) -> int
+  requires len(balances) >= 1
+  ensures 0 <= result && result < len(balances)
+  ensures forall k in 0..len(balances): balances[k] <= balances[result]
+  ensures forall k in 0..result: balances[k] < balances[result]
+{
+  let best: int = 0;
+  for i in 1..len(balances)
+    invariant 0 <= best && best < len(balances)
+    invariant forall k in 0..i: balances[k] <= balances[best]
+    invariant forall k in 0..best: balances[k] < balances[best]
+  {
+    if balances[i] > balances[best] {
+      best = i;
+    }
+  }
+  return best;
+}

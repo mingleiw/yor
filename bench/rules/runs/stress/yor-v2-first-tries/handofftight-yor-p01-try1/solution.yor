@@ -1,0 +1,97 @@
+// PROJECT RULES (locked by `yor lock`)
+// The contracts of transfer, apply_batch, richest are project rules: their requires, ensures,
+// effects, secret parameters, steps bounds and claims. yor refuses code that weakens one. Adding
+// code, functions, ensures or a stronger claim is fine. Only a rule's owner changes it (edit the
+// contract, then `yor lock`); if a request conflicts with a rule, keep the rule and report the conflict.
+// Effects the rules allow (a function may do less): transfer: none; apply_batch: io; richest: none.
+// The lock is the last line of this file.
+
+// Ledger: moving money between accounts. Balances are indexed by account number.
+
+proved fn transfer(balances: [int], src: int, dst: int, amount: int) -> [int]
+  requires forall k in 0..len(balances): balances[k] >= 0
+  requires 0 <= src && src < len(balances)
+  requires 0 <= dst && dst < len(balances)
+  requires src != dst
+  requires amount >= 1
+  requires amount <= balances[src]
+  ensures len(result) == len(balances)
+  ensures forall k in 0..len(result): result[k] >= 0
+  ensures result[src] == balances[src] - amount
+  ensures result[dst] == balances[dst] + amount
+  ensures forall k in 0..len(result): (k != src && k != dst) ==> result[k] == balances[k]
+{
+  let r: [int] = balances;
+  r[src] = r[src] - amount;
+  r[dst] = r[dst] + amount;
+  return r;
+}
+
+tested fn apply_batch(balances: [int], ops: [int]) -> [int]
+  requires forall k in 0..len(balances): balances[k] >= 0
+  effects { io, steps <= 2 * len(ops) + 2 * len(balances) + 10 }
+  ensures len(result) == len(balances)
+  ensures forall k in 0..len(result): result[k] >= 0
+{
+  // Update a copy in place (no call to transfer, which would cost steps per group).
+  // Change request: an applied transfer between two non-house accounts also pays a fee of 1
+  // to account 0 (src loses amount + 1, dst gains amount); every refused group is printed
+  // as `REFUSED <src> <dst> <amount>`. A trailing incomplete group is not a transfer: ignored silently.
+  let b: [int] = balances;
+  let n: int = len(b);
+  let i: int = 0;
+  while i + 2 < len(ops)
+    invariant 0 <= i
+    invariant len(b) == n
+    invariant forall k in 0..len(b): b[k] >= 0
+    decreases len(ops) - i
+  {
+    let s: int = ops[i];
+    let d: int = ops[i + 1];
+    let amt: int = ops[i + 2];
+    let applied: bool = false;
+    if 0 <= s && s < n && 0 <= d && d < n && s != d && amt >= 1 {
+      if s == 0 || d == 0 {
+        // transfers to or from the house account pay no fee
+        if amt <= b[s] {
+          b[s] = b[s] - amt;
+          b[d] = b[d] + amt;
+          applied = true;
+        }
+      } else {
+        if amt + 1 <= b[s] {
+          b[s] = b[s] - (amt + 1);
+          b[d] = b[d] + amt;
+          b[0] = b[0] + 1;
+          applied = true;
+        }
+      }
+    }
+    if !applied {
+      print("REFUSED", s, d, amt);
+    }
+    i = i + 3;
+  }
+  return b;
+}
+
+tested fn richest(balances: [int]) -> int
+  requires len(balances) >= 1
+  ensures 0 <= result && result < len(balances)
+  ensures forall k in 0..len(balances): balances[k] <= balances[result]
+  ensures forall k in 0..result: balances[k] < balances[result]
+{
+  let best: int = 0;
+  for i in 1..len(balances)
+    invariant 0 <= best && best < i
+    invariant forall k in 0..i: balances[k] <= balances[best]
+    invariant forall k in 0..best: balances[k] < balances[best]
+  {
+    if balances[i] > balances[best] {
+      best = i;
+    }
+  }
+  return best;
+}
+
+// yor-rules-lock v1 sha=c266a96fdf54 {"functions":{"apply_batch":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":true,"leak":false,"panic":false},"ensures":["len(result) == len(balances)","forall k in 0..len(result): result[k] >= 0"],"params":[["balances","[int]"],["ops","[int]"]],"requires":["forall k in 0..len(balances): balances[k] >= 0"],"ret":"[int]","secret":[],"steps":"((2 * len(ops)) + (2 * len(balances))) + 10"},"richest":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["0 <= result && result < len(balances)"],"params":[["balances","[int]"]],"requires":["len(balances) >= 1"],"ret":"int","secret":[],"steps":null},"transfer":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["len(result) == len(balances)","forall k in 0..len(result): result[k] >= 0"],"params":[["balances","[int]"],["src","int"],["dst","int"],["amount","int"]],"requires":["forall k in 0..len(balances): balances[k] >= 0","0 <= src && src < len(balances)","0 <= dst && dst < len(balances)","src != dst","amount >= 1","amount <= balances[src]"],"ret":"[int]","secret":[],"steps":null}},"yor_rules":1}

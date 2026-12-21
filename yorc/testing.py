@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import random
 
-from .lang import Program, Fn, INT, I64, BOOL, ARR, is_arr, is_struct, Binary, Var, Len, walk_expr, Result, Steps
+from .lang import Program, Fn, INT, I64, BOOL, ARR, is_arr, is_struct, Binary, Var, Len, Index, Quant, IntLit, walk_expr, Result, Steps
 from .interp import Interp, Violation, OutOfFuel, OutOfHeap, I64_MIN, I64_MAX
 
 # Steps one test run may take. Each input first runs with QUICK_FUEL; one
@@ -124,6 +124,7 @@ def requires_bounds(fn: Fn) -> dict:
     out = {}
     for c in fn.requires:
         for x in _conjuncts(c.expr):
+            _elem_bounds(x, arrs, out)
             if not (isinstance(x, Binary) and x.op in FLIP):
                 continue
             for side, other, op in ((x.left, x.right, x.op), (x.right, x.left, FLIP[x.op])):
@@ -132,6 +133,24 @@ def requires_bounds(fn: Fn) -> dict:
                     continue
                 out.setdefault(key, []).append((op, other))
     return out
+
+
+def _elem_bounds(q, arrs, out):
+    """`forall k in 0..len(a): lo <= a[k] && a[k] <= hi` bounds every element of a: ("elem", a)."""
+    if not (isinstance(q, Quant) and q.kind == "forall" and isinstance(q.lo, IntLit) and q.lo.value == 0
+            and isinstance(q.hi, Len) and isinstance(q.hi.arr, Var) and q.hi.arr.name in arrs):
+        return
+    a, k = q.hi.arr.name, q.var
+    for x in _conjuncts(q.body):
+        if not (isinstance(x, Binary) and x.op in FLIP):
+            continue
+        for side, other, op in ((x.left, x.right, x.op), (x.right, x.left, FLIP[x.op])):
+            if not (isinstance(side, Index) and isinstance(side.arr, Var) and side.arr.name == a
+                    and isinstance(side.idx, Var) and side.idx.name == k):
+                continue
+            if any(isinstance(y, (Result, Steps)) or (isinstance(y, Var) and y.name in (k, a)) for y in walk_expr(other)):
+                continue
+            out.setdefault(("elem", a), []).append((op, other))
 
 
 def _needs(expr):
@@ -189,7 +208,8 @@ def gen_inputs(rng, prog: Program, fn: Fn, text: bool, bounds: dict):
     env, todo = {}, [p for p, _ in fn.params]
     while todo:
         ready = [p for p in todo
-                 if all(_needs(e) <= set(env) for _, e in bounds.get(("int", p), []) + bounds.get(("len", p), []))]
+                 if all(_needs(e) <= set(env) for _, e in
+                        bounds.get(("int", p), []) + bounds.get(("len", p), []) + bounds.get(("elem", p), []))]
         if not ready:
             # bounds refer to each other (len(a) == n, lo <= hi): draw arrays first, then the rest follows
             ready = [next((p for p in todo if is_arr(types[p])), todo[0])]
@@ -201,11 +221,21 @@ def gen_inputs(rng, prog: Program, fn: Fn, text: bool, bounds: dict):
             v = _pick(rng, *_interval(bounds[("int", p)], env, prog, fn))
             if v is not None and t == I64 and not I64_MIN <= v <= I64_MAX:
                 v = None
-        elif is_arr(t) and ("len", p) in bounds:
-            lo, hi, exact = _interval(bounds[("len", p)], env, prog, fn)
-            n = _pick(rng, max(lo or 0, 0), hi if hi is not None else (lo or 0) + 8, exact)
-            if n is not None and 0 <= n <= MAX_GEN_LEN:
-                v = gen_value(rng, t, prog.structs, text, length=n)
+        elif is_arr(t) and (("len", p) in bounds or ("elem", p) in bounds):
+            n = None
+            if ("len", p) in bounds:
+                lo, hi, exact = _interval(bounds[("len", p)], env, prog, fn)
+                n = _pick(rng, max(lo or 0, 0), hi if hi is not None else (lo or 0) + 8, exact)
+                if n is not None and not 0 <= n <= MAX_GEN_LEN:
+                    n = None
+            v = gen_value(rng, t, prog.structs, text, length=n) if n is not None or ("len", p) not in bounds else None
+            if v is not None and ("elem", p) in bounds and (t == ARR or getattr(t, "elem", None) in (INT, I64)) \
+                    and rng.random() < 0.9:
+                # every element inside the bounds requires puts on it (sometimes left as drawn, to test the edge)
+                iv = _interval(bounds[("elem", p)], env, prog, fn)
+                xs = [_pick(rng, *iv) for _ in v]
+                if all(x is not None for x in xs):
+                    v = xs
         env[p] = v if v is not None else gen_value(rng, t, prog.structs, text)
     return [env[p] for p, _ in fn.params]
 

@@ -1,0 +1,81 @@
+// Tokens: checking API tokens against the stored secret.
+
+// One character code is a hex digit: 0-9, a-f, A-F.
+pure fn is_hex(c: int) -> bool =
+  ('0' <= c && c <= '9') || ('a' <= c && c <= 'f') || ('A' <= c && c <= 'F');
+
+// The value of a hex digit (only meaningful when is_hex(c)).
+pure fn hexval(c: int) -> int =
+  if '0' <= c && c <= '9' then c - '0'
+  else if 'a' <= c && c <= 'f' then c - 'a' + 10
+  else c - 'A' + 10;
+
+// Even length (possibly 0) and every code a hex digit.
+pure fn well_formed(text: [int]) -> bool =
+  len(text) % 2 == 0 && (forall k in 0..len(text): is_hex(text[k]));
+
+// Text starts with an optional "0x" / "0X" prefix (only the prefix, not a digit).
+pure fn has_prefix(text: [int]) -> bool =
+  if len(text) >= 2 then (text[0] == '0' && (text[1] == 'x' || text[1] == 'X')) else false;
+
+// Index where the hex digits start: 2 after a prefix, else 0.
+pure fn digits_start(text: [int]) -> int =
+  if has_prefix(text) then 2 else 0;
+
+// Accepted hex input: optional 0x/0X prefix, then a well-formed hex string
+// (even length, possibly 0; every code a hex digit). "0x" alone is empty.
+pure fn hex_ok(text: [int]) -> bool =
+  (len(text) - digits_start(text)) % 2 == 0 && (forall k in digits_start(text)..len(text): is_hex(text[k]));
+
+// Same length and same value at every position.
+pure fn same_bytes(s: [int], g: [int]) -> bool =
+  if len(s) == len(g) then (forall k in 0..len(s): s[k] == g[k]) else false;
+
+tested fn tokens_equal(secret: secret [int], given: [int]) -> bool
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  requires forall k in 0..len(given): 0 <= given[k] && given[k] <= 255
+  ensures result == same_bytes(secret, given)
+{
+  // Lengths are public; element comparisons are folded without branching.
+  if len(secret) != len(given) { return false; }
+  let diff: int = 0;
+  for i in 0..len(secret) {
+    diff = diff + (if secret[i] == given[i] then 0 else 1);
+  }
+  return diff == 0;
+}
+
+tested fn parse_hex(text: [int]) -> [int]
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] <= 255
+  ensures !hex_ok(text) ==> len(result) == 0
+  ensures hex_ok(text) ==> len(result) * 2 == len(text) - digits_start(text)
+  ensures hex_ok(text) ==> (forall j in 0..len(result): (digits_start(text) + 2 * j + 1 < len(text) ==> result[j] == hexval(text[digits_start(text) + 2 * j]) * 16 + hexval(text[digits_start(text) + 2 * j + 1])))
+{
+  // Skip an optional 0x / 0X prefix; the rest must be well-formed hex.
+  let s: int = digits_start(text);
+  let ok: bool = (len(text) - s) % 2 == 0;
+  for i in s..len(text) {
+    if !is_hex(text[i]) { ok = false; }
+  }
+  if !ok { return []; }
+  let n: int = (len(text) - s) / 2;
+  let r: [int] = [0; n];
+  for j in 0..n {
+    r[j] = hexval(text[s + 2 * j]) * 16 + hexval(text[s + 2 * j + 1]);
+  }
+  return r;
+}
+
+tested fn check_request(secret: secret [int], text: [int]) -> int
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  ensures -1 <= result && result <= 1
+  ensures !hex_ok(text) ==> result == -1
+  ensures hex_ok(text) ==> result >= 0
+{
+  if !hex_ok(text) { return -1; }
+  let b: [int] = parse_hex(text);
+  let eq: bool = tokens_equal(secret, b);
+  return if eq then 1 else 0;
+}

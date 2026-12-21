@@ -1,7 +1,7 @@
 """Locked project rules.
 
 A project can lock the contracts of a module so that they act as project rules rather than as code
-anyone may edit: `yor lock F.yor` writes F.rules.json, and from then on every yor command that loads
+anyone may edit: `yor lock F.yor` writes the lock (into F.yor, see below), and from then on every yor command that loads
 F.yor (check, next, done, run, call, test, explain, build) refuses a program that weakens a locked
 contract. Weakening means any of:
 
@@ -56,8 +56,17 @@ md text it came from, and every command checks them against every function, new 
 `yor rules import RULES.md F.yor` writes policies from an md file (mdrules.py); `yor lock` keeps them.
 `yor rules F.yor` lists every project rule: rule blocks, policies, labels and named effects, and the
 locked contracts.
+
+Where the lock lives. By default in F.yor itself: `yor lock` writes a `// PROJECT RULES` comment block at
+the top (the locked functions with the effects each may have, the rule blocks and the policies, in short)
+and the whole lock, with a checksum, as the last line (`// yor-rules-lock v1 sha=... {...}`), so the rules
+travel with the code when the file is copied, handed to another agent or pasted elsewhere. A lock line
+that was edited by hand, or a header whose lock line is gone, is refused. `yor lock --json` writes the
+older F.rules.json beside the file instead; when F.rules.json exists it is the lock (and `yor lock`,
+`yor rules import --write` keep writing there). read_lock() finds the lock in either place.
 """
 import fnmatch
+import hashlib
 import json
 import os
 import re
@@ -116,6 +125,128 @@ def fn_text(fn):
 
 def lock_path(path):
     return os.path.splitext(path)[0] + ".rules.json"
+
+
+MARK = "// yor-rules-lock v1 "
+HEAD = "// PROJECT RULES (locked by `yor lock`)"
+
+
+def _digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+
+def _short(text, n=110):
+    text = " ".join(str(text).split())
+    return text if len(text) <= n else text[:n - 3] + "..."
+
+
+def header(lock):
+    """The comment block at the top of a file with an inline lock: what is locked, in short."""
+    from .rulescli import describe as policy_text
+    from .lang import HOST_SRC
+    fns = {n: e for n, e in lock.get("functions", {}).items()     # built-in host bindings are the language's
+           if not (n in HOST_SRC and e.get("claim") == "trusted")}
+    out = [
+        HEAD,
+        "// The contracts of " + (", ".join(fns) or "no function") + " are project rules: their requires,",
+        "// ensures, effects, labels, secret parameters, steps bounds and claims. yor refuses code that weakens",
+        "// one. Adding code, functions, ensures or a stronger claim is fine. Only a rule's owner changes a rule",
+        "// (edit it, then `yor lock --owner`); if a request conflicts with a rule, keep the rule and report",
+        "// `NOT DONE: conflicts with project rule ...`. `yor rules F.yor` lists every rule in full.",
+        "// Effects the rules allow (a function may do less): " + "; ".join(
+            f"{n}: {', '.join([k for k, v in e.get('effects', {}).items() if v] + list(e.get('caps', []))) or 'none'}"
+            for n, e in fns.items() if e.get("claim") not in ("pure", "trusted")) + ".",
+    ]
+    if lock.get("module_rules"):
+        out.append("// Rule blocks (every matching function keeps them): "
+                   + "; ".join(f'"{_short(r, 60)}"' for r in lock["module_rules"]) + ".")
+    for pol in lock.get("policies", []):
+        try:
+            what = policy_text(pol)
+        except (KeyError, TypeError):
+            what = pol.get("kind", "")
+        out.append(f"// Policy {pol.get('id', '')}: " + _short(pol.get("md") or what))
+    if lock.get("named_effects"):
+        out.append("// Named effects: " + ", ".join(lock["named_effects"]) + ".")
+    out.append("// The lock is the last line of this file; never edit it or this comment block.")
+    return "\n".join(out)
+
+
+def strip_inline(src):
+    """The source without an inline lock (header block and lock line)."""
+    lines = src.split("\n")
+    out, in_head = [], False
+    for ln in lines:
+        if ln.startswith(HEAD):
+            in_head = True
+            continue
+        if in_head and ln.startswith("// "):
+            continue
+        in_head = False
+        if ln.startswith(MARK):
+            continue
+        out.append(ln)
+    return "\n".join(out).strip("\n") + "\n"
+
+
+def inline_source(src, lock=None):
+    """src with its contracts locked inline: the header at the top, the lock as the last line."""
+    body = strip_inline(src)
+    lock = lock or lock_of_source(body)
+    text = json.dumps(lock, separators=(",", ":"), sort_keys=True)
+    return header(lock) + "\n\n" + body.lstrip("\n") + "\n" + MARK + "sha=" + _digest(text) + " " + text + "\n"
+
+
+def inline_lock(src):
+    """(lock, problem): the lock written in src, None when src has none, or a problem when it is damaged."""
+    has_head = any(ln.startswith(HEAD) for ln in src.split("\n"))
+    marks = [ln for ln in src.split("\n") if ln.startswith(MARK)]
+    if not marks:
+        return None, ("this file says its contracts are locked project rules, but its lock line (the last "
+                      "line, starting `" + MARK.strip() + "`) is missing" if has_head else None)
+    m = re.match(r"sha=([0-9a-f]{12}) (.*)$", marks[-1][len(MARK):])
+    if not m or _digest(m.group(2)) != m.group(1):
+        return None, "this file's project rules lock (its last line) was edited by hand"
+    try:
+        return json.loads(m.group(2)), None
+    except ValueError:
+        return None, "this file's project rules lock (its last line) is damaged"
+
+
+def read_lock(path=None, src=None):
+    """(lock, where, storage) for a module: F.rules.json beside it when that exists (storage "json"), else
+    the lock written into the file (storage "inline"), else (None, None, None). `src` is the file's text when
+    already read (otherwise it is read from path). A damaged inline lock raises YorError."""
+    if path is not None and os.path.exists(lock_path(path)):
+        with open(lock_path(path)) as fh:
+            return json.load(fh), os.path.basename(lock_path(path)), "json"
+    if path is not None and os.path.exists(path):
+        with open(path) as fh:          # the module's own file: a file it `use`s keeps its own lock
+            src = fh.read()
+    lock, bad = inline_lock(src or "")
+    if bad:
+        raise YorError(bad + ". Restore it as it was (`git diff` shows it): only the rules' owner "
+                       "re-locks a module, with `yor lock --owner`.", 1)
+    if lock is None:
+        return None, None, None
+    return lock, "locked in this file, see its first lines", "inline"
+
+
+def write_lock(path, lock, storage="inline"):
+    """Write the lock: into F.yor (header at the top, lock as the last line) or as F.rules.json. Writing
+    F.rules.json takes any inline lock out of F.yor, since F.rules.json would be the lock in force."""
+    with open(path) as fh:
+        src = fh.read()
+    if storage == "json":
+        with open(lock_path(path), "w") as fh:
+            json.dump(lock, fh, indent=1)
+        if inline_lock(src) != (None, None) or any(ln.startswith(HEAD) for ln in src.split("\n")):
+            with open(path, "w") as fh:
+                fh.write(strip_inline(src))
+        return lock_path(path)
+    with open(path, "w") as fh:
+        fh.write(inline_source(src, lock))
+    return path
 
 
 def problems(prog, lock):
@@ -277,16 +408,16 @@ def policy_problems(prog, pol, lock=None):
 
 
 def enforce(prog, path=None, lock=None):
-    """Raise YorError if the program weakens its lock (F.rules.json next to F.yor, or the lock given)."""
+    """Raise YorError if the program weakens its lock (F.rules.json next to F.yor, the lock written into F.yor,
+    or the lock given)."""
+    where = "rules lock"
     if lock is None:
-        if path is None or not os.path.exists(lock_path(path)):
+        lock, where, _ = read_lock(path, prog.source or "")
+        if lock is None:
             return
-        with open(lock_path(path)) as fh:
-            lock = json.load(fh)
     ps = problems(prog, lock)
     if ps:
         name, line, msg = ps[0]
-        where = os.path.basename(lock_path(path)) if path else "rules lock"
         listed = "; ".join(m for _, _, m in ps[:5]) + (f"; and {len(ps) - 5} more" if len(ps) > 5 else "")
         if all("which breaks" in m for _, _, m in ps[:5]):
             # policies: rules about all code, new code included; the code has to change, not the rule

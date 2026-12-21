@@ -169,7 +169,7 @@ tested fn f(a: [int], k: secret int) -> int
         open(path, "w").write(self.SRC)
         root = os.path.dirname(HERE)
         env = dict(os.environ, PYTHONPATH=root)
-        subprocess.run([sys.executable, "-m", "yorc", "lock", path], check=True, env=env, capture_output=True)
+        subprocess.run([sys.executable, "-m", "yorc", "lock", "--json", path], check=True, env=env, capture_output=True)
         open(path, "w").write(self.SRC.replace("  ensures result >= 0\n", ""))
         r = subprocess.run([sys.executable, "-m", "yorc", "call", path, "f", "[[1, 2], 3]"], env=env,
                            capture_output=True, text=True)

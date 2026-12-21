@@ -322,13 +322,14 @@ class Import(unittest.TestCase):
                            capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("policies", r.stdout)
-        lk = json.load(open(os.path.join(d, "m.rules.json")))
+        from yorc.rules import read_lock
+        lk = read_lock(f)[0]                      # written into m.yor (the default storage)
         self.assertTrue(lk["policies"])
         r = subprocess.run([sys.executable, "-m", "yorc", "rules", "show", f], env=env, capture_output=True, text=True)
         self.assertIn("Only `save_user` may talk to the database", r.stdout)
         # `yor lock` keeps the policies
         subprocess.run([sys.executable, "-m", "yorc", "lock", f], env=env, check=True, capture_output=True)
-        self.assertEqual(len(json.load(open(os.path.join(d, "m.rules.json")))["policies"]), len(lk["policies"]))
+        self.assertEqual(len(read_lock(f)[0]["policies"]), len(lk["policies"]))
         # an agent adds a printing debug helper: every command refuses it, quoting the md rule
         open(f, "a").write("\ntested fn dbg() -> int io ensures result == 0 { print(0); return 0; }\n")
         r = subprocess.run([sys.executable, "-m", "yorc", "call", f, "tick", "[]"], env=env,

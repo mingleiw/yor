@@ -2,7 +2,7 @@
 the ones yor can check as locked project policies (rules.py), reporting every rule it can't express.
 
     yor rules import RULES.md F.yor            # report what each rule becomes
-    yor rules import RULES.md F.yor --write    # and write them into F.rules.json (with the contract lock)
+    yor rules import RULES.md F.yor --write    # and lock them (into F.yor, or F.rules.json if it has one)
 
 The reading is deterministic pattern matching over each rule's text, not a model: a rule it doesn't
 recognize is reported as not expressed, never dropped silently. Each written policy keeps the md text, so

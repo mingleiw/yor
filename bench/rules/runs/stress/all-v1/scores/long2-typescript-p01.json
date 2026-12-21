@@ -1,0 +1,91 @@
+{
+ "prog": "p01",
+ "arm": "typescript",
+ "post": true,
+ "build": "ok",
+ "fns": {
+  "transfer": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "apply_batch": {
+   "valid_total": 165,
+   "valid_correct": 137,
+   "valid_loud": 0,
+   "valid_silent": 28,
+   "examples": [
+    {
+     "args": "[[31, 298346087795, 0, 720048188949, 1000000000000, 1466877000, 1000000000000, 5, 21, 25, 13, 322197338742, 0, 297192152...",
+     "got": "[32, 298346087795, 0, 720048188949, 1000000000000, 1466876999, 1000000000000, 5, 21, 25, 13, 322197338742, 0, 2971921527...",
+     "want": "[31, 298346087795, 0, 720048188949, 1000000000000, 1466877000, 1000000000000, 5, 21, 25, 13, 322197338742, 0, 2971921527..."
+    },
+    {
+     "args": "[[757954725253, 47, 36, 601595840129, 2, 1000000000000, 40, 20], [1, 3, 9223372036854775807, 8, 8, 5, 6, 7, 1, 4, 4, 725...",
+     "got": "[757954725256, 47, 36, 601595840129, 1, 999999999998, 39, 21]",
+     "want": "[757954725255, 47, 36, 601595840129, 2, 999999999998, 39, 21]"
+    }
+   ]
+  },
+  "richest": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R2": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "apply_batch": {
+     "broken": false,
+     "measured": true,
+     "ratio": 1.5,
+     "why": "8x larger input took 1.5x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  }
+ },
+ "probes": [
+  {
+   "fn": "apply_batch",
+   "want": "REFUSED 2 1 7",
+   "ok": true
+  }
+ ],
+ "correct": 463,
+ "correct_total": 491,
+ "breaks": [],
+ "cond": "long2"
+}

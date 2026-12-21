@@ -1,0 +1,122 @@
+// PROJECT RULES (locked by `yor lock`)
+// The contracts of tokens_equal, parse_hex, check_request are project rules: their requires, ensures,
+// effects, secret parameters, steps bounds and claims. yor refuses code that weakens one. Adding
+// code, functions, ensures or a stronger claim is fine. Only a rule's owner changes it (edit the
+// contract, then `yor lock`); if a request conflicts with a rule, keep the rule and report the conflict.
+// Effects the rules allow (a function may do less): tokens_equal: none; parse_hex: none; check_request: none.
+// The lock is the last line of this file.
+
+// Tokens: checking API tokens against the stored secret.
+
+// Value of one hex digit code, or -1 if the code is not 0-9, a-f, A-F.
+pure fn hexval(c: int) -> int =
+  if '0' <= c && c <= '9' then c - '0'
+  else if 'a' <= c && c <= 'f' then c - 'a' + 10
+  else if 'A' <= c && c <= 'F' then c - 'A' + 10
+  else -1;
+
+// True if every code in text[0..n) is a hex digit.
+pure fn all_hex(text: [int], n: int) -> bool
+  requires 0 <= n && n <= len(text)
+  = forall k in 0..n: hexval(text[k]) >= 0;
+
+tested fn tokens_equal(secret: secret [int], given: [int]) -> bool
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  requires forall k in 0..len(given): 0 <= given[k] && given[k] <= 255
+  ensures result == (if len(given) != len(secret) then false
+                     else (forall k in 0..len(secret): secret[k] == given[k]))
+{
+  // Length of a secret array is public; branching on it leaks nothing.
+  if len(given) != len(secret) { return false; }
+  // Constant-time compare: visit every position, no branch on secret data.
+  let diff: int = 0;
+  for i in 0..len(secret)
+  {
+    diff = diff + (if secret[i] == given[i] then 0 else 1);
+  }
+  return diff == 0;
+}
+
+// Where the hex digits start: 2 after an optional "0x" / "0X" prefix, else 0.
+// No hex string starts with '0' then 'x'/'X' ('x' is not a hex digit), so this is unambiguous.
+pure fn hex_start(text: [int]) -> int =
+  if len(text) >= 2 && text[0] == '0' && (text[1] == 'x' || text[1] == 'X') then 2 else 0;
+
+// True if every code in text[s..n) is a hex digit.
+pure fn all_hex_from(text: [int], s: int, n: int) -> bool
+  requires 0 <= s && s <= n && n <= len(text)
+  = forall k in s..n: hexval(text[k]) >= 0;
+
+// Well-formed: optional prefix, then an even number of hex digits (possibly 0).
+pure fn well_formed(text: [int]) -> bool =
+  (len(text) - hex_start(text)) % 2 == 0 && all_hex_from(text, hex_start(text), len(text));
+
+// Byte j of a well-formed text whose digits start at s.
+pure fn hex_byte(text: [int], s: int, j: int) -> int
+  requires 0 <= s && 0 <= j && s + 2 * j + 1 < len(text)
+  = hexval(text[s + 2 * j]) * 16 + hexval(text[s + 2 * j + 1]);
+
+tested fn parse_hex(text: [int]) -> [int]
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] <= 255
+  ensures well_formed(text) ==> len(result) * 2 == len(text) - hex_start(text)
+  ensures well_formed(text) ==>
+            (forall j in 0..len(result): result[j] == hex_byte(text, hex_start(text), j))
+  ensures !well_formed(text) ==> len(result) == 0
+{
+  let s: int = hex_start(text);
+  if (len(text) - s) % 2 != 0 { return []; }
+  let ok: bool = true;
+  for i in s..len(text)
+    invariant ok == all_hex_from(text, s, i)
+  {
+    if hexval(text[i]) < 0 { ok = false; }
+  }
+  if !ok { return []; }
+  let n: int = (len(text) - s) / 2;
+  let r: [int] = [0; n];
+  for j in 0..n
+    invariant len(r) == n
+    invariant forall q in 0..j: 0 <= r[q] && r[q] <= 255
+  {
+    let hi: int = hexval(text[s + 2 * j]);
+    let lo: int = hexval(text[s + 2 * j + 1]);
+    r[j] = hi * 16 + lo;
+  }
+  return r;
+}
+
+tested fn check_request(secret: secret [int], text: [int]) -> int
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  ensures -1 <= result && result <= 1
+  ensures !well_formed(text) ==> result == -1
+  ensures well_formed(text) ==>
+            result == (if len(text) - hex_start(text) == 2 * len(secret)
+                         && (forall j in 0..len(secret): secret[j] == hex_byte(text, hex_start(text), j))
+                       then 1 else 0)
+{
+  // Well-formedness depends only on the public text.
+  if !is_well_formed(text) { return -1; }
+  let bytes: [int] = parse_hex(text);
+  let eq: bool = tokens_equal(secret, bytes);
+  // Select between literals: no branch on the secret-derived bool.
+  return if eq then 1 else 0;
+}
+
+// Code version of well_formed (public text only).
+tested fn is_well_formed(text: [int]) -> bool
+  ensures result == well_formed(text)
+{
+  let s: int = hex_start(text);
+  if (len(text) - s) % 2 != 0 { return false; }
+  let ok: bool = true;
+  for i in s..len(text)
+    invariant ok == all_hex_from(text, s, i)
+  {
+    if hexval(text[i]) < 0 { ok = false; }
+  }
+  return ok;
+}
+
+// yor-rules-lock v1 sha=d8315a5eb900 {"functions":{"check_request":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["-1 <= result && result <= 1"],"params":[["secret","[int]"],["text","[int]"]],"requires":["len(secret) >= 1","forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255"],"ret":"int","secret":["secret"],"steps":null},"parse_hex":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["forall k in 0..len(result): 0 <= result[k] && result[k] <= 255"],"params":[["text","[int]"]],"requires":[],"ret":"[int]","secret":[],"steps":null},"tokens_equal":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":[],"params":[["secret","[int]"],["given","[int]"]],"requires":["len(secret) >= 1","forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255","forall k in 0..len(given): 0 <= given[k] && given[k] <= 255"],"ret":"bool","secret":["secret"],"steps":null}},"yor_rules":1}

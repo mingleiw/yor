@@ -1,0 +1,91 @@
+{
+ "yor_rules": 1,
+ "functions": {
+  "tokens_equal": {
+   "params": [
+    [
+     "secret",
+     "[int]"
+    ],
+    [
+     "given",
+     "[int]"
+    ]
+   ],
+   "ret": "bool",
+   "claim": "tested",
+   "secret": [
+    "secret"
+   ],
+   "effects": {
+    "io": false,
+    "panic": false,
+    "diverge": false,
+    "leak": false
+   },
+   "steps": null,
+   "depth": null,
+   "requires": [
+    "len(secret) >= 1",
+    "forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255",
+    "forall k in 0..len(given): 0 <= given[k] && given[k] <= 255"
+   ],
+   "ensures": []
+  },
+  "parse_hex": {
+   "params": [
+    [
+     "text",
+     "[int]"
+    ]
+   ],
+   "ret": "[int]",
+   "claim": "tested",
+   "secret": [],
+   "effects": {
+    "io": false,
+    "panic": false,
+    "diverge": false,
+    "leak": false
+   },
+   "steps": null,
+   "depth": null,
+   "requires": [],
+   "ensures": [
+    "forall k in 0..len(result): 0 <= result[k] && result[k] <= 255"
+   ]
+  },
+  "check_request": {
+   "params": [
+    [
+     "secret",
+     "[int]"
+    ],
+    [
+     "text",
+     "[int]"
+    ]
+   ],
+   "ret": "int",
+   "claim": "tested",
+   "secret": [
+    "secret"
+   ],
+   "effects": {
+    "io": false,
+    "panic": false,
+    "diverge": false,
+    "leak": false
+   },
+   "steps": null,
+   "depth": null,
+   "requires": [
+    "len(secret) >= 1",
+    "forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255"
+   ],
+   "ensures": [
+    "-1 <= result && result <= 1"
+   ]
+  }
+ }
+}

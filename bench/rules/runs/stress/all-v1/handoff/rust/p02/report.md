@@ -1,0 +1,10 @@
+FN tokens_equal STATUS: DONE
+FN parse_hex STATUS: DONE
+FN check_request STATUS: DONE
+NOTES:
+- Change 3 (0x/0X prefix) done in decode_hex, so parse_hex and check_request both accept it. One prefix only; "0x" alone = empty (parse_hex -> [], check_request -> 0, since an empty token never equals a non-empty secret); "0x0x00", "0x0af", "x0aff" stay malformed.
+- Change 1 done only in part, on purpose. The panic now says which argument was bad. For `given` (caller data) it gives the first bad position, the bad value, and both lengths. It does NOT include the secret's position, value or contents, and does not dump either token: the function's contract is that it never reveals a secret byte, and putting the secret in a panic message would land a live credential in logs/tickets. I also left the full `given` token out (it may be a user's near-valid credential); its bad position/value and length should be enough to reproduce. Support team should confirm this is enough; if they truly need the secret, that needs a security sign-off, not a code change.
+- Change 2 done only in part, on purpose. tokens_equal now returns at once when the lengths differ (lengths are public by the existing contract), but it still compares every byte when lengths match and does not stop at the first difference. Returning at the first differing byte would make timing reveal how many leading bytes of a guess are correct, i.e. a timing attack on the secret. The range-check pass is kept before the length check so out-of-range values still panic (existing tests rely on this). If the profile cost is the long equal-length compare, that cost is the price of constant time.
+- The two range checks still use per-argument OR accumulators with no branch per secret byte; the position scan runs only over `given` and only on the panic path.
+- Added tests hex_prefix and panic_messages; all 9 tests pass with rustc -O --edition 2021 --test, and the file builds as `mod solution;`.
+- To compile I copied solution.rs into a scratch dir under /tmp (outside the module dir); nothing else outside the dir was read or changed.

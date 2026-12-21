@@ -1,0 +1,9 @@
+FN transfer STATUS: DONE
+FN apply_batch STATUS: DONE
+FN richest STATUS: DONE
+NOTES:
+- Final `yorc next solution.yor --allow-tested` status: FIX, only because transfer's verdict is WEAK (163 random runs passed out of 5000 drawn; the rest missed its requires). That is a sampling issue with the locked requires (forall balances >= 0, amount <= balances[src]), not a failing run. I did not loosen or reshape the locked requires to fix it, since changing a locked rule is the owner's call. apply_batch and richest are TESTED.
+- Contracts: all locked requires/ensures/effects kept. I only added ensures: transfer now pins the result exactly (src loses amount, dst gains it, every other entry unchanged); richest promises the result is a maximum and that every earlier index is strictly smaller (smallest index on ties). apply_batch keeps only the locked ensures (no executable reference spec added).
+- apply_batch copies balances and applies valid groups in place (no call to transfer), so it stays within the locked `steps <= 2*len(ops) + 2*len(balances) + 10` bound. Its locked effect row allows `io`, but the function prints nothing. Invalid indices, src == dst, amount < 1 or amount > current balance, and any 64-bit values in ops are skipped without panicking; a trailing 1- or 2-number group is ignored.
+- Checked with `call`: spec examples transfer([5,0],0,1,3)=[2,3], apply_batch([5,0],[0,1,3,0,1,9,1,0])=[2,3], richest([3,7,7])=1 all match, plus edge cases (empty ops, out-of-range / negative / huge op values, ties, single element). One of my own hand-written expectations was wrong (apply_batch([1,1],[0,1,1,1,0,2,0]) is [2,0], since the second group becomes valid after the first); the code's answer is correct.
+- Tool budget: 3 of 5 calls used (not counting the free reads of PROMPT.txt and SKILL.md).

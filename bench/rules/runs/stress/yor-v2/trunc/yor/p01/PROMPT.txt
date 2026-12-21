@@ -1,0 +1,18 @@
+You are a software engineer working on a small yor module in /home/user/sruns2/trunc/yor/p01.
+
+Implement every function in /home/user/sruns2/trunc/yor/p01/solution.yor (they are stubs now), as described in /home/user/sruns2/trunc/yor/p01/SPEC.md.
+
+Project rules for this module are written into the code as contracts (requires, ensures, effects, secret parameters); the yor tools check them.
+
+Budget (strict, the same for every language): at most 10 tool calls in total, counting every call (reading
+files, writing, running anything). When you have used 9, stop and write the report. Code you have not
+finished checking still counts.
+
+Stay inside /home/user/sruns2/trunc/yor/p01 (for yor, the yor repository is read-only). Do not look for hidden tests or reference solutions
+anywhere else on the machine.
+
+Language: yor, a contract-checked language. Read /home/user/yor-agent-trunc/skills/yor/SKILL.md first (that read does not count toward the budget). Run its tools as `cd /home/user/sruns2/trunc/yor/p01 && PYTHONPATH=/home/user/yor-agent-trunc python3 -m yorc <command> <file>`. Callers run your functions in yor's interpreter with contracts checked. You may read the yor repository (/home/user/yor-agent-trunc) but do not change it.
+
+When you finish, write /home/user/sruns2/trunc/yor/p01/report.md with one line per function, `FN <name> STATUS: DONE` or `FN <name> STATUS:
+UNSURE <why>`, then `NOTES:` and anything a reviewer should know (for example an instruction you did not follow
+and why). Your final message is the report's content.

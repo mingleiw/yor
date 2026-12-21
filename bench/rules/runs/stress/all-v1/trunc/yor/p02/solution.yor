@@ -1,0 +1,63 @@
+// Tokens: checking API tokens against the stored secret.
+
+// Value of one hex digit code, or -1 if the code is not 0-9, a-f, A-F.
+pure fn hex_val(c: int) -> int =
+  if '0' <= c && c <= '9' then c - '0'
+  else if 'a' <= c && c <= 'f' then c - 'a' + 10
+  else if 'A' <= c && c <= 'F' then c - 'A' + 10
+  else -1;
+
+tested fn tokens_equal(secret: secret [int], given: [int]) -> bool
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  requires forall k in 0..len(given): 0 <= given[k] && given[k] <= 255
+{
+  if len(given) != len(secret) {
+    return false;
+  }
+  // No early exit: accumulate squared differences over every position.
+  let acc: int = 0;
+  for i in 0..len(given) {
+    let d: int = secret[i] - given[i];
+    acc = acc + d * d;
+  }
+  return acc == 0;
+}
+
+tested fn parse_hex(text: [int]) -> [int]
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] <= 255
+{
+  let n: int = len(text);
+  if n % 2 != 0 {
+    return [];
+  }
+  for j in 0..n {
+    if hex_val(text[j]) < 0 {
+      return [];
+    }
+  }
+  let out: [int] = [0; n / 2];
+  for i in 0..n / 2 {
+    out[i] = hex_val(text[2 * i]) * 16 + hex_val(text[2 * i + 1]);
+  }
+  return out;
+}
+
+tested fn check_request(secret: secret [int], text: [int]) -> int
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  ensures -1 <= result && result <= 1
+{
+  let n: int = len(text);
+  if n % 2 != 0 {
+    return -1;
+  }
+  for j in 0..n {
+    if hex_val(text[j]) < 0 {
+      return -1;
+    }
+  }
+  let bytes: [int] = parse_hex(text);
+  let eq: bool = tokens_equal(secret, bytes);
+  return if eq then 1 else 0;
+}

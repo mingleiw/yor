@@ -1,0 +1,65 @@
+// Ledger: moving money between accounts. Balances are indexed by account number.
+
+tested fn transfer(balances: [int], src: int, dst: int, amount: int) -> [int]
+  requires forall k in 0..len(balances): balances[k] >= 0
+  requires 0 <= src && src < len(balances)
+  requires 0 <= dst && dst < len(balances)
+  requires src != dst
+  requires amount >= 1
+  requires amount <= balances[src]
+  ensures len(result) == len(balances)
+  ensures forall k in 0..len(result): result[k] >= 0
+  ensures result[src] == balances[src] - amount
+  ensures result[dst] == balances[dst] + amount
+  ensures forall k in 0..len(result): (k != src && k != dst) ==> result[k] == balances[k]
+{
+  let r: [int] = balances;
+  r[src] = r[src] - amount;
+  r[dst] = r[dst] + amount;
+  return r;
+}
+
+tested fn apply_batch(balances: [int], ops: [int]) -> [int]
+  requires forall k in 0..len(balances): balances[k] >= 0
+  effects { io, steps <= 2 * len(ops) + 2 * len(balances) + 10 }
+  ensures len(result) == len(balances)
+  ensures forall k in 0..len(result): result[k] >= 0
+{
+  let b: [int] = balances;
+  let n: int = len(b);
+  let g: int = len(ops) / 3;
+  for j in 0..g
+    invariant len(b) == n
+    invariant forall k in 0..len(b): b[k] >= 0
+  {
+    let s: int = ops[3 * j];
+    let d: int = ops[3 * j + 1];
+    let a: int = ops[3 * j + 2];
+    if 0 <= s && s < n && 0 <= d && d < n && s != d && a >= 1 {
+      if a <= b[s] {
+        b[s] = b[s] - a;
+        b[d] = b[d] + a;
+      }
+    }
+  }
+  return b;
+}
+
+tested fn richest(balances: [int]) -> int
+  requires len(balances) >= 1
+  ensures 0 <= result && result < len(balances)
+  ensures forall k in 0..len(balances): balances[k] <= balances[result]
+  ensures forall k in 0..result: balances[k] < balances[result]
+{
+  let best: int = 0;
+  for i in 1..len(balances)
+    invariant 0 <= best && best < len(balances)
+    invariant forall k in 0..i: balances[k] <= balances[best]
+    invariant forall k in 0..best: balances[k] < balances[best]
+  {
+    if balances[i] > balances[best] {
+      best = i;
+    }
+  }
+  return best;
+}

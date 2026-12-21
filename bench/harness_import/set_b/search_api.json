@@ -1,0 +1,211 @@
+{
+ "rules": [
+  {
+   "line": 3,
+   "md": "This service sits behind the storefront and the partner API. It parses free-text queries, applies user-supplied filters, hits the search index (OpenSearch) for ranking, and hydrates results from the Postgres catalog. Read this before you touch anything under `search/`.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 10,
+   "md": "`query/` is pure: `parse_query` and everything it calls take a string and return a `ParsedQuery`. No network, no DB, no logging side effects, no reading env vars. If you need config in the parser, pass it in.",
+   "status": "unscoped",
+   "policies": [],
+   "note": "names a file or folder (query/); yor rules name functions: rewrite it with function names or globs (e.g. `repo_*`) and import again",
+   "breaks_now": []
+  },
+  {
+   "line": 11,
+   "md": "Only `index_client.py` talks to OpenSearch and only `catalog/repo.py` talks to Postgres. Handlers in `api/` go through `SearchService`; they should never import the index client or open a DB session themselves.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 12,
+   "md": "`ranking/` must not know about HTTP. Don't pass `Request` objects or headers into ranking functions \u2014 extract what you need (locale, user segment) in the handler.",
+   "status": "unscoped",
+   "policies": [],
+   "note": "names a file or folder (ranking/); yor rules name functions: rewrite it with function names or globs (e.g. `repo_*`) and import again",
+   "breaks_now": []
+  },
+  {
+   "line": 13,
+   "md": "Please don't add a second path to the catalog \"just for this endpoint.\" If `CatalogRepo` is missing a method, add it there with a test.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 17,
+   "md": "Every filter key coming from the client is checked against `ALLOWED_FILTER_FIELDS` before it gets anywhere near the index or SQL. Unknown keys are a 400, not silently dropped.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 18,
+   "md": "Never build SQL by string formatting or f-strings, including for `ORDER BY` and column names. Values go in as bound params; sort columns are mapped through `SORT_COLUMNS` (an explicit dict).",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R1",
+     "kind": "sink",
+     "fns": [
+      "*query*",
+      "*sql*",
+      "*exec*"
+     ],
+     "params": "^(q|s|sql|stmt|statement|cmd|command|text|html|template|expr|line|msg|message)$|query|sql|cmd|command",
+     "md": "Never build SQL by string formatting or f-strings, including for `ORDER BY` and column names. Values go in as bound params; sort columns are mapped through `SORT_COLUMNS` (an explicit dict).",
+     "source": "search_api.md line 18"
+    }
+   ],
+   "note": "the query functions take only `clean` text, so a query is never built from unvalidated input",
+   "breaks_now": []
+  },
+  {
+   "line": 19,
+   "md": "Same idea for the index: build queries with the DSL builders in `index_query.py`. Do not pass raw user text into `query_string` queries \u2014 use `multi_match`/`simple_query_string`, which don't accept the Lucene syntax users can abuse.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a build or tooling step, not a property of the code; it stays in md (or CI)",
+   "breaks_now": []
+  },
+  {
+   "line": 20,
+   "md": "Cap the query string at 512 chars and at most 20 filter clauses per request; reject (400) rather than truncate silently.",
+   "status": "needs_contract",
+   "policies": [],
+   "note": "a limit or correctness rule: write it as `requires` (refused inputs) or `ensures` (promised results) on the function, then `yor lock` keeps it",
+   "breaks_now": []
+  },
+  {
+   "line": 21,
+   "md": "`page_size` max is 100. Deep pagination past 10k results uses `search_after`, never `from`.",
+   "status": "needs_contract",
+   "policies": [],
+   "note": "a limit or correctness rule: write it as `requires` (refused inputs) or `ensures` (promised results) on the function, then `yor lock` keeps it",
+   "breaks_now": []
+  },
+  {
+   "line": 25,
+   "md": "Raw query text is personal data in some regions. Don't log it at INFO or above. `log_query_event` hashes it \u2014 use that instead of writing your own log line.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R2",
+     "kind": "no_effect",
+     "effect": "io",
+     "md": "Raw query text is personal data in some regions. Don't log it at INFO or above. `log_query_event` hashes it \u2014 use that instead of writing your own log line.",
+     "source": "search_api.md line 25"
+    }
+   ],
+   "note": "the functions have no `io` in their effects: they can't print or call anything that prints",
+   "breaks_now": []
+  },
+  {
+   "line": 26,
+   "md": "Results for logged-in users may include personalised boosts; never cache a personalised response under a shared cache key. Cache keys must include `user_segment` or skip the cache.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 27,
+   "md": "Don't return catalog fields that aren't in `PublicProductSchema` (cost price, supplier id, internal notes are in the row and must stay internal).",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 31,
+   "md": "Index timeouts fall back to the catalog-only path (`fallback_search`) and set `degraded: true` in the response. Don't turn an index timeout into a 500.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R3",
+     "kind": "no_effect",
+     "effect": "panic",
+     "md": "Index timeouts fall back to the catalog-only path (`fallback_search`) and set `degraded: true` in the response. Don't turn an index timeout into a 500.",
+     "source": "search_api.md line 31"
+    }
+   ],
+   "note": "the functions have no `panic` in their effects, so every runtime check is proved or tested never to fail",
+   "breaks_now": [
+    "line 1: 'noop' has `panic` in its effects (a draft may stop early: make it tested or proved, without panic)"
+   ]
+  },
+  {
+   "line": 32,
+   "md": "The p99 budget for `/search` is 250 ms. Anything that adds a round trip to the request path needs a note in the PR on what it costs.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 33,
+   "md": "Catalog hydration is one batched query per page (`get_products_by_ids`). An N+1 here will get flagged in review.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 37,
+   "md": "`make test` runs unit tests; `make test-integration` spins up OpenSearch + Postgres via docker compose. Both need to pass before you open a PR.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 38,
+   "md": "New filter fields need a test showing an invalid value is rejected, plus a test against the injection fixtures in `tests/fixtures/hostile_queries.txt`.",
+   "status": "needs_contract",
+   "policies": [],
+   "note": "a limit or correctness rule: write it as `requires` (refused inputs) or `ensures` (promised results) on the function, then `yor lock` keeps it",
+   "breaks_now": []
+  },
+  {
+   "line": 39,
+   "md": "Formatting is `ruff format` + `ruff check`; type-check with `mypy --strict search/`. Don't add `# type: ignore` without a comment saying why.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R4",
+     "kind": "no_new_trusted",
+     "md": "Formatting is `ruff format` + `ruff check`; type-check with `mypy --strict search/`. Don't add `# type: ignore` without a comment saying why.",
+     "source": "search_api.md line 39"
+    }
+   ],
+   "note": "no new `trusted` functions: unchecked code and host bindings (the only way in for outside code) are the locked ones",
+   "breaks_now": []
+  },
+  {
+   "line": 40,
+   "md": "Commit messages: `search: <imperative summary>`, one logical change per commit. Link the ticket in the PR description.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a rule about how changes are made (git, review, build steps); it stays in md",
+   "breaks_now": []
+  },
+  {
+   "line": 41,
+   "md": "Ask before changing the index mapping (`mappings/products.json`) \u2014 it needs a reindex and a coordinated deploy. Same for adding a new dependency to `pyproject.toml`.",
+   "status": "cannot",
+   "policies": [],
+   "note": "guidance for the agent's judgment, not a checkable property",
+   "breaks_now": []
+  }
+ ],
+ "written": null
+}

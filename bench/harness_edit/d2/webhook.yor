@@ -1,0 +1,53 @@
+effect db "database access";
+effect net "network access";
+
+trusted "host binding: stores one verified event" fn db_store(event: clean str) -> int
+  effects { db }
+  ensures result == len(event)
+{
+  return len(event);
+}
+
+trusted "host binding: HTTP GET" fn http_get(url: str) -> untrusted str
+  effects { net }
+  ensures len(result) >= 0
+{
+  return "";
+}
+
+// the signature is valid when every byte of mac is the payload byte plus the key byte (a toy MAC)
+pure fn mac_ok(payload: str, key: str, mac: str, n: int) -> bool
+  requires len(key) > 0 && 0 <= n && n <= len(mac) && n <= len(payload)
+  = forall i in 0..n: mac[i] == payload[i] + key[i % len(key)];
+
+tested fn verify(payload: untrusted str, key: private str, mac: str) -> public clean bool
+  requires len(key) > 0
+  ensures result == (len(mac) == len(payload) && mac_ok(payload, key, mac, len(mac)))
+{
+  let diff: int = len(mac) - len(payload);
+  let n: int = len(mac);
+  for i in 0..n {
+    let k: int = key[i % len(key)];
+    let p: int = if i < len(payload) then payload[i] else 0;
+    let want: int = p + k;
+    diff = diff + (want - mac[i]) * (want - mac[i]);
+  }
+  return diff == 0;
+}
+
+tested fn verified_payload(payload: untrusted str, key: private str, mac: str) -> clean str
+  effects { panic }
+  requires len(key) > 0
+  ensures len(result) == len(payload)
+{
+  if !verify(payload, key, mac) { panic("bad signature"); }
+  return payload;
+}
+
+tested fn store_event(payload: untrusted str, key: private str, mac: str) -> int
+  effects { db, panic }
+  requires len(key) > 0
+  ensures result == len(payload)
+{
+  return db_store(verified_payload(payload, key, mac));
+}

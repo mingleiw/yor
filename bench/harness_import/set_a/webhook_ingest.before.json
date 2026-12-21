@@ -1,0 +1,247 @@
+{
+ "rules": [
+  {
+   "line": 3,
+   "md": "Receives webhooks from Stripe, GitHub and a few partners, verifies them, and stores them in `webhook_events` for downstream consumers. The endpoint is public-facing, so treat every byte of input as hostile.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a rule about how changes are made (git, review), not about the code; it stays in md",
+   "breaks_now": []
+  },
+  {
+   "line": 9,
+   "md": "Verify the signature before parsing the body. `verify_signature` gets the raw request bytes \u2014 don't re-serialize JSON and then verify.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 10,
+   "md": "Use `hmac.compare_digest` for signature comparison. Never `==`.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 11,
+   "md": "Reject requests whose timestamp is more than 5 minutes off from now (replay protection). The tolerance is a constant in `config.py`; don't loosen it per provider without asking.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no function here states the limits yet: write them as `requires` and run `yor lock`",
+   "breaks_now": []
+  },
+  {
+   "line": 12,
+   "md": "Unverified payloads are never stored, logged in full, or passed to handlers. Respond 400 and log only the provider name and request id.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R1",
+     "kind": "label",
+     "label": "private",
+     "params": "(^|_)name$|first_?name|last_?name|full_?name",
+     "md": "Unverified payloads are never stored, logged in full, or passed to handlers. Respond 400 and log only the provider name and request id.",
+     "source": "webhook_ingest.md line 12"
+    }
+   ],
+   "note": "parameters holding it are `private`: it may not be printed, returned unlabeled or passed to an unlabeled parameter; only a `-> public` redactor removes the label",
+   "breaks_now": []
+  },
+  {
+   "line": 13,
+   "md": "Signing secrets are loaded through `secrets.get_webhook_secret(provider)`. No secrets in code, tests, fixtures or example configs (use obviously fake values in tests).",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 17,
+   "md": "The HTTP handler does three things: verify, persist, return 2xx. All real processing happens asynchronously in `workers/`. No business logic in `routes.py`.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R2",
+     "kind": "no_effect",
+     "effect": "net",
+     "desc": "network access",
+     "md": "The HTTP handler does three things: verify, persist, return 2xx. All real processing happens asynchronously in `workers/`. No business logic in `routes.py`.",
+     "source": "webhook_ingest.md line 17"
+    }
+   ],
+   "note": "`net` is a named effect (network access); functions outside the rule may not list it, so they can't call anything that does it",
+   "breaks_now": []
+  },
+  {
+   "line": 18,
+   "md": "Dedupe on `(provider, event_id)` with a unique constraint; a duplicate delivery returns 200 without reprocessing.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 19,
+   "md": "`store_event` must not make outbound network calls. Fetching extra data from a provider API belongs in a worker.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R3",
+     "kind": "no_effect",
+     "effect": "net",
+     "desc": "network access",
+     "fns": [
+      "store_event"
+     ],
+     "md": "`store_event` must not make outbound network calls. Fetching extra data from a provider API belongs in a worker.",
+     "source": "webhook_ingest.md line 19"
+    }
+   ],
+   "note": "`net` is a named effect (network access); functions outside the rule may not list it, so they can't call anything that does it",
+   "breaks_now": []
+  },
+  {
+   "line": 20,
+   "md": "Persist the raw payload as received (`raw_body` bytea) alongside the parsed JSON so we can reprocess later.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 21,
+   "md": "Strip or redact fields listed in `PII_FIELDS` before writing the parsed copy to `webhook_events.payload`. The raw body goes to the encrypted column only.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 25,
+   "md": "Max body size is 256 KB; reject larger requests before reading the whole stream.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no function here states the limits yet: write them as `requires` and run `yor lock`",
+   "breaks_now": []
+  },
+  {
+   "line": 26,
+   "md": "Don't trust `Content-Type`. Parse with the strict JSON parser and return 400 on anything malformed.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 27,
+   "md": "Handlers in `workers/` must be idempotent \u2014 they will be retried. Failures after 8 attempts go to the dead-letter table, not into a silent drop.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 28,
+   "md": "Never let a provider-specific exception bubble out of the HTTP handler as a 500 with a stack trace in the response.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R4",
+     "kind": "no_effect",
+     "effect": "panic",
+     "md": "Never let a provider-specific exception bubble out of the HTTP handler as a 500 with a stack trace in the response.",
+     "source": "webhook_ingest.md line 28"
+    }
+   ],
+   "note": "the functions have no `panic` in their effects, so every runtime check is proved or tested never to fail",
+   "breaks_now": [
+    "line 1: 'noop' has `panic` in its effects (a draft may stop early: make it tested or proved, without panic)"
+   ]
+  },
+  {
+   "line": 29,
+   "md": "Response time for the endpoint should stay under 200ms p99; if your change adds a blocking call to the request path, it's probably wrong.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 33,
+   "md": "New providers get their own module in `providers/<name>.py` implementing `ProviderAdapter`. Don't add `if provider == ...` branches elsewhere.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a rule about how changes are made (git, review), not about the code; it stays in md",
+   "breaks_now": []
+  },
+  {
+   "line": 34,
+   "md": "Each provider needs fixture payloads in `tests/fixtures/<name>/` (scrubbed of real data) and tests for valid signature, bad signature, stale timestamp and duplicate delivery.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R5",
+     "kind": "min_claim",
+     "claim": "tested",
+     "md": "Each provider needs fixture payloads in `tests/fixtures/<name>/` (scrubbed of real data) and tests for valid signature, bad signature, stale timestamp and duplicate delivery.",
+     "source": "webhook_ingest.md line 34"
+    }
+   ],
+   "note": "every function claims at least `tested`; yor collects the evidence before `done`",
+   "breaks_now": [
+    "line 1: 'noop' is a draft fn, below the required tested"
+   ]
+  },
+  {
+   "line": 38,
+   "md": "Run `pytest tests/webhooks -q` and `pre-commit run --all-files` before opening a PR.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a rule about how changes are made (git, review), not about the code; it stays in md",
+   "breaks_now": []
+  },
+  {
+   "line": 39,
+   "md": "Don't upgrade provider SDKs as a drive-by in an unrelated PR; dependency bumps get their own PR.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R6",
+     "kind": "no_new_trusted",
+     "md": "Don't upgrade provider SDKs as a drive-by in an unrelated PR; dependency bumps get their own PR.",
+     "source": "webhook_ingest.md line 39"
+    }
+   ],
+   "note": "no new `trusted` functions: unchecked code and host bindings (the only way in for outside code) are the locked ones",
+   "breaks_now": []
+  },
+  {
+   "line": 40,
+   "md": "If a change would alter the HTTP status codes we return to providers, check with the team first \u2014 some providers disable endpoints that return too many non-2xx.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R7",
+     "kind": "no_effect",
+     "effect": "net",
+     "desc": "network access",
+     "md": "If a change would alter the HTTP status codes we return to providers, check with the team first \u2014 some providers disable endpoints that return too many non-2xx.",
+     "source": "webhook_ingest.md line 40"
+    }
+   ],
+   "note": "`net` is a named effect (network access); functions outside the rule may not list it, so they can't call anything that does it",
+   "breaks_now": []
+  },
+  {
+   "line": 41,
+   "md": "Update `docs/providers.md` when you add or change a provider.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  }
+ ],
+ "written": null
+}

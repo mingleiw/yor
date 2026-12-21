@@ -193,7 +193,16 @@ def _run_once(args):
         h = _hint(str(err), text)
         if h:
             out["hint"] = h
-        if "locked project rule" in str(err):
+        if "which breaks the project rule" in str(err) or "which breaks project rule" in str(err):
+            out["next"] = ("Change your code so it keeps the project rule quoted in the error (it applies to new code "
+                           "too); don't edit the rule or the lock. If the request can't be met within the rule, say "
+                           "so in your report.")
+        elif any(w in str(err) for w in ("private data", "untrusted input", "isn't labeled private",
+                                          "isn't labeled untrusted", "only takes clean data")):
+            out["next"] = ("Keep the label: private data is never printed, returned unlabeled or passed to an unlabeled "
+                           "parameter; untrusted input reaches a clean parameter only through a `-> clean` validator. "
+                           "Don't remove labels to make the error go away.")
+        elif "locked project rule" in str(err):
             out["next"] = ("Put the locked contract back exactly as it was and meet the request another way; if it "
                            "can't be met without changing the rule, say so in your report.")
         else:

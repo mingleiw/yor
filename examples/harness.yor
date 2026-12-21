@@ -1,0 +1,48 @@
+// A module whose harness lives in code: named effects, data labels, and the
+// policies in harness.rules.json, imported from harness.RULES.md with
+//   yor rules import examples/harness.RULES.md examples/harness.yor --write
+
+effect db "database access";
+effect net "network access";
+
+// host binding: runs one parameterized statement (the real driver lives outside yor)
+trusted "host binding: parameterized insert" fn db_insert(name: clean str, email: private str) -> int
+  effects { db }
+  ensures result == len(name)
+{
+  return len(name);
+}
+
+pure fn plain(s: str, n: int) -> bool
+  requires 0 <= n && n <= len(s)
+  = forall i in 0..n: (97 <= s[i] && s[i] <= 122) || s[i] == 32;
+
+// the only way user input becomes clean: a validator, with evidence
+proved fn checked_name(name: untrusted str) -> clean str
+  effects { panic }
+  ensures plain(result, len(result)) && len(result) == len(name) && len(result) <= 64
+{
+  if len(name) > 64 { panic("name too long"); }
+  for i in 0..len(name) invariant plain(name, i) {
+    if !((97 <= name[i] && name[i] <= 122) || name[i] == 32) { panic("name has other characters"); }
+  }
+  return name;
+}
+
+// the only way private data becomes showable: a redactor, with evidence
+proved fn email_domain_len(email: private str) -> public int
+  ensures 0 <= result && result <= len(email)
+{
+  let at: int = 0;
+  for i in 0..len(email) invariant 0 <= at && at <= i {
+    if email[i] == 64 { at = i + 1; }
+  }
+  return len(email) - at;
+}
+
+proved fn save_user(name: untrusted str, email: private str) -> int
+  effects { db, panic }
+  ensures result == len(name)
+{
+  return db_insert(checked_name(name), email);
+}

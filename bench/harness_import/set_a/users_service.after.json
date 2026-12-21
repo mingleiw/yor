@@ -1,0 +1,290 @@
+{
+ "rules": [
+  {
+   "line": 3,
+   "md": "This module owns signup, account lifecycle, email verification and profile data. It sits behind `api/users/` and talks to Postgres through `repo/`. Read this whole file before touching anything under `users_service/`.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 9,
+   "md": "Handlers in `api/users/` parse and validate requests, then call into `service/`. They never import from `repo/` directly.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 10,
+   "md": "All SQL lives in `repo/`. If you find yourself writing a query string in `service/` or a handler, stop and move it.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 11,
+   "md": "`domain/` is pure logic (validation, normalization, state transitions). No database, network, filesystem, clock or env access in `domain/` \u2014 pass the current time in as an argument.",
+   "status": "unscoped",
+   "policies": [],
+   "note": "names a file or folder (domain/); yor rules name functions: rewrite it with function names or globs (e.g. `repo_*`) and import again",
+   "breaks_now": []
+  },
+  {
+   "line": 12,
+   "md": "Outbound email goes through `notify.send_email` only. Don't add another SMTP/SES client in this module.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 13,
+   "md": "We don't call the billing or auth services synchronously from the signup path. Publish a `user.created` event and let them react.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 17,
+   "md": "Emails are normalized with `normalize_email` (trim + lowercase the domain part) before any lookup, insert or uniqueness check.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 18,
+   "md": "Never log raw emails, phone numbers, dates of birth or addresses. Use `redact_pii()` or log the user id only. This includes exception messages and debug logs.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R1",
+     "kind": "label",
+     "label": "private",
+     "params": "email|e_mail|mail$|phone|mobile|tel$|birth|dob",
+     "md": "Never log raw emails, phone numbers, dates of birth or addresses. Use `redact_pii()` or log the user id only. This includes exception messages and debug logs.",
+     "source": "users_service.md line 18"
+    }
+   ],
+   "note": "parameters holding it are `private`: it may not be printed, returned unlabeled or passed to an unlabeled parameter; only a `-> public` redactor removes the label",
+   "breaks_now": []
+  },
+  {
+   "line": 19,
+   "md": "Profile fields returned to other users go through `PublicProfile` \u2014 don't serialize the `User` model straight into a response.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 20,
+   "md": "`delete_account` must hard-delete PII columns within the same transaction and leave only the tombstone row (id, deleted_at). Don't \"soft delete\" by flipping a flag.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 21,
+   "md": "Don't add new PII columns without a note in `docs/data-inventory.md` and a retention period. Ask before doing this.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 25,
+   "md": "Parameterized queries only. No f-strings, `%` formatting or string concatenation to build SQL, including in migrations and test fixtures.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R2",
+     "kind": "sink",
+     "fns": [
+      "*query*",
+      "*sql*",
+      "*exec*"
+     ],
+     "params": "^(q|s|sql|stmt|statement|cmd|command|text|html|template|expr|line|msg|message)$|query|sql|cmd|command",
+     "md": "Parameterized queries only. No f-strings, `%` formatting or string concatenation to build SQL, including in migrations and test fixtures.",
+     "source": "users_service.md line 25"
+    },
+    {
+     "id": "R3",
+     "kind": "sink",
+     "fns": [
+      "*query*",
+      "*sql*",
+      "*exec*"
+     ],
+     "params": "^(q|s|sql|stmt|statement|cmd|command|text|html|template|expr|line|msg|message)$|query|sql|cmd|command",
+     "md": "Parameterized queries only. No f-strings, `%` formatting or string concatenation to build SQL, including in migrations and test fixtures.",
+     "source": "users_service.md line 25"
+    }
+   ],
+   "note": "the query functions take only `clean` text, so a query is never built from unvalidated input",
+   "breaks_now": []
+  },
+  {
+   "line": 26,
+   "md": "Validate every inbound field against the schema in `api/users/schemas.py`; reject unknown fields rather than ignoring them.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R4",
+     "kind": "label",
+     "label": "untrusted",
+     "params": "input|request|req$|^req|body|query_?string|^raw|_raw|raw_|^user_|form|param|payload|untrusted|external",
+     "fns": [
+      "*"
+     ],
+     "md": "Validate every inbound field against the schema in `api/users/schemas.py`; reject unknown fields rather than ignoring them.",
+     "source": "users_service.md line 26"
+    }
+   ],
+   "note": "input parameters are `untrusted`, and the functions that store or query take only `clean` data: untrusted data reaches them only through a `-> clean` validator, and is never printed",
+   "breaks_now": []
+  },
+  {
+   "line": 27,
+   "md": "Display names are limited to 64 characters and must not contain control characters. Enforce it in `domain/`, not just the frontend.",
+   "status": "needs_contract",
+   "policies": [],
+   "note": "a limit or correctness rule: write it as `requires` (refused inputs) or `ensures` (promised results) on the function, then `yor lock` keeps it",
+   "breaks_now": []
+  },
+  {
+   "line": 28,
+   "md": "The verification token in `send_verification_email` must come from `secrets.token_urlsafe`, never `random`.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R5",
+     "kind": "no_effect",
+     "effect": "random",
+     "desc": "randomness",
+     "fns": [
+      "send_verification_email"
+     ],
+     "md": "The verification token in `send_verification_email` must come from `secrets.token_urlsafe`, never `random`.",
+     "source": "users_service.md line 28"
+    }
+   ],
+   "note": "named effects (random): functions outside the rule may not list them, so they can't call anything that does them",
+   "breaks_now": []
+  },
+  {
+   "line": 29,
+   "md": "Signup and \"resend verification\" responses must be identical whether or not the email already exists (no account enumeration).",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 33,
+   "md": "Raise the typed errors in `errors.py` (`EmailTaken`, `InvalidProfile`, etc.). Don't return `None` to signal failure and don't swallow exceptions with a bare `except:`.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R6",
+     "kind": "no_effect",
+     "effect": "panic",
+     "md": "Raise the typed errors in `errors.py` (`EmailTaken`, `InvalidProfile`, etc.). Don't return `None` to signal failure and don't swallow exceptions with a bare `except:`.",
+     "source": "users_service.md line 33"
+    }
+   ],
+   "note": "the functions have no `panic` in their effects, so every runtime check is proved or tested never to fail",
+   "breaks_now": [
+    "line 1: 'noop' has `panic` in its effects (a draft may stop early: make it tested or proved, without panic)"
+   ]
+  },
+  {
+   "line": 34,
+   "md": "Any list endpoint must paginate; hard cap of 100 rows per page. No unbounded `SELECT *` on `users`.",
+   "status": "needs_contract",
+   "policies": [],
+   "note": "a limit or correctness rule: write it as `requires` (refused inputs) or `ensures` (promised results) on the function, then `yor lock` keeps it",
+   "breaks_now": []
+  },
+  {
+   "line": 35,
+   "md": "New queries on `users` must hit an index \u2014 include the `EXPLAIN` output in the PR if you add one.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 39,
+   "md": "Run `make test-users` and `make lint` before you say something is done. Both must pass.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a rule about how changes are made (git, review, build steps); it stays in md",
+   "breaks_now": []
+  },
+  {
+   "line": 40,
+   "md": "Every bug fix comes with a regression test in `tests/users/`. Tests use the `pg_test_db` fixture; don't mock the repo layer for integration tests.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R7",
+     "kind": "min_claim",
+     "claim": "tested",
+     "md": "Every bug fix comes with a regression test in `tests/users/`. Tests use the `pg_test_db` fixture; don't mock the repo layer for integration tests.",
+     "source": "users_service.md line 40"
+    }
+   ],
+   "note": "every function claims at least `tested`; yor collects the evidence before `done`",
+   "breaks_now": [
+    "line 1: 'noop' is a draft fn, below the required tested"
+   ]
+  },
+  {
+   "line": 41,
+   "md": "Schema changes go through a new Alembic migration in `migrations/`. Never edit a migration that has already been merged.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 42,
+   "md": "Don't add new third-party dependencies to `requirements.txt` without asking first.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R8",
+     "kind": "no_new_trusted",
+     "md": "Don't add new third-party dependencies to `requirements.txt` without asking first.",
+     "source": "users_service.md line 42"
+    }
+   ],
+   "note": "no new `trusted` functions: unchecked code and host bindings (the only way in for outside code) are the locked ones",
+   "breaks_now": []
+  },
+  {
+   "line": 43,
+   "md": "Commits follow Conventional Commits (`feat(users): ...`, `fix(users): ...`). One logical change per PR, and keep PRs under ~400 lines where possible.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a rule about how changes are made (git, review, build steps); it stays in md",
+   "breaks_now": []
+  },
+  {
+   "line": 44,
+   "md": "Public functions in `service/` need a docstring explaining arguments, return value and which errors they raise.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a style or documentation rule; yor doesn't check style",
+   "breaks_now": []
+  }
+ ],
+ "written": null
+}

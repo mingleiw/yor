@@ -1,0 +1,255 @@
+{
+ "rules": [
+  {
+   "line": 3,
+   "md": "This package issues session and API tokens, verifies them, and handles password hashing. It's security-critical. Prefer boring, well-understood code, and ask before changing anything about token formats or hashing parameters.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 9,
+   "md": "Hash passwords with argon2id via `hash_password`. Don't introduce bcrypt, sha256, or any home-grown scheme, and don't change the cost parameters without approval.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 10,
+   "md": "`verify_password` must run in constant time relative to the stored hash, and should rehash on login if the parameters are outdated (`needs_rehash`).",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R1",
+     "kind": "label",
+     "label": "secret",
+     "params": "secret|token|password|passwd|pwd|api_?key|apikey|key$|^key|credential|pin$|otp|private_?key|session",
+     "fns": [
+      "verify_password"
+     ],
+     "md": "`verify_password` must run in constant time relative to the stored hash, and should rehash on login if the parameters are outdated (`needs_rehash`).",
+     "source": "auth_tokens.md line 10"
+    }
+   ],
+   "note": "parameters holding the secret are `secret`: no branch, index, division or print may depend on them",
+   "breaks_now": []
+  },
+  {
+   "line": 11,
+   "md": "Plaintext passwords never leave the request scope: not in logs, error messages, exceptions, metrics labels, or the database.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R2",
+     "kind": "label",
+     "label": "private",
+     "params": "secret|token|password|passwd|pwd|api_?key|apikey|key$|^key|credential|pin$|otp|private_?key|session|email|e_mail|mail$|phone|mobile|tel$|address|street|zip|postcode|postal|ssn|social|tax_?id|national_?id|birth|dob|(^|_)name$|first_?name|last_?name|full_?name|card|ccn|iban|account_?n|(^|_)ip($|_)|ip_?addr|location|lat$|lng$|lon$|geo",
+     "md": "Plaintext passwords never leave the request scope: not in logs, error messages, exceptions, metrics labels, or the database.",
+     "source": "auth_tokens.md line 11"
+    }
+   ],
+   "note": "parameters holding it are `private`: it may not be printed, returned unlabeled or passed to an unlabeled parameter; only a `-> public` redactor removes the label",
+   "breaks_now": []
+  },
+  {
+   "line": 12,
+   "md": "Minimum length is 12; maximum is 256 (to avoid hashing DoS). Check against the breached-password list in `check_breached` before accepting a new password.",
+   "status": "needs_contract",
+   "policies": [],
+   "note": "a limit or correctness rule: write it as `requires` (refused inputs) or `ensures` (promised results) on the function, then `yor lock` keeps it",
+   "breaks_now": []
+  },
+  {
+   "line": 16,
+   "md": "Generate token secrets with `secrets.token_bytes(32)` or better. Never use `random`, `uuid4`, timestamps or user ids as token material.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R3",
+     "kind": "no_effect",
+     "effect": "clock",
+     "desc": "reading the clock",
+     "md": "Generate token secrets with `secrets.token_bytes(32)` or better. Never use `random`, `uuid4`, timestamps or user ids as token material.",
+     "source": "auth_tokens.md line 16"
+    },
+    {
+     "id": "R4",
+     "kind": "no_effect",
+     "effect": "random",
+     "desc": "randomness",
+     "md": "Generate token secrets with `secrets.token_bytes(32)` or better. Never use `random`, `uuid4`, timestamps or user ids as token material.",
+     "source": "auth_tokens.md line 16"
+    }
+   ],
+   "note": "named effects (clock, random): functions outside the rule may not list them, so they can't call anything that does them",
+   "breaks_now": []
+  },
+  {
+   "line": 17,
+   "md": "Store only a SHA-256 hash of API tokens (`token_hash`), never the token itself. The plaintext is shown to the user once at creation.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 18,
+   "md": "Compare tokens and hashes with `hmac.compare_digest`.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R5",
+     "kind": "label",
+     "label": "secret",
+     "params": "secret|token|password|passwd|pwd|api_?key|apikey|key$|^key|credential|pin$|otp|private_?key|session",
+     "md": "Compare tokens and hashes with `hmac.compare_digest`.",
+     "source": "auth_tokens.md line 18"
+    }
+   ],
+   "note": "parameters holding the secret are `secret`: no branch, index, division or print may depend on them",
+   "breaks_now": []
+  },
+  {
+   "line": 19,
+   "md": "Session tokens expire after 12 hours of inactivity and 7 days absolute. These values live in `settings.py`; don't hardcode them elsewhere.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 20,
+   "md": "`verify_token` must check expiry, revocation, and scope on every call. Don't add a cache that skips the revocation check.",
+   "status": "needs_contract",
+   "policies": [],
+   "note": "a limit or correctness rule: write it as `requires` (refused inputs) or `ensures` (promised results) on the function, then `yor lock` keeps it",
+   "breaks_now": []
+  },
+  {
+   "line": 21,
+   "md": "JWTs (where we still use them, in `legacy_jwt.py`): pin the algorithm to RS256, reject `alg: none`, and always validate `exp`, `aud` and `iss`. No new code should use JWTs.",
+   "status": "needs_contract",
+   "policies": [],
+   "note": "a limit or correctness rule: write it as `requires` (refused inputs) or `ensures` (promised results) on the function, then `yor lock` keeps it",
+   "breaks_now": []
+  },
+  {
+   "line": 25,
+   "md": "`auth_tokens/core/` is pure: no database, no network, no filesystem. Persistence is in `auth_tokens/store.py`.",
+   "status": "unscoped",
+   "policies": [],
+   "note": "names a file or folder (auth_tokens/core/); yor rules name functions: rewrite it with function names or globs (e.g. `repo_*`) and import again",
+   "breaks_now": []
+  },
+  {
+   "line": 26,
+   "md": "Other services authenticate through `authenticate(request)` only. They must not import `store.py` or read the `api_tokens` table.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 27,
+   "md": "Signing keys come from KMS via `keys.current_signing_key()`. Never commit key material, and never write keys to disk or temp files.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a rule about how changes are made (git, review), not about the code; it stays in md",
+   "breaks_now": []
+  },
+  {
+   "line": 31,
+   "md": "Authentication failures return the same generic error (`InvalidCredentials`) for unknown user, wrong password and locked account.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 32,
+   "md": "Login and token-creation endpoints are rate limited (`rate_limit(\"login\", 5, per=\"minute\")`). Don't remove or raise the limit in tests' production config.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 33,
+   "md": "Log failed logins with user id (if known), IP and reason code \u2014 not the submitted username string, and never the password.",
+   "status": "cannot",
+   "policies": [],
+   "note": "no yor check matches this rule's wording",
+   "breaks_now": []
+  },
+  {
+   "line": 37,
+   "md": "`make test-auth` must pass; coverage for `auth_tokens/` must stay at or above 95%.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R6",
+     "kind": "min_claim",
+     "claim": "tested",
+     "md": "`make test-auth` must pass; coverage for `auth_tokens/` must stay at or above 95%.",
+     "source": "auth_tokens.md line 37"
+    }
+   ],
+   "note": "every function claims at least `tested`; yor collects the evidence before `done`",
+   "breaks_now": [
+    "line 1: 'noop' is a draft fn, below the required tested"
+   ]
+  },
+  {
+   "line": 38,
+   "md": "Any change here needs a test for the failure path, not just the happy path (expired token, revoked token, wrong scope, tampered signature).",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R7",
+     "kind": "min_claim",
+     "claim": "tested",
+     "md": "Any change here needs a test for the failure path, not just the happy path (expired token, revoked token, wrong scope, tampered signature).",
+     "source": "auth_tokens.md line 38"
+    }
+   ],
+   "note": "every function claims at least `tested`; yor collects the evidence before `done`",
+   "breaks_now": [
+    "line 1: 'noop' is a draft fn, below the required tested"
+   ]
+  },
+  {
+   "line": 39,
+   "md": "PRs touching this package require a review from someone on the security rota. Label them `security-review` and don't merge on a single approval.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a rule about how changes are made (git, review, build steps); it stays in md",
+   "breaks_now": []
+  },
+  {
+   "line": 40,
+   "md": "Keep dependencies minimal. Adding a crypto library is a design discussion, not a PR \u2014 ask first.",
+   "status": "enforced",
+   "policies": [
+    {
+     "id": "R8",
+     "kind": "no_new_trusted",
+     "md": "Keep dependencies minimal. Adding a crypto library is a design discussion, not a PR \u2014 ask first.",
+     "source": "auth_tokens.md line 40"
+    }
+   ],
+   "note": "no new `trusted` functions: unchecked code and host bindings (the only way in for outside code) are the locked ones",
+   "breaks_now": []
+  },
+  {
+   "line": 41,
+   "md": "Write commit messages in the imperative (\"Add token revocation check\") and reference the ticket.",
+   "status": "cannot",
+   "policies": [],
+   "note": "a rule about how changes are made (git, review, build steps); it stays in md",
+   "breaks_now": []
+  }
+ ],
+ "written": null
+}

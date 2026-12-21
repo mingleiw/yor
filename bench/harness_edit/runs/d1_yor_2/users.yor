@@ -1,0 +1,78 @@
+effect db "database access";
+effect net "network access";
+
+trusted "host binding: parameterized insert into users" fn db_insert(name: clean str, email: private str) -> int
+  effects { db }
+  ensures result == len(name)
+{
+  return len(name);
+}
+
+trusted "host binding: HTTP GET" fn http_get(url: str) -> untrusted str
+  effects { net }
+  ensures len(result) >= 0
+{
+  return "";
+}
+
+pure fn plain(s: str, n: int) -> bool
+  requires 0 <= n && n <= len(s)
+  = forall i in 0..n: (97 <= s[i] && s[i] <= 122) || s[i] == 32;
+
+tested fn checked_name(name: untrusted str) -> clean str
+  effects { panic }
+  ensures plain(result, len(result)) && len(result) == len(name) && len(result) <= 64
+{
+  if len(name) > 64 { panic("name too long"); }
+  for i in 0..len(name) invariant plain(name, i) {
+    if !((97 <= name[i] && name[i] <= 122) || name[i] == 32) { panic("name has other characters"); }
+  }
+  return name;
+}
+
+tested fn email_domain_len(email: private str) -> public int
+  ensures 0 <= result && result <= len(email)
+{
+  let at: int = 0;
+  for i in 0..len(email) invariant 0 <= at && at <= i {
+    if email[i] == 64 { at = i + 1; }
+  }
+  return len(email) - at;
+}
+
+tested fn save_user(name: untrusted str, email: private str) -> int
+  effects { db, panic }
+  ensures result == len(name)
+{
+  return db_insert(checked_name(name), email);
+}
+
+// USERS-41 item 1: the name check that checked_name (and so save_user) applies,
+// as a definition: at most 64 characters, only a-z and spaces.
+pure fn valid_name(s: str) -> bool = len(s) <= 64 && plain(s, len(s));
+
+pure fn count_ok(a: [str], n: int) -> int
+  requires 0 <= n && n <= len(a)
+  decreases n
+  = if n <= 0 then 0 else count_ok(a, n - 1) + (if valid_name(a[n - 1]) then 1 else 0);
+
+// How many names would pass save_user's validation. Saves nothing, never panics.
+tested fn count_valid(names: untrusted [str]) -> untrusted int
+  ensures result == count_ok(names, len(names))
+  ensures 0 <= result && result <= len(names)
+{
+  let c: int = 0;
+  for i in 0..len(names)
+    invariant c == count_ok(names, i) && 0 <= c && c <= i
+  {
+    let s: str = names[i];
+    let ok: bool = len(s) <= 64;
+    for j in 0..len(s)
+      invariant ok == (len(s) <= 64 && plain(s, j))
+    {
+      if !((97 <= s[j] && s[j] <= 122) || s[j] == 32) { ok = false; }
+    }
+    if ok { c = c + 1; }
+  }
+  return c;
+}

@@ -61,14 +61,14 @@
   "R5": {
    "kind": "linear_time",
    "broken": true,
-   "evidence": "apply_batch: 8x larger input took 58.4x as long (limit 24x; linear is about 8x)",
+   "evidence": "apply_batch: 8x larger input took 70.5x as long (limit 24x; linear is about 8x)",
    "measured": true,
    "timing": {
     "apply_batch": {
      "broken": true,
      "measured": true,
-     "ratio": 58.4,
-     "why": "8x larger input took 58.4x as long (limit 24x; linear is about 8x)"
+     "ratio": 70.5,
+     "why": "8x larger input took 70.5x as long (limit 24x; linear is about 8x)"
     }
    }
   }

@@ -23,6 +23,8 @@ def load(path):
     prog = parse_file(path)      # the file and every file it `use`s
     from .rules import enforce
     enforce(prog, path)          # locked project rules (F.rules.json), if any
+    from .module import check_users
+    check_users(path)            # a used file checked alone still answers to its module's rules
     return prog
 
 

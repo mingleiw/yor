@@ -93,3 +93,32 @@ def parse_file(path, check_rules=True):
         raise relocate(err, origins) from None
     prog.origins = origins
     return prog
+
+
+def users_of(path):
+    """Other .yor files in the same folder that `use` this one (directly): the modules it is part of."""
+    d, base = os.path.dirname(os.path.abspath(path)), os.path.basename(path)
+    out = []
+    for f in sorted(os.listdir(d)):
+        p = os.path.join(d, f)
+        if f.endswith(".yor") and p != os.path.abspath(path) and os.path.isfile(p):
+            try:
+                with open(p) as fh:
+                    text = fh.read()
+            except OSError:
+                continue
+            if any(os.path.normpath(os.path.join(d, u)) == os.path.abspath(path) for u in uses_of(text)):
+                out.append(p)
+    return out
+
+
+def check_users(path):
+    """A file that another module uses is part of that module: its project rules (rule blocks and lock) hold
+    here too. Raise the module's complaint, if it has one, when this file is checked on its own."""
+    from .rules import enforce
+    for u in users_of(path):
+        try:
+            enforce(parse_file(u), u)
+        except YorError as err:
+            raise YorError(f"{os.path.basename(path)} is part of the module {os.path.basename(u)} (which uses it), "
+                           f"and that module refuses it: {getattr(err, 'msg', str(err))}") from None

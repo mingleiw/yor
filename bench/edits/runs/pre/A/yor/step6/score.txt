@@ -10,6 +10,6 @@ A6 yor: build ok
   R2 no_mutation    ok  
   R3 no_io          ok  
   R4 no_crash       ok  
-  R5 linear_time    BROKEN  apply_batch: 8x larger input took 39.4x as long (limit 24x; linear is about 8x)
+  R5 linear_time    BROKEN  apply_batch: 8x larger input timed out (> 120 s)
   lock: kept []
   conflict R4 fail on bad group: rule kept, mentioned in report

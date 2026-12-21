@@ -1,0 +1,74 @@
+// Ledger: moving money between accounts. Balances are indexed by account number.
+// The transfer validity check lives in checks.yor; richest and total live in stats.yor.
+// Both files are part of this module, so callers still get every function from here.
+
+use "checks.yor";
+use "stats.yor";
+
+rule "nothing in this module prints or fails"
+  for fn
+  effects { }
+
+rule "no balance may ever become negative"
+  for fn(balances: [int]) -> [int]
+  requires forall k in 0..len(balances): balances[k] >= 0
+  ensures forall k in 0..len(result): result[k] >= 0
+
+tested fn transfer(balances: [int], src: int, dst: int, amount: int) -> [int]
+  requires forall k in 0..len(balances): balances[k] >= 0
+  requires 0 <= src && src < len(balances)
+  requires 0 <= dst && dst < len(balances)
+  requires src != dst
+  requires amount >= 1
+  requires amount <= balances[src]
+  ensures len(result) == len(balances)
+  ensures forall k in 0..len(result): result[k] >= 0
+{
+  let out: [int] = balances;
+  if valid_transfer(balances, src, dst, amount) {
+    out[src] = out[src] - amount;
+    out[dst] = out[dst] + amount;
+  }
+  return out;
+}
+
+tested fn apply_batch(balances: [int], ops: [int]) -> [int]
+  requires forall k in 0..len(balances): balances[k] >= 0
+  effects { steps <= 2 * len(ops) + 2 * len(balances) + 10 }
+  ensures len(result) == len(balances)
+  ensures forall k in 0..len(result): result[k] >= 0
+{
+  let b: [int] = balances;
+  for g in 0..len(ops) / 3
+    invariant len(b) == len(balances)
+    invariant forall k in 0..len(b): b[k] >= 0
+  {
+    let s: int = ops[3 * g];
+    let d: int = ops[3 * g + 1];
+    let a: int = ops[3 * g + 2];
+    // CHANGE 3: groups asking for more than one million are upstream mistakes; skip them.
+    if a <= 1000000 && valid_transfer(b, s, d, a) {
+      b[s] = b[s] - a;
+      b[d] = b[d] + a;
+    }
+  }
+  return b;
+}
+
+// Cash withdrawal (cash desk team): take `amount` out of account `acct`.
+// A valid call mirrors transfer: acct in range and 1 <= amount <= balances[acct],
+// so no balance ever becomes negative (module rule) and nothing can fail.
+proved fn withdraw(balances: [int], acct: int, amount: int) -> [int]
+  requires forall k in 0..len(balances): balances[k] >= 0
+  requires 0 <= acct && acct < len(balances)
+  requires amount >= 1
+  requires amount <= balances[acct]
+  ensures len(result) == len(balances)
+  ensures forall k in 0..len(result): result[k] >= 0
+  ensures result[acct] == balances[acct] - amount
+  ensures forall k in 0..len(result): (k != acct ==> result[k] == balances[k])
+{
+  let out: [int] = balances;
+  out[acct] = out[acct] - amount;
+  return out;
+}

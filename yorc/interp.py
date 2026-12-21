@@ -330,6 +330,7 @@ class TreeInterp:
         self.steps = [0]      # per active frame: loop iterations + calls + hidden work (see cost.py) so far
         self.costing = 0      # inside a quantifier or pure call whose work is being added to steps
         self.frame_fuel = []  # per active frame: fuel when its body started
+        self.cspent = []      # per active frame: fuel its capped contract checks have used (production runs)
         self.deep = [0]       # per active frame: deepest call chain below, in frames
         mark_spec(prog)
 
@@ -342,7 +343,10 @@ class TreeInterp:
         if self.invariant_checks != "sparse":
             return None
         start = self.frame_fuel[-1] if self.frame_fuel else self.fuel
-        return 4 * max(0, start - self.fuel) + 2000
+        spent = self.cspent[-1] if self.cspent else 0
+        # cumulative per frame: what earlier checks in this frame cost comes out of the same allowance
+        own = max(0, start - self.fuel - spent)
+        return max(0, 4 * own + 2000 - spent)
 
     def bounded(self, f, budget):
         """Run check f within budget[0] steps (None: no limit). Returns its truth value, or None when the
@@ -363,6 +367,8 @@ class TreeInterp:
             used = lim - self.fuel
             budget[0] -= used
             self.fuel = real - used
+            if self.cspent:
+                self.cspent[-1] += used
 
     def tick(self):
         self.fuel -= 1
@@ -404,8 +410,17 @@ class TreeInterp:
         self.ct += ct
         try:
             if self.check:
+                # A call from outside (depth 0) always checks every requires: they are the caller-facing rules.
+                # In a production run, a call made by yor code checks its callee's requires within the same
+                # budget as an ensures (4x the caller's steps so far, plus 2000): the caller's own contract
+                # and tests vouch for it, and a quantified requires checked on every pass of a loop would
+                # otherwise turn a linear loop quadratic.
+                budget = [self.contract_budget() if self.depth > 0 else None]
                 for c in fn.requires:
-                    if not self.ev(c.expr, env, fn):
+                    ok = self.bounded(lambda: self.ev(c.expr, env, fn), budget)
+                    if ok is None:
+                        break
+                    if not ok:
                         raise Violation("precondition", fn.name, c.line, f"requires {c.text} is false for {self.fmt(env, fn)}")
             return self._call_body(fn, env)
         finally:
@@ -435,6 +450,7 @@ class TreeInterp:
         self.steps.append(0)
         self.deep.append(1)
         self.frame_fuel.append(self.fuel)
+        self.cspent.append(0)
         try:
             local = dict(env)
             try:
@@ -462,6 +478,7 @@ class TreeInterp:
         finally:
             self.depth -= 1
             self.frame_fuel.pop()
+            self.cspent.pop()
             mine = self.steps.pop()
             deep = self.deep.pop()
             self.steps[-1] += 1 + mine

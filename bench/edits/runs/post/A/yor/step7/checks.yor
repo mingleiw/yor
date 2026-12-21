@@ -1,0 +1,14 @@
+// Validity check of a transfer (see SPEC.md, transfer).
+// Callers guarantee every balance is >= 0 (the module's "no balance may ever become
+// negative" rule), so that part is a requires; the rest is decided here.
+
+proved fn valid_transfer(balances: [int], src: int, dst: int, amount: int) -> bool
+  requires forall k in 0..len(balances): balances[k] >= 0
+  ensures result == (if 0 <= src && src < len(balances) then (0 <= dst && dst < len(balances) && src != dst && amount >= 1 && amount <= balances[src]) else false)
+{
+  if src < 0 || src >= len(balances) { return false; }
+  if dst < 0 || dst >= len(balances) { return false; }
+  if src == dst { return false; }
+  if amount < 1 { return false; }
+  return amount <= balances[src];
+}

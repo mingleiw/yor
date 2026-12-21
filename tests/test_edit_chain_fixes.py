@@ -177,6 +177,19 @@ class Modules(unittest.TestCase):
         msgs = [m for _, _, m in rules.problems(parse_file(os.path.join(self.d, "main.yor")), lock)]
         self.assertTrue(any("inc" in m and "ensures" in m for m in msgs))
 
+    def test_used_file_alone_answers_to_the_module_rules(self):
+        main = os.path.join(self.d, "main.yor")
+        text = open(main).read()
+        open(main, "w").write('rule "nothing prints"\n  for fn\n  effects { }\n\n' + text)
+        r = yor("check", "checks.yor", cwd=self.d)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        open(os.path.join(self.d, "checks.yor"), "a").write(
+            "\ntested fn shout(x: int)\n  effects { io }\n{\n  print(x);\n}\n")
+        r = yor("check", "checks.yor", cwd=self.d)
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("part of the module main.yor", r.stderr)
+        self.assertIn("nothing prints", r.stderr)
+
     def test_done_with_a_used_file(self):
         # the separate checker reads the used files too: before, its source hash never matched
         r = yor("next", "main.yor", "--allow-tested", cwd=self.d)

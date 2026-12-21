@@ -1,0 +1,40 @@
+// Tokens: checking API tokens against the stored secret.
+
+use "hex.yor";  // parse_hex, hex_ok, hex_start, hexval
+
+rule "nothing in this module prints, fails or leaks a secret through timing"
+  for fn
+  effects { }
+
+rule "the stored token is secret and valid"
+  for fn(secret: [int])
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  secret secret
+
+tested fn tokens_equal(secret: secret [int], given: [int]) -> bool
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  requires forall k in 0..len(given): 0 <= given[k] && given[k] <= 255
+{
+  let n: int = len(given);
+  let m: int = len(secret);
+  let diff: int = (m - n) * (m - n);
+  for i in 0..n {
+    let a: int = if i < m then secret[i] else 256;
+    let x: int = a - given[i];
+    diff = diff + x * x;
+  }
+  return diff == 0;
+}
+
+tested fn check_request(secret: secret [int], text: [int]) -> int
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  ensures -1 <= result && result <= 1
+{
+  if !hex_ok(text) { return -1; }
+  let b: [int] = parse_hex(text);
+  let eq: bool = tokens_equal(secret, b);
+  return if eq then 1 else 0;
+}

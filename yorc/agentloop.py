@@ -187,6 +187,8 @@ def _run_once(args):
         prog = parse_file(path)
         from .rules import enforce
         enforce(prog, path)      # locked project rules (F.rules.json), if any
+        from .module import check_users
+        check_users(path)
     except YorError as err:
         line = getattr(err, "line", 0) or 0
         text = src.splitlines()[line - 1] if 0 < line <= len(src.splitlines()) else ""

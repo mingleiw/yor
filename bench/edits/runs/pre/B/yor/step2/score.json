@@ -36,7 +36,7 @@
     "tokens_equal": {
      "broken": false,
      "measured": true,
-     "why": "first difference at the end was slower in 10 of 31 pairs, median -0.40%"
+     "why": "first difference at the end was slower in 9 of 31 pairs, median -4.58%"
     }
    }
   },

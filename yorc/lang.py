@@ -502,6 +502,9 @@ class Parser:
             if fn.name in self.struct_names:
                 raise YorError(f"'{fn.name}' names both a struct and a function", fn.line)
             fns[fn.name] = fn
+        for nm_, (desc_, _) in IMPLICIT_EFFECTS.items():
+            effects.setdefault(nm_, (desc_, 0))
+        _add_host_bindings(fns, self.src)
         for fn in fns.values():
             for c in sorted(fn.caps):
                 if c not in effects:
@@ -1131,6 +1134,33 @@ class Parser:
                 return Call(t.text, args, line=t.line)
             return Var(t.text, line=t.line)
         raise YorError(f"unexpected '{t.text or 'end of file'}'", t.line)
+
+
+# Effects every program knows without declaring them, and the host bindings that need them. A function whose
+# row lacks `net` can't reach the network by any path, one without `nondet` is deterministic (no clock, no
+# random numbers), and `taint` lets a function print untrusted data (see flows.py).
+IMPLICIT_EFFECTS = {"net": ("network access", 0), "nondet": ("clock or random numbers", 0),
+                    "taint": ("may print untrusted input", 0)}
+HOST_SRC = {
+    "http_post": 'trusted "host binding: HTTP POST" fn http_post(url: [int], body: [int]) -> int\n'
+                 '  effects { net }\n{\n  return 200;\n}\n',
+    "clock": 'trusted "host binding: the clock, in nanoseconds" fn clock() -> int\n'
+             '  effects { nondet }\n  ensures result >= 0\n{\n  return 0;\n}\n',
+    "random": 'trusted "host binding: a random number below n" fn random(n: int) -> int\n'
+              '  requires n >= 1\n  effects { nondet }\n  ensures 0 <= result && result < n\n{\n  return 0;\n}\n',
+}
+
+
+def _add_host_bindings(fns, src):
+    """Add the built-in host bindings a program calls but doesn't define (http_post, clock, random)."""
+    want = [n for n in HOST_SRC if n not in fns and re.search(r"\b" + n + r"\s*\(", src)]
+    for n in want:
+        p = Parser(HOST_SRC[n])
+        while p.peek().kind != "eof":
+            f = p.item()
+        f.host = n
+        f.line = 0
+        fns[n] = f
 
 
 def parse(src: str) -> Program:

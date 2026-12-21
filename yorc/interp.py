@@ -376,6 +376,18 @@ class TreeInterp:
 
     def call(self, name: str, args: list):
         fn = self.prog.fns[name]
+        host = getattr(fn, "host", None)
+        if host:
+            self.tick()
+            if host == "clock":
+                import time as _t
+                return _t.perf_counter_ns()
+            if host == "random":
+                import random as _r
+                if args[0] < 1:
+                    raise Violation("precondition", "random", 0, f"requires n >= 1 is false for n = {args[0]}")
+                return _r.randrange(args[0])
+            return 200      # http_post: no connection is made here
         if fn.status == "pure":
             # a pure function can't change its arguments, so they are not copied
             if fn.rec_group:

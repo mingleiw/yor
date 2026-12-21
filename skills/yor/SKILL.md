@@ -294,6 +294,13 @@ quotes a project rule means: change your code to keep it.
 
 ### Named effects and data labels
 
+Three effects are built in, with host bindings you call like functions:
+`net` (`http_post(url, body) -> int`), `nondet` (`clock() -> int`,
+`random(n) -> int`) and `taint` (may print untrusted input). Every function,
+drafts included, must list them to use them, so a module whose rows have no
+`net` never touches the network and one without `nondet` is deterministic.
+A lock refuses adding any of them.
+
 A project names what its code may touch: `effect db "database access";`
 at the top of the file, then `effects { db }` on a function. A caller's row
 must include every named effect of what it calls (like `io`), so a function
@@ -307,7 +314,7 @@ none):
 | Label | Where | Rule |
 |---|---|---|
 | `x: private T` | personal or confidential data | never printed, never returned unless the result is `-> private T`, passed only to `private` (or `secret`) parameters |
-| `x: untrusted T` | input from outside | never printed, returned only as `-> untrusted T`, passed only to `untrusted` parameters, never to a `clean` one |
+| `x: untrusted T` | input from outside (user text, a request) | never printed or put in an error, never passed to an `io` function's unlabeled parameter or to a `clean` one; may be returned (the caller's copy stays untrusted). A row with `taint` lifts the printing rule |
 | `x: clean T` | a sink (query, command, log line) | takes no untrusted data |
 | `-> clean T` | a validator | its result is clean; it must be `tested` or `proved` with an `ensures` about `result` |
 | `-> public T` | a redactor | its result is no longer private; same evidence rule |

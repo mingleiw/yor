@@ -12,9 +12,9 @@ Data labels. A parameter may be labeled
   private    personal or confidential data (an email, a token, an address): it may not be printed,
              returned from a function whose result isn't `private`, or passed to a parameter that isn't
              `private` (or `secret`). It may decide branches; for timing, use `secret`.
-  untrusted  data from outside (a request, user text): it may not be printed, returned from a function
-             whose result isn't `untrusted`, or passed to a parameter that isn't `untrusted`; in
-             particular never to a `clean` parameter.
+  untrusted  data from outside (a request, user text): it may not be printed or passed to a function
+             with `io` whose parameter isn't `untrusted` (unless the row has `taint`), and never to a
+             `clean` parameter. It may be returned: the caller's copy is untrusted too.
   clean      a sink: only data that is not untrusted may be passed here (a query, a shell command, a
              log line).
 
@@ -173,7 +173,8 @@ def _accepts(callee: Fn, pname: str, kind: str) -> bool:
     lab = callee.labels.get(pname)
     if kind == "P":
         return lab == "private" or pname in callee.secret
-    return lab == "untrusted"
+    # untrusted data may go to any function that can't print it (no io), or that is allowed to (taint)
+    return lab == "untrusted" or not callee.io or "taint" in callee.caps
 
 
 def check_flows(prog: Program, fn: Fn):
@@ -199,17 +200,17 @@ def check_flows(prog: Program, fn: Fn):
             if "P" in ks:
                 raise YorError(f"'{fn.name}' prints private data; private data never goes to output or logs. "
                                f"Print a redacted value (a `-> public` function) or leave it out", s.line)
-            if "U" in ks:
-                raise YorError(f"'{fn.name}' prints untrusted input; validate it first with a `-> clean` "
-                               f"function, or leave it out", s.line)
+            if "U" in ks and "taint" not in fn.caps:
+                raise YorError(f"'{fn.name}' prints untrusted input (a project rule: untrusted data never reaches "
+                               f"output or logs); leave it out, or print a validated value (a `-> clean` "
+                               f"function)", s.line)
         if isinstance(s, Return) and s.value is not None:
             ks = labels_of(s.value, env, prog)
             if "P" in ks and not fn.ret_labels & {"private", "public"}:
                 raise YorError(f"'{fn.name}' returns private data, but its result isn't labeled private; label "
                                f"it `-> private ...`, or return a redacted value", s.line)
-            if "U" in ks and not fn.ret_labels & {"untrusted", "clean"}:
-                raise YorError(f"'{fn.name}' returns untrusted input, but its result isn't labeled untrusted; "
-                               f"label it `-> untrusted ...`, or validate it first", s.line)
+            # untrusted data may be returned: callers see the result as untrusted (a call's result carries
+            # its arguments' labels), and a query's shape is a requires/ensures rule
 
 
 def _check_call(prog, fn, env, e):
@@ -222,6 +223,8 @@ def _check_call(prog, fn, env, e):
             raise YorError(f"'{fn.name}' passes untrusted input to '{e.name}', whose parameter '{pname}' only "
                            f"takes clean data; validate it first with a `-> clean` function", e.line)
         for k in sorted(x for x in ks if isinstance(x, str)):
+            if k == "U" and "taint" in fn.caps:
+                continue
             if not _accepts(callee, pname, k):
                 raise YorError(f"'{fn.name}' passes {WORD[k]} data to '{e.name}', whose parameter '{pname}' "
                                f"isn't labeled {WORD[k]}; label it `{pname}: {WORD[k]} ...` (then '{e.name}' "

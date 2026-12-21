@@ -76,6 +76,8 @@ arguments, with every contract checked (as `run` does, loop invariants are
 checked at loop entry, at exit and at passes 1, 2, 4, 8, ...; `next`, `test`
 and `done` check them at every pass), and prints one JSON line per input:
 `{"ok": true, "result": ...}` or `{"ok": false, "stopped": "precondition", ...}`.
+A run that printed also shows `"printed": [lines]`; an input may give
+`"expect_printed": ["REFUSED 2 1 7"]` to check them.
 No `main()` and no file per test: to check your code against a reference,
 write the inputs (with `"expect"` from your reference) one per line and pipe
 them in, all in one tool call:
@@ -130,7 +132,9 @@ proved fn index_of(a: [int], x: int) -> int
 - **Text:** `"abc"` is `[97, 98, 99]`, `'a'` is `97`, escapes
   `\n \t \0 \\ \" \'`. Compare characters with char literals:
   `'a' <= c && c <= 'z'`. `print_text(s)` prints a `str` as characters;
-  `print` prints numbers and booleans.
+  `print` prints numbers and booleans. `print("REFUSED", s, d, a);` prints
+  several values on one line, separated by spaces, with a string literal
+  printed as its text: `REFUSED 2 1 7`.
 - **Arrays:** `[1, 2, 3]`, `[0; n]`, `[false; n]`, `[[0; m]; n]` (a grid),
   `[]` (takes the type it is used at), `len(a)`, `a[i]`. Build a grid row by
   row (`let row: [int] = [0; m]; ... g[i] = row;`): easier to prove than
@@ -142,7 +146,7 @@ proved fn index_of(a: [int], x: int) -> int
 - **Statements:** `let x: int = e;`, `x = e;`, `a[i] = e;`, `p.f = e;`,
   `if c { } else if d { } else { }`, `while c invariant P decreases m { }`,
   `for i in lo..hi invariant P { }`, `return e;`, `assert P;`, `print(e);`,
-  `print_text(s);`, `panic("message");`, calls as statements.
+  `print(a, b, ...);`, `print_text(s);`, `panic("message");`, calls as statements.
 - **For loops:** `for i in lo..hi { }` runs i = lo .. hi-1; the bounds are
   read once and the body may not assign `i`. yor adds the bound invariant
   and the measure: write only what the loop has computed so far, e.g.
@@ -274,8 +278,11 @@ and the other entry names are ordinary names outside a signature.
 
 ### Locked project rules
 
-A module may come with `F.rules.json`, written by `yor lock F.yor`. It turns
-the contracts in F.yor into project rules: every command that loads F.yor
+A module's contracts may be locked as project rules by `yor lock F.yor`. The
+lock is in the file itself: a `// PROJECT RULES` comment at the top names the
+locked functions and the effects each may have, and the last line
+(`// yor-rules-lock v1 ...`) holds the lock; never edit either. (An older lock
+is a `F.rules.json` file beside F.yor.) Every command that loads F.yor
 refuses a program that drops or changes a locked `requires` or `ensures`,
 unmarks a `secret` parameter, adds `io`, `panic`, `diverge` or `leak` to an
 effect row, changes a locked `steps`/`depth` bound, lowers a claim or edits a
@@ -283,6 +290,9 @@ locked `pure fn`. Adding code, functions, ensures or a stronger claim is
 fine. If a request can only be met by changing a locked contract, keep the
 contract, do the rest, and say in your report which rule blocks it: changing
 a rule is its owner's decision (they edit the contract and run `yor lock`).
+A contract that is stricter than its lock (an effect the header lists but the
+row leaves out, an ensures the lock doesn't hold) was a choice of the code's
+author, not a rule: you may relax it back to the lock when a request needs it.
 
 ### Run-time cost of checks
 

@@ -341,6 +341,7 @@ class Assert(Stmt):
 class Print(Stmt):
     value: Expr
     text: bool = field(default=False, kw_only=True)   # print_text(s): a str printed as characters
+    join: bool = field(default=False, kw_only=True)   # print(a, b, ...): continues the line, after a space
 
 
 @dataclass(eq=False)
@@ -740,12 +741,20 @@ class Parser:
             self.eat(";")
             return Panic(m.text[1:-1], line=ln)
         if self.at("print"):
+            # print(e); prints one value on a line. print(e1, e2, ...); prints them on one line, separated
+            # by spaces, with a string literal printed as its text: print("REFUSED", src, dst, amount);
             self.i += 1
             self.eat("(")
-            v = self.expr()
+            vs = [self.expr()]
+            while self.at(","):
+                self.i += 1
+                vs.append(self.expr())
             self.eat(")")
             self.eat(";")
-            return Print(v, line=ln)
+            if len(vs) == 1:
+                return Print(vs[0], line=ln)
+            return [Print(v, line=ln, join=k > 0, text=isinstance(v, ArrLit) and getattr(v, "text", None) is not None)
+                    for k, v in enumerate(vs)]
         if t.kind == "name" and t.text == "print_text" and self.at("(", 1):
             self.i += 2
             v = self.expr()

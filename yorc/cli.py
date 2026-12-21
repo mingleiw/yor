@@ -146,8 +146,9 @@ def print_check(report, out):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="yor", description="yor: a contract-checked language with evidence gates")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    lk = sub.add_parser("lock", help="lock the module's contracts as project rules (writes F.rules.json)")
+    lk = sub.add_parser("lock", help="lock the module's contracts as project rules (written into F.yor)")
     lk.add_argument("file")
+    lk.add_argument("--json", action="store_true", help="write the lock to F.rules.json beside the file instead")
     c = sub.add_parser("check", help="collect evidence for every claim and write the ledger")
     c.add_argument("file")
     c.add_argument("--ledger-out")
@@ -235,12 +236,18 @@ def main(argv=None):
         return watch(args)
 
     if args.cmd == "lock":
-        from .rules import lock_of_source, lock_path
+        from .rules import lock_of_source, lock_path, inline_source, strip_inline
         with open(args.file) as fh:
-            lk = lock_of_source(fh.read())
-        with open(lock_path(args.file), "w") as fh:
-            json.dump(lk, fh, indent=1)
-        print(f"locked {len(lk['functions'])} functions' contracts in {lock_path(args.file)}")
+            src = fh.read()
+        lk = lock_of_source(strip_inline(src))
+        if args.json:
+            with open(lock_path(args.file), "w") as fh:
+                json.dump(lk, fh, indent=1)
+            print(f"locked {len(lk['functions'])} functions' contracts in {lock_path(args.file)}")
+        else:
+            with open(args.file, "w") as fh:
+                fh.write(inline_source(src, lk))
+            print(f"locked {len(lk['functions'])} functions' contracts in {args.file} (rules at its top, lock on its last line)")
         return 0
     try:
         prog = load(args.file)
@@ -382,6 +389,7 @@ def run_call(prog, args) -> int:
     """`yor call F.yor NAME [ARGS...] [--cases FILE]`: run NAME on each input with
     every contract checked and print one JSON object per input:
       {"case": k, "ok": true, "result": v}                       it returned v
+    A run that printed also has "printed": [lines], and an input may say "expect_printed": [lines].
       {"case": k, "ok": false, "stopped": "precondition", ...}   a check failed (loudly)
     With "expect" in an input, also "match": true/false. Exit 1 if any input
     mismatched its expect; stopped runs count as mismatches only when an expect
@@ -411,6 +419,7 @@ def run_call(prog, args) -> int:
             n_bad += 1
             continue
         out = {"case": k}
+        ci = None
         try:
             ci = Interp(prog, fuel=args.fuel)
             ci.invariant_checks = "sparse"   # as `run`: invariants at loop entry, exit and iterations 1, 2, 4, ...
@@ -426,12 +435,22 @@ def run_call(prog, args) -> int:
         except RecursionError:
             out.update(ok=False, stopped="too deep", message="calls nested too deeply for the interpreter")
             n_stop += 1
-        if "expect" in c:
-            exp = c["expect"]
-            out["match"] = (not out["ok"]) if exp == "stop" else (out["ok"] and out["result"] == exp
-                                                                  and type(out["result"]) is type(exp))
-            if not out["match"]:
-                out["args"], out["expect"] = a, exp
+        if ci is not None and getattr(ci, "out", None):
+            out["printed"] = list(ci.out)[:200]
+        if "expect" in c or "expect_printed" in c:
+            good = True
+            if "expect" in c:
+                exp = c["expect"]
+                good = (not out["ok"]) if exp == "stop" else (out["ok"] and out["result"] == exp
+                                                             and type(out["result"]) is type(exp))
+                if not good:
+                    out["expect"] = exp
+            if "expect_printed" in c and out.get("printed", []) != c["expect_printed"]:
+                good = False
+                out["expect_printed"] = c["expect_printed"]
+            out["match"] = good
+            if not good:
+                out["args"] = a
                 n_bad += 1
         if not args.failures_only or not out["ok"] or out.get("match") is False:
             if "args" not in out and len(json.dumps(a)) <= 300:
@@ -443,5 +462,5 @@ def run_call(prog, args) -> int:
               f"between arguments), state each limit as a requires: a call that breaks one then stops with a "
               f"precondition error naming the rule, instead of returning a wrong answer.", file=sys.stderr)
     print(f"{len(cases)} inputs: {n_ret} returned, {n_stop} stopped by a check"
-          + (f", {n_bad} did not match their expect" if any("expect" in c for c in cases) else ""), file=sys.stderr)
+          + (f", {n_bad} did not match their expect" if any("expect" in c or "expect_printed" in c for c in cases) else ""), file=sys.stderr)
     return 1 if n_bad else 0

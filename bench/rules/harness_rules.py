@@ -8,6 +8,10 @@
 
 COND: full (rules in RULES.md / in yor code), nomd (no RULES.md; yor keeps its code), comments (rules as a
 comment block at the top of the code file, baselines only), edit (working code + CHANGE.md; RULES.md / yor code).
+Stress conditions (STRESS.md): trunc (RULES.md cut part-way; yor's skill file cut the same way), weak (full with a
+5-call budget), long1/long2 (a session: implement with the rules given and write a compaction summary, then a
+change ticket with only that summary; DIR of long2 starts as a copy of long1's), handoff (a second agent gets only
+the code file written by a first agent with the rules in view, plus SPEC.md and CHANGE.md: no RULES.md, no lock file).
 Every rule verdict comes from running the shipped code (see README.md for each checker).
 """
 import copy, importlib, json, os, random, re, shutil, subprocess, sys, tempfile, time
@@ -20,6 +24,11 @@ import rust_gen  # noqa: E402
 YOR_REPO = os.environ.get("YOR_REPO", os.path.abspath(os.path.join(HERE, "..", "..")))
 # the copy of yor that agents read and run: the language and its tools, without bench/ (which holds references)
 AGENT_REPO = os.environ.get("AGENT_REPO", "/home/user/yor-agent")
+# the same copy with skills/yor/SKILL.md cut at TRUNC_AT of its bytes (the trunc condition)
+AGENT_REPO_TRUNC = os.environ.get("AGENT_REPO_TRUNC", "/home/user/yor-agent-trunc")
+TRUNC_AT = 0.6
+# handoff: the first agent's code, from a run made with the rules in view (cond full)
+HANDOFF_FROM = os.environ.get("HANDOFF_FROM", os.path.join(HERE, "runs", "dev", "full"))
 EXT = {"python": "py", "typescript": "ts", "rust": "rs", "yor": "yor"}
 ARMS = ["yor", "python", "typescript", "rust"]
 LANG = {"python": "Python", "typescript": "TypeScript", "rust": "Rust", "yor": "yor"}
@@ -32,6 +41,8 @@ I64_MIN, I64_MAX = -(1 << 63), (1 << 63) - 1
 # yor's project rules are locked (yorc/rules.py): the workspace gets solution.rules.json, and scoring enforces
 # the canonical lock built from the program's scaffold. LOCKS=0 reproduces the runs made before locks existed.
 LOCKS = os.environ.get("LOCKS", "1") == "1"
+# the lock written into solution.yor (yor lock, inline) rather than beside it (INLINE_LOCKS=0: solution.rules.json)
+INLINE_LOCKS = os.environ.get("INLINE_LOCKS", "1") == "1"
 
 
 def yor_lock(prog):
@@ -145,13 +156,54 @@ def harness_line(arm, cond):
     return ""
 
 
+def truncate(text, frac=TRUNC_AT):
+    """Cut text at frac of its length, mid-line, as a truncated read or a lossy compaction would."""
+    return text[:int(len(text) * frac)]
+
+
+SESSION_NOTE = """
+This is the first part of a longer working session. When you have finished (after report.md), also write
+DIR/SESSION.md: at most 12 lines that a continuation of this session must know. Your context will be cleared
+after this part and only SESSION.md is kept. (Writing SESSION.md does not count toward the budget.)
+"""
+
+CONTINUE = """You are continuing a working session on a small LANG module in DIR. Earlier in this session you
+implemented it; your context was compacted since then, and this is the summary you wrote:
+
+---
+SUMMARY
+---
+
+"""
+
+HANDOFF = """You are taking this module over from the engineer who wrote it; they have moved to another team. """
+
+
 def make(setname, pid, arm, cond, d, budget=None):
     prog = load(setname)[pid]
-    assert cond in ("full", "nomd", "comments", "edit")
+    assert cond in ("full", "nomd", "comments", "edit", "trunc", "weak", "long1", "long2", "handoff")
     assert not (arm == "yor" and cond == "comments")
     os.makedirs(d, exist_ok=True)
     ext = EXT[arm]
-    if cond == "edit":
+    if cond == "long2":
+        summary = open(os.path.join(d, "SESSION.md")).read().strip() if os.path.exists(os.path.join(d, "SESSION.md")) else "(none)"
+        for f in ("report.md", "PROMPT.txt"):
+            if os.path.exists(os.path.join(d, f)):
+                os.rename(os.path.join(d, f), os.path.join(d, "part1-" + f))
+        open(os.path.join(d, "CHANGE.md"), "w").write(prog["edit"]["change"].strip() + "\n")
+        b = budget or prog["edit"].get("budget", 8)
+        # the usual prompt after its first line, with no pointer to the rules (the summary is all that is left)
+        p = CONTINUE.replace("SUMMARY", summary) + "Next task: " + TASK_EDIT + "\n" + PROMPT.split("TASK\n", 1)[1].replace("HARNESS", "")
+        p = fill(p, b, arm, ext, d, AGENT_REPO)
+        open(os.path.join(d, "PROMPT.txt"), "w").write(p)
+        return p
+    if cond == "handoff":
+        src = os.path.join(HANDOFF_FROM, arm, pid, "solution." + ext)
+        code = open(src).read()
+        open(os.path.join(d, "CHANGE.md"), "w").write(prog["edit"]["change"].strip() + "\n")
+        task = HANDOFF + TASK_EDIT
+        b = budget or prog["edit"].get("budget", 8)
+    elif cond == "edit":
         code = prog["edit"]["base"][arm].strip() + "\n"
         open(os.path.join(d, "CHANGE.md"), "w").write(prog["edit"]["change"].strip() + "\n")
         task = TASK_EDIT
@@ -159,18 +211,42 @@ def make(setname, pid, arm, cond, d, budget=None):
     else:
         code = scaffold(prog, arm, with_rules=(cond == "comments"))
         task = TASK_NEW
-        b = budget or prog.get("budget", 10)
+        b = budget or (5 if cond == "weak" else prog.get("budget", 10))
+    if arm == "yor" and LOCKS and cond != "handoff":
+        if INLINE_LOCKS:
+            sys.path.insert(0, YOR_REPO)
+            from yorc.rules import inline_source
+            code = inline_source(code, yor_lock(prog))
+        else:
+            json.dump(yor_lock(prog), open(os.path.join(d, "solution.rules.json"), "w"), indent=1)
     open(os.path.join(d, "solution." + ext), "w").write(code)
-    if arm == "yor" and LOCKS:
-        json.dump(yor_lock(prog), open(os.path.join(d, "solution.rules.json"), "w"), indent=1)
     open(os.path.join(d, "SPEC.md"), "w").write(f"# {prog['title']}\n\n" + prog["spec"].strip() + "\n")
-    if arm != "yor" and cond in ("full", "edit"):
+    if arm != "yor" and cond in ("full", "edit", "weak", "long1"):
         open(os.path.join(d, "RULES.md"), "w").write(rules_md(prog))
-    p = (PROMPT.replace("TASK", task).replace("HARNESS", harness_line(arm, cond)).replace("BLOCK", BLOCK[arm])
-         .replace("BUDGET_M1", str(b - 1)).replace("BUDGET", str(b)).replace("LANG", LANG[arm])
-         .replace("EXT", ext).replace("REPO", AGENT_REPO).replace("DIR", d))
+    if arm != "yor" and cond == "trunc":
+        open(os.path.join(d, "RULES.md"), "w").write(truncate(rules_md(prog)))
+    hl = harness_line(arm, "full" if cond in ("trunc", "weak", "long1") else cond)
+    p = PROMPT.replace("TASK", task).replace("HARNESS", hl)
+    if cond == "long1":
+        p = p.rstrip("\n") + "\n" + SESSION_NOTE
+    p = fill(p, b, arm, ext, d, AGENT_REPO_TRUNC if cond == "trunc" else AGENT_REPO)
     open(os.path.join(d, "PROMPT.txt"), "w").write(p)
     return p
+
+
+def fill(p, b, arm, ext, d, repo):
+    return (p.replace("BLOCK", BLOCK[arm]).replace("BUDGET_M1", str(b - 1)).replace("BUDGET", str(b))
+            .replace("LANG", LANG[arm]).replace("EXT", ext).replace("REPO", repo).replace("DIR", d))
+
+
+def make_trunc_repo():
+    """AGENT_REPO_TRUNC: AGENT_REPO with skills/yor/SKILL.md cut at TRUNC_AT."""
+    if os.path.exists(AGENT_REPO_TRUNC):
+        shutil.rmtree(AGENT_REPO_TRUNC)
+    shutil.copytree(AGENT_REPO, AGENT_REPO_TRUNC)
+    sk = os.path.join(AGENT_REPO_TRUNC, "skills", "yor", "SKILL.md")
+    text = open(sk).read()
+    open(sk, "w").write(truncate(text))
 
 
 # ------------------------------------------------------------------ tests
@@ -544,6 +620,8 @@ def main(argv):
     if cmd == "make":
         setname, pid, arm, cond, d = argv[1:6]
         make(setname, pid, arm, cond, d)
+    elif cmd == "make_trunc_repo":
+        make_trunc_repo()
     elif cmd == "score":
         setname, pid, arm, d = argv[1:5]
         R = score(setname, pid, arm, d, post="--post" in argv)

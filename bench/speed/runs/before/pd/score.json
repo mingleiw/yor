@@ -1,0 +1,39 @@
+{
+ "python/r1": {
+  "pass": 2,
+  "of": 2,
+  "failed": {},
+  "lines": 345
+ },
+ "rust/r1": {
+  "pass": 2,
+  "of": 2,
+  "failed": {},
+  "lines": 664
+ },
+ "typescript/r1": {
+  "pass": 2,
+  "of": 2,
+  "failed": {},
+  "lines": 380
+ },
+ "yor/r1": {
+  "pass": 2,
+  "of": 2,
+  "failed": {},
+  "lines": 731,
+  "contract_lines": 4,
+  "requires": 4,
+  "claims": {
+   "draft": 10
+  },
+  "yorc_calls": 13,
+  "yorc_secs": 39.8,
+  "yorc_by_cmd": {
+   "call": [
+    13,
+    39.7
+   ]
+  }
+ }
+}

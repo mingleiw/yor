@@ -1,0 +1,60 @@
+fn lru(cap: int, ops: [int]) -> [int]
+  requires 0 <= cap && cap <= 10
+  requires len(ops) % 3 == 0
+{
+  let n: int = len(ops) / 3;
+  let ng: int = 0;
+  for i1 in 0..n {
+    if ops[3 * i1] == 1 { ng = ng + 1; }
+  }
+  let out: [int] = [0; ng];
+  let ks: [int] = [0; 11];
+  let vs: [int] = [0; 11];
+  let ts: [int] = [0; 11];
+  let cnt: int = 0;
+  let t: int = 0;
+  let o: int = 0;
+  let op: int = 0;
+  let key: int = 0;
+  let val: int = 0;
+  let found: int = 0;
+  let mi: int = 0;
+  for i2 in 0..n {
+    op = ops[3 * i2];
+    key = ops[3 * i2 + 1];
+    val = ops[3 * i2 + 2];
+    found = -1;
+    for j1 in 0..cnt {
+      if ks[j1] == key { found = j1; }
+    }
+    t = t + 1;
+    if op == 1 {
+      if found >= 0 {
+        out[o] = vs[found];
+        ts[found] = t;
+      } else {
+        out[o] = -1;
+      }
+      o = o + 1;
+    } else if op == 2 && cap > 0 {
+      if found >= 0 {
+        vs[found] = val;
+        ts[found] = t;
+      } else if cnt < cap {
+        ks[cnt] = key;
+        vs[cnt] = val;
+        ts[cnt] = t;
+        cnt = cnt + 1;
+      } else {
+        mi = 0;
+        for j2 in 0..cnt {
+          if ts[j2] < ts[mi] { mi = j2; }
+        }
+        ks[mi] = key;
+        vs[mi] = val;
+        ts[mi] = t;
+      }
+    }
+  }
+  return out;
+}

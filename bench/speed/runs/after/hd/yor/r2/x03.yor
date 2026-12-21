@@ -1,0 +1,143 @@
+struct R { at: int, num: int, ee: int, se: bool }
+
+fn ovf(x: int) -> bool {
+  return x > 9223372036854775807 || x < -9223372036854775807 - 1;
+}
+
+// floor division (yor's / is Euclidean)
+fn fdiv(a: int, b: int) -> int {
+  let q = a / b;
+  if b < 0 && a % b != 0 { q = q - 1; }
+  return q;
+}
+
+// token kind at p: 0 = number, a char code for an operator/paren, -1 = end
+fn tok(k: [int], p: int) -> int {
+  if p >= 0 && p < len(k) { return k[p]; }
+  return -1;
+}
+
+fn p_primary(k: [int], v: [int], p: int, ee: int) -> R {
+  let t = tok(k, p);
+  if t == 0 {
+    let e = ee;
+    let x = v[p];
+    if e == 0 && ovf(x) { e = 3; }
+    if e != 0 { x = 0; }
+    return R { at: p + 1, num: x, ee: e, se: false };
+  }
+  if t == '(' {
+    let r = p_expr(k, v, p + 1, ee);
+    if r.se { return r; }
+    if tok(k, r.at) != ')' { return R { at: r.at, num: 0, ee: r.ee, se: true }; }
+    return R { at: r.at + 1, num: r.num, ee: r.ee, se: false };
+  }
+  return R { at: p, num: 0, ee: ee, se: true };
+}
+
+fn p_unary(k: [int], v: [int], p: int, ee: int) -> R {
+  if tok(k, p) == '-' {
+    let r = p_unary(k, v, p + 1, ee);
+    if r.se { return r; }
+    let e = r.ee;
+    let x = 0 - r.num;
+    if e == 0 && ovf(x) { e = 3; }
+    if e != 0 { x = 0; }
+    return R { at: r.at, num: x, ee: e, se: false };
+  }
+  return p_primary(k, v, p, ee);
+}
+
+fn is_mul(t: int) -> bool { return t == '*' || t == '/' || t == '%'; }
+fn is_add(t: int) -> bool { return t == '+' || t == '-'; }
+
+fn p_term(k: [int], v: [int], p: int, ee: int) -> R {
+  let r = p_unary(k, v, p, ee);
+  if r.se { return r; }
+  let acc = r.num;
+  let e = r.ee;
+  let q = r.at;
+  while is_mul(tok(k, q)) {
+    let op = tok(k, q);
+    let r2 = p_unary(k, v, q + 1, e);
+    if r2.se { return r2; }
+    let b = r2.num;
+    e = r2.ee;
+    q = r2.at;
+    if e == 0 {
+      if op == '*' {
+        acc = acc * b;
+      } else if b == 0 {
+        e = 2;
+      } else if op == '/' {
+        acc = fdiv(acc, b);
+      } else {
+        acc = acc - b * fdiv(acc, b);
+      }
+      if e == 0 && ovf(acc) { e = 3; }
+    }
+    if e != 0 { acc = 0; }
+  }
+  return R { at: q, num: acc, ee: e, se: false };
+}
+
+fn p_expr(k: [int], v: [int], p: int, ee: int) -> R {
+  let r = p_term(k, v, p, ee);
+  if r.se { return r; }
+  let acc = r.num;
+  let e = r.ee;
+  let q = r.at;
+  while is_add(tok(k, q)) {
+    let op = tok(k, q);
+    let r2 = p_term(k, v, q + 1, e);
+    if r2.se { return r2; }
+    let b = r2.num;
+    e = r2.ee;
+    q = r2.at;
+    if e == 0 {
+      if op == '+' { acc = acc + b; } else { acc = acc - b; }
+      if ovf(acc) { e = 3; }
+    }
+    if e != 0 { acc = 0; }
+  }
+  return R { at: q, num: acc, ee: e, se: false };
+}
+
+fn isdig(s: [int], i: int) -> bool {
+  if i >= 0 && i < len(s) { return '0' <= s[i] && s[i] <= '9'; }
+  return false;
+}
+
+fn eval_expr(s: [int]) -> [int]
+  requires len(s) <= 120
+  requires forall j in 0..len(s): 0 <= s[j] && s[j] <= 127
+{
+  let k: [int] = [];
+  let v: [int] = [];
+  let i = 0;
+  let n = len(s);
+  while i < n {
+    let c = s[i];
+    if isdig(s, i) {
+      let x = 0;
+      while isdig(s, i) {
+        x = x * 10 + (s[i] - '0');
+        i = i + 1;
+      }
+      k = push(k, 0);
+      v = push(v, x);
+    } else if c == ' ' {
+      i = i + 1;
+    } else if c == '+' || c == '-' || c == '*' || c == '/' || c == '%' || c == '(' || c == ')' {
+      k = push(k, c);
+      v = push(v, 0);
+      i = i + 1;
+    } else {
+      return [1, 0];
+    }
+  }
+  let r = p_expr(k, v, 0, 0);
+  if r.se || r.at != len(k) { return [1, 0]; }
+  if r.ee != 0 { return [r.ee, 0]; }
+  return [0, r.num];
+}

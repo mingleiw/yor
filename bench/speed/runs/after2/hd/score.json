@@ -1,0 +1,22 @@
+{
+ "yor/r1": {
+  "pass": 4,
+  "of": 4,
+  "failed": {},
+  "lines": 321,
+  "contract_lines": 9,
+  "requires": 9,
+  "claims": {
+   "pure": 6,
+   "draft": 15
+  },
+  "yorc_calls": 12,
+  "yorc_secs": 3.6,
+  "yorc_by_cmd": {
+   "call": [
+    12,
+    3.8
+   ]
+  }
+ }
+}

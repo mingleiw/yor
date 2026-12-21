@@ -1,0 +1,59 @@
+fn find_key(ks: [int], k: int) -> int {
+  let r = -1;
+  for j in 0..len(ks) {
+    if ks[j] == k { r = j; }
+  }
+  return r;
+}
+
+fn drop_at(a: [int], idx: int) -> [int] {
+  let out: [int] = [];
+  for j in 0..len(a) {
+    if j != idx { out = push(out, a[j]); }
+  }
+  return out;
+}
+
+fn lru(cap: int, ops: [int]) -> [int]
+  requires 0 <= cap && cap <= 10
+  requires len(ops) % 3 == 0
+  requires len(ops) <= 90
+{
+  let ks: [int] = [];
+  let vs: [int] = [];
+  let out: [int] = [];
+  let m = len(ops) / 3;
+  for t in 0..m {
+    let op = ops[3 * t];
+    let k = ops[3 * t + 1];
+    let v = ops[3 * t + 2];
+    if op == 1 {
+      let idx = find_key(ks, k);
+      if idx < 0 {
+        out = push(out, -1);
+      } else {
+        let got = vs[idx];
+        out = push(out, got);
+        ks = drop_at(ks, idx);
+        vs = drop_at(vs, idx);
+        ks = push(ks, k);
+        vs = push(vs, got);
+      }
+    } else if op == 2 {
+      if cap > 0 {
+        let idx = find_key(ks, k);
+        if idx >= 0 {
+          ks = drop_at(ks, idx);
+          vs = drop_at(vs, idx);
+        }
+        ks = push(ks, k);
+        vs = push(vs, v);
+        if len(ks) > cap {
+          ks = drop_at(ks, 0);
+          vs = drop_at(vs, 0);
+        }
+      }
+    }
+  }
+  return out;
+}

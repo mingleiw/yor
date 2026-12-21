@@ -8,7 +8,7 @@ import sys
 
 from .lang import parse, YorError
 from .interp import Interp, Violation, OutOfFuel
-from .testing import run_tests, DEFAULT_FUEL
+from .testing import run_tests, DEFAULT_FUEL, RUN_FUEL
 from .explain import explain, report as explain_report, render as explain_render
 from . import gates
 from .interp import jsonable as _jsonable
@@ -173,7 +173,7 @@ def main(argv=None):
     wt.add_argument("--max-runs", type=int, default=0, help=argparse.SUPPRESS)
     r = sub.add_parser("run", help="run main() with every contract checked")
     r.add_argument("file")
-    r.add_argument("--fuel", type=int, default=DEFAULT_FUEL, help=f"most steps the run may take (default {DEFAULT_FUEL:,})")
+    r.add_argument("--fuel", type=int, default=RUN_FUEL, help=f"most steps the run may take (default {RUN_FUEL:,})")
     cl = sub.add_parser("call", help="call one function on given inputs with every contract checked; one JSON "
                                      "line per input (for checking your code against a reference)")
     cl.add_argument("file")
@@ -181,7 +181,7 @@ def main(argv=None):
     cl.add_argument("args", nargs="*", help="each a JSON array of arguments, e.g. '[[1, 2, 3], 5]'")
     cl.add_argument("--cases", help="a file (or - for stdin) with one input per line: a JSON array of arguments, "
                                     "or {\"args\": [...], \"expect\": value}")
-    cl.add_argument("--fuel", type=int, default=DEFAULT_FUEL, help=f"most steps per input (default {DEFAULT_FUEL:,})")
+    cl.add_argument("--fuel", type=int, default=RUN_FUEL, help=f"most steps per input (default {RUN_FUEL:,})")
     cl.add_argument("--failures-only", action="store_true", help="print only inputs that stopped or mismatched")
     t = sub.add_parser("test", help="property-test one function")
     t.add_argument("file")

@@ -13,6 +13,10 @@ from .interp import Interp, Violation, OutOfFuel, OutOfHeap, I64_MIN, I64_MAX
 # much. Inputs that never finish (a random n of 10^9 driving a loop) then
 # cost little, and inputs that need millions of steps still count.
 DEFAULT_FUEL = 5_000_000
+# `run` and `call` are runs a person or agent asked for, not random tests: they allow
+# ten times as many steps, so a heavy but correct input finishes (about a minute of
+# interpreter time) and only a loop that never ends is cut off.
+RUN_FUEL = 50_000_000
 QUICK_FUEL = 50_000
 RETRY_BUDGET = 1
 MAX_GEN_LEN = 64       # longest array the generator makes to meet a length bound in requires

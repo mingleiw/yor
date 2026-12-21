@@ -1,0 +1,9 @@
+{"note": "duration_s and tool_uses are the Agent tool's own usage numbers per subagent (tool_uses includes the final hand-back). Model: the session's subagent model, same for every arm. yor before = swarm4/rules f33acfc; after = 6cb9d89 (scopes, push, deep calls, skill quick-start); after2 = after + call/run fuel 50M.",
+ "hd": {"python": {"before/r1": [76, 5], "before2/r1": [76, 5]},
+        "typescript": {"before/r1": [82, 4], "before2/r1": [91, 5]},
+        "rust": {"before/r1": [95, 4], "before2/r1": [96, 5]},
+        "yor": {"before/r1": [217, 5], "before2/r1": [224, 7], "after/r1": [225, 5], "after/r2": [191, 6], "after2/r1": [191, 6]}},
+ "pd": {"python": {"before/r1": [150, 6], "before2/r1": [143, 6]},
+        "typescript": {"before/r1": [208, 8], "before2/r1": [210, 8]},
+        "rust": {"before/r1": [205, 8], "before2/r1": [171, 9]},
+        "yor": {"before/r1": [504, 6], "before2/r1": [622, 11], "after/r1": [874, 12], "after/r2": [646, 9], "after2/r1": [445, 11], "after2/r2": [576, 12]}}}

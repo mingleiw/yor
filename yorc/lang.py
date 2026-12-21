@@ -1126,8 +1126,12 @@ def scope_names(fn) -> None:
                 rn(s.decreases, m)
                 block(s.body, m, vis)
                 fv = getattr(s, "for_var", None)
-                if fv is not None and fv in m:
-                    s.for_var = m[fv]
+                if fv is not None:
+                    # a for loop's variable (and its bounds) end with the loop: a later `let i` or
+                    # `for i` declares a new variable (uses of i after the loop still read this one)
+                    vis.difference_update({fv, f"{fv}__lo", f"{fv}__hi"})
+                    if fv in m:
+                        s.for_var = m[fv]
                 continue
             for e in stmt_exprs(s):
                 rn(e, m)

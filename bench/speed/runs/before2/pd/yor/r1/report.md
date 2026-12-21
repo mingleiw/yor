@@ -1,0 +1,4 @@
+TASK p05 STATUS: DONE
+TASK p06 STATUS: UNSURE Results match my own Python reference on about 2,100 programs, but a heavy valid program (2,000 lambda calls with a body of about 40 nodes) needs 3.5M to 5M interpreter steps. It finishes inside the default 5M fuel, with little margin; a denser 300-char program could run out of fuel if the hidden tests use the default. The spec is also ambiguous on whether duplicate names in a parameter list or let are error 6; I treat them as error 6.
+BUGS_CAUGHT: 1
+p06, yorc call --fuel 5000000 (my heavy test): the first version ran out of the default 5M steps on a valid 2,000-call program (it evaluated every leaf as its own stack frame). Fixed by evaluating integer and symbol leaves inline (in the push step, and in a loop over leaf arguments of a call). It now fits within 5M, and the full test suite still passes.

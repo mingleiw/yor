@@ -1,0 +1,55 @@
+// value of a Base64 character: 0..63, -2 for '=', -1 otherwise
+fn dv(c: int) -> int {
+  if c >= 65 && c <= 90 { return c - 65; }
+  if c >= 97 && c <= 122 { return c - 71; }
+  if c >= 48 && c <= 57 { return c + 4; }
+  if c == 43 { return 62; }
+  if c == 47 { return 63; }
+  if c == 61 { return -2; }
+  return -1;
+}
+
+fn b64(s: [int]) -> [int]
+  requires len(s) <= 40
+  requires forall i in 0..len(s): 0 <= s[i] && s[i] <= 127
+{
+  let n = len(s);
+  if n % 4 != 0 { return [-1]; }
+  let out: [int] = [];
+  let g = 0;
+  let ok = true;
+  while ok && g < n / 4 {
+    let c0 = dv(s[4 * g]);
+    let c1 = dv(s[4 * g + 1]);
+    let c2 = dv(s[4 * g + 2]);
+    let c3 = dv(s[4 * g + 3]);
+    let last = g == n / 4 - 1;
+    if c0 < 0 || c1 < 0 {
+      ok = false;
+    } else if c2 >= 0 && c3 >= 0 {
+      out = push(out, c0 * 4 + c1 / 16);
+      out = push(out, (c1 % 16) * 16 + c2 / 4);
+      out = push(out, (c2 % 4) * 64 + c3);
+    } else if !last {
+      ok = false;
+    } else if c2 >= 0 && c3 == -2 {
+      if c2 % 4 != 0 {
+        ok = false;
+      } else {
+        out = push(out, c0 * 4 + c1 / 16);
+        out = push(out, (c1 % 16) * 16 + c2 / 4);
+      }
+    } else if c2 == -2 && c3 == -2 {
+      if c1 % 16 != 0 {
+        ok = false;
+      } else {
+        out = push(out, c0 * 4 + c1 / 16);
+      }
+    } else {
+      ok = false;
+    }
+    g = g + 1;
+  }
+  if !ok { return [-1]; }
+  return out;
+}

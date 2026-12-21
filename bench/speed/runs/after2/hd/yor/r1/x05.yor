@@ -1,0 +1,57 @@
+pure fn b64v(c: int) -> int =
+  if 65 <= c && c <= 90 then c - 65
+  else if 97 <= c && c <= 122 then c - 71
+  else if 48 <= c && c <= 57 then c + 4
+  else if c == 43 then 62
+  else if c == 47 then 63
+  else -1;
+
+fn b64(s: [int]) -> [int]
+  requires len(s) <= 40
+  requires forall k in 0..len(s): 0 <= s[k] && s[k] <= 127
+{
+  let n = len(s);
+  let out: [int] = [];
+  if n % 4 != 0 { return [-1]; }
+  let groups = n / 4;
+  let g = 0;
+  let ok = true;
+  while g < groups && ok {
+    let i = 4 * g;
+    let pad = 0;
+    if g == groups - 1 {
+      if s[i + 3] == 61 {
+        if s[i + 2] == 61 { pad = 2; } else { pad = 1; }
+      }
+    }
+    let v0 = b64v(s[i]);
+    let v1 = b64v(s[i + 1]);
+    let v2 = if pad >= 2 then 0 else b64v(s[i + 2]);
+    let v3 = if pad >= 1 then 0 else b64v(s[i + 3]);
+    if v0 < 0 || v1 < 0 || v2 < 0 || v3 < 0 {
+      ok = false;
+    } else {
+      let bits = v0 * 262144 + v1 * 4096 + v2 * 64 + v3;
+      let b1 = bits / 65536;
+      let b2 = (bits / 256) % 256;
+      let b3 = bits % 256;
+      if pad == 2 {
+        if v1 % 16 != 0 { ok = false; } else { out = push(out, b1); }
+      } else if pad == 1 {
+        if v2 % 4 != 0 {
+          ok = false;
+        } else {
+          out = push(out, b1);
+          out = push(out, b2);
+        }
+      } else {
+        out = push(out, b1);
+        out = push(out, b2);
+        out = push(out, b3);
+      }
+    }
+    g = g + 1;
+  }
+  if !ok { return [-1]; }
+  return out;
+}

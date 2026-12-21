@@ -1,0 +1,62 @@
+fn remove_at(a: [int], idx: int) -> [int] {
+  let out: [int] = [];
+  for i in 0..len(a) {
+    if i != idx { out = push(out, a[i]); }
+  }
+  return out;
+}
+
+fn find_key(a: [int], x: int) -> int {
+  let i = 0;
+  let r = -1;
+  while i < len(a) && r < 0 {
+    if a[i] == x { r = i; }
+    i = i + 1;
+  }
+  return r;
+}
+
+// keys/vals kept from least (index 0) to most recently used (last)
+fn lru(cap: int, ops: [int]) -> [int]
+  requires 0 <= cap && cap <= 10
+  requires len(ops) % 3 == 0
+  requires len(ops) <= 90
+  requires forall i in 0..len(ops): (i % 3 == 1 ==> 0 <= ops[i] && ops[i] <= 1000000000)
+  requires forall i in 0..len(ops): (i % 3 == 2 ==> -5 <= ops[i] && ops[i] <= 1000000000)
+{
+  let ks: [int] = [];
+  let vs: [int] = [];
+  let out: [int] = [];
+  let t = 0;
+  while t + 2 < len(ops) {
+    let op = ops[t];
+    let key = ops[t + 1];
+    let value = ops[t + 2];
+    let idx = find_key(ks, key);
+    if op == 1 {
+      if idx < 0 {
+        out = push(out, -1);
+      } else {
+        let x = vs[idx];
+        out = push(out, x);
+        ks = remove_at(ks, idx);
+        vs = remove_at(vs, idx);
+        ks = push(ks, key);
+        vs = push(vs, x);
+      }
+    } else if op == 2 {
+      if idx >= 0 {
+        ks = remove_at(ks, idx);
+        vs = remove_at(vs, idx);
+      }
+      ks = push(ks, key);
+      vs = push(vs, value);
+      if len(ks) > cap {
+        ks = remove_at(ks, 0);
+        vs = remove_at(vs, 0);
+      }
+    }
+    t = t + 3;
+  }
+  return out;
+}

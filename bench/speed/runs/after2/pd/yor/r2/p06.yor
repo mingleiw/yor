@@ -1,0 +1,557 @@
+struct Val { t: int, n: int, e: int, b: int, o: int }
+struct K { op: int, node: int, env: int, i: int, base: int }
+struct Ast { nk: [int], nv: [int], nf: [int], nc: [int], kids: [int] }
+
+fn isdelim(c: int) -> bool {
+  return c == 32 || c == 10 || c == 59 || c == 40 || c == 41;
+}
+
+fn issymch(c: int) -> bool {
+  if 'a' <= c && c <= 'z' { return true; }
+  if '0' <= c && c <= '9' { return true; }
+  return c == '+' || c == '-' || c == '*' || c == '/' || c == '<' || c == '>' || c == '=' || c == '?' || c == '!' || c == '_';
+}
+
+// 0 integer, 1 symbol, 2 bad token
+fn classify(s: [int], a: int, b: int) -> int {
+  let st = a;
+  if s[a] == '-' { st = a + 1; }
+  let alld = st < b;
+  for z in st..b {
+    if s[z] < '0' || s[z] > '9' { alld = false; }
+  }
+  if alld { return 0; }
+  let ok = true;
+  for z in a..b {
+    if !issymch(s[z]) { ok = false; }
+  }
+  if ok { return 1; }
+  return 2;
+}
+
+fn parse_int(s: [int], a: int, b: int) -> int {
+  let st = a;
+  if s[a] == '-' { st = a + 1; }
+  let v = 0;
+  for z in st..b { v = v * 10 + (s[z] - '0'); }
+  if s[a] == '-' { return 0 - v; }
+  return v;
+}
+
+fn eqs(a: [int], b: [int]) -> bool {
+  if len(a) != len(b) { return false; }
+  let ok = true;
+  for z in 0..len(a) {
+    if a[z] != b[z] { ok = false; }
+  }
+  return ok;
+}
+
+fn tdiv(x: int, y: int) -> int {
+  let ax = x;
+  if x < 0 { ax = 0 - x; }
+  let ay = y;
+  if y < 0 { ay = 0 - y; }
+  let q = ax / ay;
+  if (x < 0) == (y < 0) { return q; }
+  return 0 - q;
+}
+
+fn ch(a: Ast, x: int, j: int) -> int {
+  return a.kids[a.nf[x] + j];
+}
+
+fn isname(a: Ast, x: int) -> bool {
+  if a.nk[x] != 1 { return false; }
+  return a.nv[x] >= 5;
+}
+
+// x is a list whose children from st on are distinct names
+fn namesok(a: Ast, x: int, st: int) -> bool {
+  if a.nk[x] != 2 { return false; }
+  let ok = true;
+  for z in st..a.nc[x] {
+    if ok {
+      let y = ch(a, x, z);
+      if !isname(a, y) {
+        ok = false;
+      } else {
+        for w in st..z {
+          if a.nv[ch(a, x, w)] == a.nv[y] { ok = false; }
+        }
+      }
+    }
+  }
+  return ok;
+}
+
+fn letok(a: Ast, x: int) -> bool {
+  if a.nk[x] != 2 { return false; }
+  let ok = true;
+  for z in 0..a.nc[x] {
+    if ok {
+      let y = ch(a, x, z);
+      if a.nk[y] != 2 {
+        ok = false;
+      } else if a.nc[y] != 2 {
+        ok = false;
+      } else if !isname(a, ch(a, y, 0)) {
+        ok = false;
+      } else {
+        for w in 0..z {
+          if a.nv[ch(a, ch(a, x, w), 0)] == a.nv[ch(a, y, 0)] { ok = false; }
+        }
+      }
+    }
+  }
+  return ok;
+}
+
+// kw: 0 define (top level), 1 lambda, 2 if, 3 let, 4 begin
+fn shape_ok(a: Ast, x: int, kw: int) -> bool {
+  let c = a.nc[x];
+  if kw == 0 {
+    if c != 3 { return false; }
+    let t = ch(a, x, 1);
+    if isname(a, t) { return true; }
+    if a.nk[t] != 2 { return false; }
+    if a.nc[t] < 1 { return false; }
+    if !isname(a, ch(a, t, 0)) { return false; }
+    return namesok(a, t, 1);
+  }
+  if kw == 1 {
+    if c != 3 { return false; }
+    return namesok(a, ch(a, x, 1), 0);
+  }
+  if kw == 2 { return c == 4; }
+  if kw == 3 {
+    if c != 3 { return false; }
+    return letok(a, ch(a, x, 1));
+  }
+  return c >= 2;
+}
+
+fn find1(fhead: [int], bs: [int], bn: [int], f: int, s: int) -> int {
+  let b = fhead[f];
+  let r = -1;
+  while b >= 0 && r < 0 {
+    if bs[b] == s { r = b; } else { b = bn[b]; }
+  }
+  return r;
+}
+
+// walk the local frames (ids > 0), then the global frame through gmap
+fn lookup(fpar: [int], fhead: [int], bs: [int], bn: [int], gmap: [int], env: int, s: int) -> int {
+  let f = env;
+  let r = -1;
+  while f > 0 && r < 0 {
+    r = find1(fhead, bs, bn, f, s);
+    f = fpar[f];
+  }
+  if r < 0 { r = gmap[s]; }
+  return r;
+}
+
+fn lisp_eval(src: [int]) -> [int]
+  requires len(src) <= 300
+  requires forall q in 0..len(src): src[q] == 10 || (32 <= src[q] && src[q] <= 126)
+{
+  let n = len(src);
+  let syms: [[int]] = ["define", "lambda", "if", "let", "begin", "+", "-", "*", "/", "mod", "<", "=", "print"];
+  let tk: [int] = [];
+  let tv: [int] = [];
+  let depth = 0;
+  let i = 0;
+  let serr = -1;
+  while i < n && serr < 0 {
+    let c = src[i];
+    if c == 32 || c == 10 {
+      i = i + 1;
+    } else if c == ';' {
+      while (if i < n then src[i] != 10 else false) { i = i + 1; }
+    } else if c == '(' {
+      tk = push(tk, 0);
+      tv = push(tv, 0);
+      depth = depth + 1;
+      i = i + 1;
+    } else if c == ')' {
+      if depth == 0 {
+        serr = i;
+      } else {
+        depth = depth - 1;
+        tk = push(tk, 1);
+        tv = push(tv, 0);
+        i = i + 1;
+      }
+    } else {
+      let j = i;
+      while (if j < n then !isdelim(src[j]) else false) { j = j + 1; }
+      let cls = classify(src, i, j);
+      if cls == 2 {
+        serr = i;
+      } else if cls == 0 {
+        let v = parse_int(src, i, j);
+        if v < -1000000000000 || v > 1000000000000 {
+          serr = i;
+        } else {
+          tk = push(tk, 2);
+          tv = push(tv, v);
+          i = j;
+        }
+      } else {
+        let txt: [int] = [];
+        for z in i..j { txt = push(txt, src[z]); }
+        let id = -1;
+        for z in 0..len(syms) {
+          if id < 0 {
+            if eqs(syms[z], txt) { id = z; }
+          }
+        }
+        if id < 0 {
+          id = len(syms);
+          syms = push(syms, txt);
+        }
+        tk = push(tk, 3);
+        tv = push(tv, id);
+        i = j;
+      }
+    }
+  }
+  if serr >= 0 { return [-1, serr]; }
+  if depth > 0 { return [-1, n]; }
+
+  // build the tree: node kinds 0 int, 1 symbol, 2 list
+  let nk: [int] = [];
+  let nv: [int] = [];
+  let nf: [int] = [];
+  let nc: [int] = [];
+  let kids: [int] = [];
+  let pend: [int] = [];
+  let pl = 0;
+  let stk: [int] = [];
+  let sl = 0;
+  for q in 0..len(tk) {
+    let kd = tk[q];
+    if kd == 0 {
+      if sl < len(stk) { stk[sl] = pl; } else { stk = push(stk, pl); }
+      sl = sl + 1;
+    } else {
+      let nid = len(nk);
+      if kd == 1 {
+        sl = sl - 1;
+        let st = stk[sl];
+        nk = push(nk, 2);
+        nv = push(nv, 0);
+        nf = push(nf, len(kids));
+        nc = push(nc, pl - st);
+        for z in st..pl { kids = push(kids, pend[z]); }
+        pl = st;
+      } else {
+        let kv = 1;
+        if kd == 2 { kv = 0; }
+        nk = push(nk, kv);
+        nv = push(nv, tv[q]);
+        nf = push(nf, 0);
+        nc = push(nc, 0);
+      }
+      if pl < len(pend) { pend[pl] = nid; } else { pend = push(pend, nid); }
+      pl = pl + 1;
+    }
+  }
+  let a = Ast { nk: nk, nv: nv, nf: nf, nc: nc, kids: kids };
+
+  // scopes: frame 0 is the global scope
+  let fpar: [int] = [-1];
+  let fhead: [int] = [-1];
+  let bs: [int] = [];
+  let bv: [Val] = [];
+  let bn: [int] = [];
+  let gmap: [int] = [-1; len(syms)];
+  for s in 5..13 {
+    bs = push(bs, s);
+    bv = push(bv, Val { t: 1, n: s - 5, e: 0, b: 0, o: 0 });
+    bn = push(bn, fhead[0]);
+    fhead[0] = len(bs) - 1;
+    gmap[s] = len(bs) - 1;
+  }
+  let ks: [K] = [];
+  let kn = 0;
+  let av: [Val] = [];
+  let an = 0;
+  let rv = Val { t: 0, n: 0, e: 0, b: 0, o: 0 };
+  let outv: [int] = [];
+  let active = 0;
+  let total = 0;
+  let err = 0;
+  let lo: int = -9223372036854775807 - 1;
+  let hi: int = 9223372036854775807;
+  let ti = 0;
+  while ti < pl && err == 0 {
+    let form = pend[ti];
+    ti = ti + 1;
+    let isdef = false;
+    if a.nk[form] == 2 {
+      if a.nc[form] >= 1 {
+        let h0 = ch(a, form, 0);
+        if a.nk[h0] == 1 {
+          if a.nv[h0] == 0 { isdef = true; }
+        }
+      }
+    }
+    kn = 0;
+    an = 0;
+    let mode = 0;
+    let cn = form;
+    let ce = 0;
+    let running = true;
+    if isdef {
+      if !shape_ok(a, form, 0) {
+        err = 6;
+      } else {
+        let t1 = ch(a, form, 1);
+        if isname(a, t1) {
+          let kk0 = K { op: 0, node: a.nv[t1], env: 0, i: 0, base: 0 };
+          if kn < len(ks) { ks[kn] = kk0; } else { ks = push(ks, kk0); }
+          kn = kn + 1;
+          cn = ch(a, form, 2);
+        } else {
+          let lv = Val { t: 2, n: t1, e: 0, b: ch(a, form, 2), o: 1 };
+          let gs = a.nv[ch(a, t1, 0)];
+          let gb = gmap[gs];
+          if gb >= 0 {
+            bv[gb] = lv;
+          } else {
+            bs = push(bs, gs);
+            bv = push(bv, lv);
+            bn = push(bn, fhead[0]);
+            fhead[0] = len(bs) - 1;
+            gmap[gs] = len(bs) - 1;
+          }
+          running = false;
+        }
+      }
+    }
+    while running && err == 0 {
+      if mode == 0 {
+        let kd = a.nk[cn];
+        if kd == 0 {
+          rv = Val { t: 0, n: a.nv[cn], e: 0, b: 0, o: 0 };
+          mode = 1;
+        } else if kd == 1 {
+          let sid = a.nv[cn];
+          if sid < 5 {
+            err = 6;
+          } else {
+            let bi = lookup(fpar, fhead, bs, bn, gmap, ce, sid);
+            if bi < 0 { err = 1; } else { rv = bv[bi]; mode = 1; }
+          }
+        } else {
+          let c = a.nc[cn];
+          if c == 0 {
+            err = 6;
+          } else {
+            let h = ch(a, cn, 0);
+            let kw = -1;
+            if a.nk[h] == 1 {
+              if a.nv[h] < 5 { kw = a.nv[h]; }
+            }
+            if kw == 0 {
+              err = 6;
+            } else if kw > 0 {
+              if !shape_ok(a, cn, kw) {
+                err = 6;
+              } else if kw == 1 {
+                rv = Val { t: 2, n: ch(a, cn, 1), e: ce, b: ch(a, cn, 2), o: 0 };
+                mode = 1;
+              } else if kw == 2 {
+                let k1 = K { op: 1, node: cn, env: ce, i: 0, base: 0 };
+                if kn < len(ks) { ks[kn] = k1; } else { ks = push(ks, k1); }
+                kn = kn + 1;
+                cn = ch(a, cn, 1);
+              } else if kw == 3 {
+                let bl = ch(a, cn, 1);
+                if a.nc[bl] == 0 {
+                  fpar = push(fpar, ce);
+                  fhead = push(fhead, -1);
+                  ce = len(fpar) - 1;
+                  cn = ch(a, cn, 2);
+                } else {
+                  let k3 = K { op: 3, node: cn, env: ce, i: 1, base: an };
+                  if kn < len(ks) { ks[kn] = k3; } else { ks = push(ks, k3); }
+                  kn = kn + 1;
+                  cn = ch(a, ch(a, bl, 0), 1);
+                }
+              } else {
+                let k2 = K { op: 2, node: cn, env: ce, i: 2, base: 0 };
+                if kn < len(ks) { ks[kn] = k2; } else { ks = push(ks, k2); }
+                kn = kn + 1;
+                cn = ch(a, cn, 1);
+              }
+            } else {
+              let k4 = K { op: 4, node: cn, env: ce, i: 1, base: an };
+              if kn < len(ks) { ks[kn] = k4; } else { ks = push(ks, k4); }
+              kn = kn + 1;
+              cn = h;
+            }
+          }
+        }
+      } else {
+        if kn == 0 {
+          running = false;
+        } else {
+          let kk = ks[kn - 1];
+          if kk.op == 0 {
+            kn = kn - 1;
+            let gb = gmap[kk.node];
+            if gb >= 0 {
+              bv[gb] = rv;
+            } else {
+              bs = push(bs, kk.node);
+              bv = push(bv, rv);
+              bn = push(bn, fhead[0]);
+              fhead[0] = len(bs) - 1;
+              gmap[kk.node] = len(bs) - 1;
+            }
+          } else if kk.op == 1 {
+            kn = kn - 1;
+            if rv.t != 0 {
+              err = 2;
+            } else {
+              ce = kk.env;
+              if rv.n != 0 { cn = ch(a, kk.node, 2); } else { cn = ch(a, kk.node, 3); }
+              mode = 0;
+            }
+          } else if kk.op == 2 {
+            if kk.i < a.nc[kk.node] {
+              ks[kn - 1].i = kk.i + 1;
+              ce = kk.env;
+              cn = ch(a, kk.node, kk.i);
+              mode = 0;
+            } else {
+              kn = kn - 1;
+            }
+          } else if kk.op == 5 {
+            kn = kn - 1;
+            active = active - 1;
+          } else {
+            if an < len(av) { av[an] = rv; } else { av = push(av, rv); }
+            an = an + 1;
+            if kk.op == 3 {
+              let bl = ch(a, kk.node, 1);
+              if kk.i < a.nc[bl] {
+                ks[kn - 1].i = kk.i + 1;
+                ce = kk.env;
+                cn = ch(a, ch(a, bl, kk.i), 1);
+                mode = 0;
+              } else {
+                kn = kn - 1;
+                fpar = push(fpar, kk.env);
+                fhead = push(fhead, -1);
+                let nfm = len(fpar) - 1;
+                for z in 0..a.nc[bl] {
+                  bs = push(bs, a.nv[ch(a, ch(a, bl, z), 0)]);
+                  bv = push(bv, av[kk.base + z]);
+                  bn = push(bn, fhead[nfm]);
+                  fhead[nfm] = len(bs) - 1;
+                }
+                an = kk.base;
+                ce = nfm;
+                cn = ch(a, kk.node, 2);
+                mode = 0;
+              }
+            } else {
+              if kk.i < a.nc[kk.node] {
+                ks[kn - 1].i = kk.i + 1;
+                ce = kk.env;
+                cn = ch(a, kk.node, kk.i);
+                mode = 0;
+              } else {
+                kn = kn - 1;
+                let f = av[kk.base];
+                let na = a.nc[kk.node] - 1;
+                let ab = kk.base + 1;
+                an = kk.base;
+                if f.t == 0 {
+                  err = 2;
+                } else if f.t == 1 {
+                  let bid = f.n;
+                  let arok = na == 2;
+                  if bid == 1 { arok = na == 1 || na == 2; }
+                  if bid == 7 { arok = na == 1; }
+                  if !arok {
+                    err = 3;
+                  } else {
+                    let allint = true;
+                    for z in 0..na {
+                      if av[ab + z].t != 0 { allint = false; }
+                    }
+                    if !allint {
+                      err = 2;
+                    } else {
+                      let x = av[ab].n;
+                      let y = 0;
+                      if na == 2 { y = av[ab + 1].n; }
+                      let r = 0;
+                      if bid == 0 {
+                        r = x + y;
+                      } else if bid == 1 {
+                        if na == 1 { r = 0 - x; } else { r = x - y; }
+                      } else if bid == 2 {
+                        r = x * y;
+                      } else if bid == 3 {
+                        if y == 0 { err = 4; } else { r = tdiv(x, y); }
+                      } else if bid == 4 {
+                        if y == 0 { err = 4; } else { r = x - y * tdiv(x, y); }
+                      } else if bid == 5 {
+                        if x < y { r = 1; }
+                      } else if bid == 6 {
+                        if x == y { r = 1; }
+                      } else {
+                        if len(outv) >= 30 { err = 9; } else { outv = push(outv, x); r = x; }
+                      }
+                      if err == 0 && bid <= 3 {
+                        if r < lo || r > hi { err = 5; }
+                      }
+                      if err == 0 { rv = Val { t: 0, n: r, e: 0, b: 0, o: 0 }; }
+                    }
+                  }
+                } else {
+                  let pn = f.n;
+                  let kp = a.nc[pn] - f.o;
+                  if na != kp {
+                    err = 3;
+                  } else if active >= 100 {
+                    err = 7;
+                  } else if total >= 2000 {
+                    err = 8;
+                  } else {
+                    total = total + 1;
+                    active = active + 1;
+                    fpar = push(fpar, f.e);
+                    fhead = push(fhead, -1);
+                    let nfm = len(fpar) - 1;
+                    for z in 0..na {
+                      bs = push(bs, a.nv[ch(a, pn, f.o + z)]);
+                      bv = push(bv, av[ab + z]);
+                      bn = push(bn, fhead[nfm]);
+                      fhead[nfm] = len(bs) - 1;
+                    }
+                    let k5 = K { op: 5, node: 0, env: 0, i: 0, base: 0 };
+                    if kn < len(ks) { ks[kn] = k5; } else { ks = push(ks, k5); }
+                    kn = kn + 1;
+                    ce = nfm;
+                    cn = f.b;
+                    mode = 0;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  let res: [int] = [err];
+  for z in 0..len(outv) { res = push(res, outv[z]); }
+  return res;
+}

@@ -69,6 +69,27 @@ class Scopes(unittest.TestCase):
         self.assertEqual(call(SCOPES, "f", [5]), -2 + 10 + 10)
         self.assertEqual(call(SCOPES, "f", []), -2 + 10)
 
+    def test_for_variable_ends_with_its_loop(self):
+        src = """
+fn f(a: [int]) -> int {
+  let t = 0;
+  for s in 0..len(a) { t = t + a[s]; }
+  let s = 5;
+  return t + s;
+}
+proved fn g(a: [int]) -> int
+  ensures result == len(a)
+{
+  let c = 0;
+  for i in 0..len(a) invariant c == i { c = c + 1; }
+  let i = 7;
+  return c + i - 7;
+}
+"""
+        self.assertEqual(call(src, "f", [1, 2, 3]), 11)
+        self.assertEqual(failures(src, "g"), [])
+        self.assertEqual(yorcert_vcs(src).returncode, 0)
+
     def test_shadowing_a_visible_name_is_still_an_error(self):
         for src in ("fn h() -> int { let t = 1; if t > 0 { let t = 2; } return t; }",
                     "fn h() -> int { let t = 1; let t = 2; return t; }",

@@ -1,0 +1,176 @@
+struct R { at: int, num: int, code: int, syn: bool }
+
+fn oob(v: int) -> bool {
+  return v > 9223372036854775807 || v < 0 - 9223372036854775807 - 1;
+}
+
+fn fdiv(a: int, b: int) -> int {
+  if b < 0 { return fdiv(0 - a, 0 - b); }
+  if a >= 0 { return a / b; }
+  return 0 - ((0 - a + b - 1) / b);
+}
+
+fn bad(p: int) -> R {
+  return R { at: p, num: 0, code: 0, syn: true };
+}
+
+fn chk(v: int) -> R {
+  if oob(v) { return R { at: 0, num: 0, code: 3, syn: false }; }
+  return R { at: 0, num: v, code: 0, syn: false };
+}
+
+fn apply_op(op: int, a: int, b: int) -> R {
+  if op == '+' { return chk(a + b); }
+  if op == '-' { return chk(a - b); }
+  if op == '*' { return chk(a * b); }
+  if b == 0 { return R { at: 0, num: 0, code: 2, syn: false }; }
+  if op == '/' { return chk(fdiv(a, b)); }
+  return chk(a - b * fdiv(a, b));
+}
+
+fn is_add(tk: [int], p: int) -> bool {
+  if p >= len(tk) { return false; }
+  return tk[p] == '+' || tk[p] == '-';
+}
+
+fn is_mul(tk: [int], p: int) -> bool {
+  if p >= len(tk) { return false; }
+  return tk[p] == '*' || tk[p] == '/' || tk[p] == '%';
+}
+
+fn p_primary(tk: [int], tv: [int], p: int) -> R {
+  if p >= len(tk) { return bad(p); }
+  if tk[p] == 0 {
+    if oob(tv[p]) { return R { at: p + 1, num: 0, code: 3, syn: false }; }
+    return R { at: p + 1, num: tv[p], code: 0, syn: false };
+  }
+  if tk[p] == '(' {
+    let r: R = p_expr(tk, tv, p + 1);
+    if r.syn { return r; }
+    if r.at >= len(tk) { return bad(r.at); }
+    if tk[r.at] != ')' { return bad(r.at); }
+    return R { at: r.at + 1, num: r.num, code: r.code, syn: false };
+  }
+  return bad(p);
+}
+
+fn p_unary(tk: [int], tv: [int], p: int) -> R {
+  if p < len(tk) {
+    if tk[p] == '-' {
+      let r: R = p_unary(tk, tv, p + 1);
+      if r.syn { return r; }
+      if r.code != 0 { return r; }
+      let v: int = 0 - r.num;
+      if oob(v) { return R { at: r.at, num: 0, code: 3, syn: false }; }
+      return R { at: r.at, num: v, code: 0, syn: false };
+    }
+  }
+  return p_primary(tk, tv, p);
+}
+
+fn p_term(tk: [int], tv: [int], p: int) -> R {
+  let l: R = p_unary(tk, tv, p);
+  if l.syn { return l; }
+  let q: int = l.at;
+  let v: int = l.num;
+  let e: int = l.code;
+  let r: R = l;
+  let x: R = l;
+  let op: int = 0;
+  while is_mul(tk, q) {
+    op = tk[q];
+    r = p_unary(tk, tv, q + 1);
+    if r.syn { return r; }
+    q = r.at;
+    if e == 0 {
+      if r.code != 0 {
+        e = r.code;
+        v = 0;
+      } else {
+        x = apply_op(op, v, r.num);
+        e = x.code;
+        v = x.num;
+      }
+    }
+  }
+  return R { at: q, num: v, code: e, syn: false };
+}
+
+fn p_expr(tk: [int], tv: [int], p: int) -> R {
+  let l: R = p_term(tk, tv, p);
+  if l.syn { return l; }
+  let q: int = l.at;
+  let v: int = l.num;
+  let e: int = l.code;
+  let r: R = l;
+  let x: R = l;
+  let op: int = 0;
+  while is_add(tk, q) {
+    op = tk[q];
+    r = p_term(tk, tv, q + 1);
+    if r.syn { return r; }
+    q = r.at;
+    if e == 0 {
+      if r.code != 0 {
+        e = r.code;
+        v = 0;
+      } else {
+        x = apply_op(op, v, r.num);
+        e = x.code;
+        v = x.num;
+      }
+    }
+  }
+  return R { at: q, num: v, code: e, syn: false };
+}
+
+fn is_dig(s: [int], i: int) -> bool {
+  if i >= len(s) { return false; }
+  return '0' <= s[i] && s[i] <= '9';
+}
+
+fn eval_expr(s: [int]) -> [int]
+  requires len(s) <= 120
+  requires forall k in 0..len(s): 0 <= s[k] && s[k] <= 127
+{
+  let n: int = len(s);
+  let tk0: [int] = [0; n];
+  let tv0: [int] = [0; n];
+  let m: int = 0;
+  let i: int = 0;
+  let c: int = 0;
+  let v: int = 0;
+  while i < n {
+    c = s[i];
+    if c == ' ' {
+      i = i + 1;
+    } else if is_dig(s, i) {
+      v = 0;
+      while is_dig(s, i) {
+        v = v * 10 + (s[i] - '0');
+        i = i + 1;
+      }
+      tk0[m] = 0;
+      tv0[m] = v;
+      m = m + 1;
+    } else if c == '+' || c == '-' || c == '*' || c == '/' || c == '%' || c == '(' || c == ')' {
+      tk0[m] = c;
+      m = m + 1;
+      i = i + 1;
+    } else {
+      return [1, 0];
+    }
+  }
+  if m == 0 { return [1, 0]; }
+  let tk: [int] = [0; m];
+  let tv: [int] = [0; m];
+  for j in 0..m {
+    tk[j] = tk0[j];
+    tv[j] = tv0[j];
+  }
+  let r: R = p_expr(tk, tv, 0);
+  if r.syn { return [1, 0]; }
+  if r.at != m { return [1, 0]; }
+  if r.code != 0 { return [r.code, 0]; }
+  return [0, r.num];
+}

@@ -30,7 +30,8 @@ differences that cost time:
 - Parameters are read-only (`let b = a;` makes a mutable copy). Arrays and
   records are values; passing one to a function does not copy it.
 - Recursion is fine to 10,000 nested calls, so a recursive-descent parser or
-  tree walk can stay recursive.
+  tree walk can stay recursive. `call` and `run` allow 50,000,000 steps per
+  input: write the plain version first and don't tune for step counts.
 - Copy each input limit of the spec into a `requires` line (see "Writing a
   function from a spec"): it costs one line and turns a bad call into a loud
   error.

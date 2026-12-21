@@ -1,0 +1,9 @@
+{"t": 1797836973.2, "secs": 0.73, "argv": ["call", "x03.yor", "eval_expr", "--cases", "-", "--failures-only"], "exit": 0}
+{"t": 1797836973.97, "secs": 0.18, "argv": ["call", "x05.yor", "b64", "--cases", "-", "--failures-only"], "exit": 0}
+{"t": 1797836974.19, "secs": 0.14, "argv": ["call", "x11.yor", "bowling", "--cases", "-", "--failures-only"], "exit": 0}
+{"t": 1797836974.37, "secs": 0.17, "argv": ["call", "x14.yor", "lru", "--cases", "-", "--failures-only"], "exit": 0}
+{"t": 1797836983.73, "secs": 0.24, "argv": ["call", "x03.yor", "eval_expr", "--cases", "-", "--failures-only"], "exit": 1}
+{"t": 1797836984.02, "secs": 0.19, "argv": ["call", "x05.yor", "b64", "--cases", "-", "--failures-only"], "exit": 0}
+{"t": 1797836984.27, "secs": 0.16, "argv": ["call", "x11.yor", "bowling", "--cases", "-", "--failures-only"], "exit": 0}
+{"t": 1797836984.48, "secs": 0.18, "argv": ["call", "x14.yor", "lru", "--cases", "-", "--failures-only"], "exit": 0}
+{"t": 1797836984.71, "secs": 0.07, "argv": ["call", "x14.yor", "lru", "--cases", "-"], "exit": 0}

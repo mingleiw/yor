@@ -1,0 +1,442 @@
+struct Tree {
+  perr: int,
+  kind: [int],
+  val: [int],
+  ks: [int],
+  kc: [int],
+  kids: [int],
+  forms: [int]
+}
+
+struct St {
+  err: int,
+  calls: int,
+  out: [int],
+  fpar: [int],
+  fstart: [int],
+  fcnt: [int],
+  bsym: [int],
+  bk: [int],
+  bv: [int],
+  cpl: [int],
+  cpo: [int],
+  cbody: [int],
+  cenv: [int],
+  gk: {int: int},
+  gv: {int: int},
+  lset: {int},
+  rk: int,
+  rv: int
+}
+
+fn issep(c: int) -> bool {
+  return c == 10 || c == 32 || c == ';' || c == '(' || c == ')';
+}
+
+fn symchar(c: int) -> bool {
+  return ('a' <= c && c <= 'z') || ('0' <= c && c <= '9') || c == '+' || c == '-' || c == '*' || c == '/' || c == '<' || c == '>' || c == '=' || c == '?' || c == '!' || c == '_';
+}
+
+fn sameseg(a: [int], s: int, e: int, b: [int]) -> bool {
+  if len(b) != e - s { return false; }
+  let ok = true;
+  for j in 0..len(b) {
+    if a[s + j] != b[j] { ok = false; }
+  }
+  return ok;
+}
+
+fn prefix(a: [int], n: int) -> [int] {
+  let r: [int] = [];
+  for j in 0..n { r = push(r, a[j]); }
+  return r;
+}
+
+fn parse(src: [int]) -> Tree {
+  let n = len(src);
+  let kind: [int] = [];
+  let val: [int] = [];
+  let ks: [int] = [];
+  let kc: [int] = [];
+  let kids: [int] = [];
+  let syms: [[int]] = ["define", "lambda", "if", "let", "begin", "+", "-", "*", "/", "mod", "<", "=", "print"];
+  let pending: [int] = [];
+  let bases: [int] = [];
+  let err = -1;
+  let i = 0;
+  while i < n && err < 0 {
+    let c = src[i];
+    if c == 10 || c == 32 {
+      i = i + 1;
+    } else if c == ';' {
+      while i < n && src[i] != 10 { i = i + 1; }
+    } else if c == '(' {
+      bases = push(bases, len(pending));
+      i = i + 1;
+    } else if c == ')' {
+      if len(bases) == 0 {
+        err = i;
+      } else {
+        let b = bases[len(bases) - 1];
+        bases = prefix(bases, len(bases) - 1);
+        let id = len(kind);
+        kind = push(kind, 2);
+        val = push(val, 0);
+        ks = push(ks, len(kids));
+        kc = push(kc, len(pending) - b);
+        for j in b..len(pending) { kids = push(kids, pending[j]); }
+        pending = prefix(pending, b);
+        pending = push(pending, id);
+        i = i + 1;
+      }
+    } else {
+      let s = i;
+      while i < n && !issep(src[i]) { i = i + 1; }
+      let ds = s;
+      if src[s] == '-' { ds = s + 1; }
+      let alld = ds < i;
+      let v = 0;
+      for q1 in ds..i {
+        if src[q1] < '0' || src[q1] > '9' { alld = false; } else { v = v * 10 + (src[q1] - '0'); }
+      }
+      if alld {
+        if src[s] == '-' { v = 0 - v; }
+        if v < -1000000000000 || v > 1000000000000 {
+          err = s;
+        } else {
+          kind = push(kind, 0);
+          val = push(val, v);
+          ks = push(ks, 0);
+          kc = push(kc, 0);
+          pending = push(pending, len(kind) - 1);
+        }
+      } else {
+        let good = true;
+        for q2 in s..i {
+          if !symchar(src[q2]) { good = false; }
+        }
+        if !good {
+          err = s;
+        } else {
+          let sid = -1;
+          for q3 in 0..len(syms) {
+            if sid < 0 && sameseg(src, s, i, syms[q3]) { sid = q3; }
+          }
+          if sid < 0 {
+            sid = len(syms);
+            let tok: [int] = [];
+            for q4 in s..i { tok = push(tok, src[q4]); }
+            syms = push(syms, tok);
+          }
+          kind = push(kind, 1);
+          val = push(val, sid);
+          ks = push(ks, 0);
+          kc = push(kc, 0);
+          pending = push(pending, len(kind) - 1);
+        }
+      }
+    }
+  }
+  if err < 0 && len(bases) > 0 { err = n; }
+  return Tree { perr: err, kind: kind, val: val, ks: ks, kc: kc, kids: kids, forms: pending };
+}
+
+fn lookup(s0: St, sym: int, env: int) -> St {
+  let s = s0;
+  let e = if sym in s.lset then env else -1;
+  let found = false;
+  while e >= 0 && !found {
+    let j = s.fstart[e];
+    let end = j + s.fcnt[e];
+    while j < end && !found {
+      if s.bsym[j] == sym {
+        found = true;
+        s.rk = s.bk[j];
+        s.rv = s.bv[j];
+      }
+      j = j + 1;
+    }
+    if !found { e = s.fpar[e]; }
+  }
+  if !found {
+    if sym in s.gk {
+      found = true;
+      s.rk = s.gk[sym];
+      s.rv = s.gv[sym];
+    }
+  }
+  if !found { s.err = 1; }
+  return s;
+}
+
+fn setglobal(s0: St, sym: int, k: int, v: int) -> St {
+  let s = s0;
+  let gk = s.gk;
+  let gv = s.gv;
+  gk[sym] = k;
+  gv[sym] = v;
+  s.gk = gk;
+  s.gv = gv;
+  return s;
+}
+
+fn namesok(t: Tree, l: int, from: int) -> bool {
+  let ok = true;
+  let b = t.ks[l];
+  let c = t.kc[l];
+  for j in from..c {
+    let x = t.kids[b + j];
+    if t.kind[x] != 1 || t.val[x] <= 4 {
+      ok = false;
+    } else {
+      for q in from..j {
+        let y = t.kids[b + q];
+        if t.kind[y] == 1 && t.val[y] == t.val[x] { ok = false; }
+      }
+    }
+  }
+  return ok;
+}
+
+fn mkclo(s0: St, pl: int, po: int, body: int, env: int) -> St {
+  let s = s0;
+  s.rk = 2;
+  s.rv = len(s.cpl);
+  s.cpl = push(s.cpl, pl);
+  s.cpo = push(s.cpo, po);
+  s.cbody = push(s.cbody, body);
+  s.cenv = push(s.cenv, env);
+  return s;
+}
+
+fn pushframe(s0: St, parent: int, names: [int], vk: [int], vv: [int]) -> St {
+  let s = s0;
+  s.fpar = push(s.fpar, parent);
+  s.fstart = push(s.fstart, len(s.bsym));
+  s.fcnt = push(s.fcnt, len(names));
+  for j in 0..len(names) {
+    s.bsym = push(s.bsym, names[j]);
+    s.lset = add(s.lset, names[j]);
+    s.bk = push(s.bk, vk[j]);
+    s.bv = push(s.bv, vv[j]);
+  }
+  return s;
+}
+
+fn tdiv(x: int, y: int) -> int {
+  let ax = if x < 0 then 0 - x else x;
+  let ay = if y < 0 then 0 - y else y;
+  let q = ax / ay;
+  if (x < 0 && y > 0) || (x > 0 && y < 0) { return 0 - q; }
+  return q;
+}
+
+fn builtin(s0: St, b: int, ak: [int], av: [int]) -> St {
+  let s = s0;
+  let na = len(ak);
+  let okar = if b == 1 then (na == 1 || na == 2) else if b == 7 then na == 1 else na == 2;
+  if !okar { s.err = 3; return s; }
+  for j in 0..na {
+    if ak[j] != 0 { s.err = 2; }
+  }
+  if s.err != 0 { return s; }
+  let x = av[0];
+  let r = 0;
+  if b == 7 {
+    if len(s.out) >= 30 { s.err = 9; return s; }
+    s.out = push(s.out, x);
+    s.rk = 0;
+    s.rv = x;
+    return s;
+  }
+  if b == 1 && na == 1 {
+    r = 0 - x;
+  } else {
+    let y = av[1];
+    if b == 0 {
+      r = x + y;
+    } else if b == 1 {
+      r = x - y;
+    } else if b == 2 {
+      r = x * y;
+    } else if b == 3 {
+      if y == 0 { s.err = 4; return s; }
+      r = tdiv(x, y);
+    } else if b == 4 {
+      if y == 0 { s.err = 4; return s; }
+      r = x - y * tdiv(x, y);
+    } else if b == 5 {
+      r = if x < y then 1 else 0;
+    } else {
+      r = if x == y then 1 else 0;
+    }
+  }
+  if r < -9223372036854775807 - 1 || r > 9223372036854775807 { s.err = 5; return s; }
+  s.rk = 0;
+  s.rv = r;
+  return s;
+}
+
+fn ev(t: Tree, s0: St, node: int, env: int, depth: int, top: bool) -> St {
+  let s = s0;
+  let k = t.kind[node];
+  if k == 0 {
+    s.rk = 0;
+    s.rv = t.val[node];
+    return s;
+  }
+  if k == 1 {
+    if t.val[node] <= 4 { s.err = 6; return s; }
+    return lookup(s, t.val[node], env);
+  }
+  if t.kc[node] == 0 { s.err = 6; return s; }
+  let h = t.kids[t.ks[node]];
+  if t.kind[h] == 1 && t.val[h] <= 4 {
+    return special(t, s, node, env, depth, top, t.val[h]);
+  }
+  return evcall(t, s, node, env, depth);
+}
+
+fn special(t: Tree, s0: St, node: int, env: int, depth: int, top: bool, kw: int) -> St {
+  let s = s0;
+  let b = t.ks[node];
+  let c = t.kc[node];
+  if kw == 0 {
+    if !top || c != 3 { s.err = 6; return s; }
+    let a = t.kids[b + 1];
+    if t.kind[a] == 1 {
+      if t.val[a] <= 4 { s.err = 6; return s; }
+      s = ev(t, s, t.kids[b + 2], env, depth, false);
+      if s.err != 0 { return s; }
+      return setglobal(s, t.val[a], s.rk, s.rv);
+    }
+    if t.kind[a] == 2 && t.kc[a] >= 1 {
+      let nm = t.kids[t.ks[a]];
+      if t.kind[nm] == 1 && t.val[nm] > 4 && namesok(t, a, 1) {
+        s = mkclo(s, a, 1, t.kids[b + 2], env);
+        return setglobal(s, t.val[nm], 2, s.rv);
+      }
+    }
+    s.err = 6;
+    return s;
+  }
+  if kw == 1 {
+    if c != 3 { s.err = 6; return s; }
+    let p = t.kids[b + 1];
+    if t.kind[p] != 2 { s.err = 6; return s; }
+    if !namesok(t, p, 0) { s.err = 6; return s; }
+    return mkclo(s, p, 0, t.kids[b + 2], env);
+  }
+  if kw == 2 {
+    if c != 4 { s.err = 6; return s; }
+    s = ev(t, s, t.kids[b + 1], env, depth, false);
+    if s.err != 0 { return s; }
+    if s.rk != 0 { s.err = 2; return s; }
+    if s.rv != 0 { return ev(t, s, t.kids[b + 2], env, depth, false); }
+    return ev(t, s, t.kids[b + 3], env, depth, false);
+  }
+  if kw == 3 {
+    if c != 3 { s.err = 6; return s; }
+    let bl = t.kids[b + 1];
+    if t.kind[bl] != 2 { s.err = 6; return s; }
+    let bb = t.ks[bl];
+    let bc = t.kc[bl];
+    let ok = true;
+    let names: [int] = [];
+    for j in 0..bc {
+      let x = t.kids[bb + j];
+      if t.kind[x] != 2 || t.kc[x] != 2 {
+        ok = false;
+      } else {
+        let nm2 = t.kids[t.ks[x]];
+        if t.kind[nm2] != 1 || t.val[nm2] <= 4 {
+          ok = false;
+        } else {
+          for q in 0..len(names) {
+            if names[q] == t.val[nm2] { ok = false; }
+          }
+          names = push(names, t.val[nm2]);
+        }
+      }
+    }
+    if !ok { s.err = 6; return s; }
+    let vk: [int] = [];
+    let vv: [int] = [];
+    for j2 in 0..bc {
+      if s.err == 0 {
+        let x2 = t.kids[bb + j2];
+        s = ev(t, s, t.kids[t.ks[x2] + 1], env, depth, false);
+        if s.err == 0 {
+          vk = push(vk, s.rk);
+          vv = push(vv, s.rv);
+        }
+      }
+    }
+    if s.err != 0 { return s; }
+    let fid = len(s.fpar);
+    s = pushframe(s, env, names, vk, vv);
+    return ev(t, s, t.kids[b + 2], fid, depth, false);
+  }
+  if c < 2 { s.err = 6; return s; }
+  for j3 in 1..c {
+    if s.err == 0 { s = ev(t, s, t.kids[b + j3], env, depth, false); }
+  }
+  return s;
+}
+
+fn evcall(t: Tree, s0: St, node: int, env: int, depth: int) -> St {
+  let s = s0;
+  let b = t.ks[node];
+  let c = t.kc[node];
+  s = ev(t, s, t.kids[b], env, depth, false);
+  if s.err != 0 { return s; }
+  let fk = s.rk;
+  let fv = s.rv;
+  let ak: [int] = [];
+  let av: [int] = [];
+  for j in 1..c {
+    if s.err == 0 {
+      s = ev(t, s, t.kids[b + j], env, depth, false);
+      if s.err == 0 {
+        ak = push(ak, s.rk);
+        av = push(av, s.rv);
+      }
+    }
+  }
+  if s.err != 0 { return s; }
+  if fk == 0 { s.err = 2; return s; }
+  if fk == 1 { return builtin(s, fv, ak, av); }
+  let pl = s.cpl[fv];
+  let po = s.cpo[fv];
+  let np = t.kc[pl] - po;
+  if np != len(ak) { s.err = 3; return s; }
+  if depth >= 100 { s.err = 7; return s; }
+  if s.calls >= 2000 { s.err = 8; return s; }
+  s.calls = s.calls + 1;
+  let names: [int] = [];
+  for j2 in 0..np { names = push(names, t.val[t.kids[t.ks[pl] + po + j2]]); }
+  let fid = len(s.fpar);
+  let cenv = s.cenv[fv];
+  let body = s.cbody[fv];
+  s = pushframe(s, cenv, names, ak, av);
+  return ev(t, s, body, fid, depth + 1, false);
+}
+
+fn lisp_eval(src: [int]) -> [int]
+  requires len(src) <= 300
+  requires forall i in 0..len(src): src[i] == 10 || (32 <= src[i] && src[i] <= 126)
+{
+  let t = parse(src);
+  if t.perr >= 0 { return [-1, t.perr]; }
+  let gk: {int: int} = {5: 1, 6: 1, 7: 1, 8: 1, 9: 1, 10: 1, 11: 1, 12: 1};
+  let gv: {int: int} = {5: 0, 6: 1, 7: 2, 8: 3, 9: 4, 10: 5, 11: 6, 12: 7};
+  let s = St { err: 0, calls: 0, out: [], fpar: [], fstart: [], fcnt: [], bsym: [], bk: [], bv: [], cpl: [], cpo: [], cbody: [], cenv: [], gk: gk, gv: gv, lset: {}, rk: 0, rv: 0 };
+  let i = 0;
+  while i < len(t.forms) && s.err == 0 {
+    s = ev(t, s, t.forms[i], -1, 0, true);
+    i = i + 1;
+  }
+  let r: [int] = [s.err];
+  for j in 0..len(s.out) { r = push(r, s.out[j]); }
+  return r;
+}

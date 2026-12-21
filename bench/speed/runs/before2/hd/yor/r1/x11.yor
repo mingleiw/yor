@@ -1,0 +1,60 @@
+fn at(a: [int], i: int) -> int {
+  if i >= 0 && i < len(a) { return a[i]; }
+  return -1;
+}
+
+fn okr(x: int) -> bool { return 0 <= x && x <= 10; }
+
+fn bowling(rolls: [int]) -> int
+  requires len(rolls) <= 25
+  requires forall k in 0..len(rolls): -1 <= rolls[k] && rolls[k] <= 11
+{
+  let i: int = 0;
+  let score: int = 0;
+  let ok: bool = true;
+  let f: int = 0;
+  let r1: int = 0;
+  let r2: int = 0;
+  while f < 9 && ok {
+    r1 = at(rolls, i);
+    if !okr(r1) {
+      ok = false;
+    } else if r1 == 10 {
+      score = score + 10 + at(rolls, i + 1) + at(rolls, i + 2);
+      i = i + 1;
+    } else {
+      r2 = at(rolls, i + 1);
+      if !okr(r2) || r1 + r2 > 10 {
+        ok = false;
+      } else {
+        score = score + r1 + r2;
+        if r1 + r2 == 10 { score = score + at(rolls, i + 2); }
+        i = i + 2;
+      }
+    }
+    f = f + 1;
+  }
+  if !ok { return -1; }
+  let a: int = at(rolls, i);
+  let b: int = at(rolls, i + 1);
+  let c: int = at(rolls, i + 2);
+  if !okr(a) || !okr(b) { return -1; }
+  let used: int = 0;
+  if a == 10 {
+    if !okr(c) { return -1; }
+    if b != 10 && b + c > 10 { return -1; }
+    score = score + a + b + c;
+    used = 3;
+  } else if a + b == 10 {
+    if !okr(c) { return -1; }
+    score = score + 10 + c;
+    used = 3;
+  } else if a + b < 10 {
+    score = score + a + b;
+    used = 2;
+  } else {
+    return -1;
+  }
+  if i + used != len(rolls) { return -1; }
+  return score;
+}

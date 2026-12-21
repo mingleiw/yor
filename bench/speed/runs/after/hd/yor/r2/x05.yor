@@ -1,0 +1,45 @@
+fn dv(c: int) -> int {
+  if 'A' <= c && c <= 'Z' { return c - 'A'; }
+  if 'a' <= c && c <= 'z' { return c - 'a' + 26; }
+  if '0' <= c && c <= '9' { return c - '0' + 52; }
+  if c == '+' { return 62; }
+  if c == '/' { return 63; }
+  return -1;
+}
+
+fn b64(s: [int]) -> [int]
+  requires len(s) <= 40
+  requires forall j in 0..len(s): 0 <= s[j] && s[j] <= 127
+{
+  let n = len(s);
+  if n % 4 != 0 { return [-1]; }
+  let out: [int] = [];
+  let g = 0;
+  while g < n {
+    let a = dv(s[g]);
+    let b = dv(s[g + 1]);
+    let c = dv(s[g + 2]);
+    let d = dv(s[g + 3]);
+    let last = g + 4 == n;
+    if a < 0 || b < 0 { return [-1]; }
+    if c >= 0 && d >= 0 {
+      let x = a * 262144 + b * 4096 + c * 64 + d;
+      out = push(out, x / 65536);
+      out = push(out, (x / 256) % 256);
+      out = push(out, x % 256);
+    } else if last && c >= 0 && s[g + 3] == '=' {
+      if c % 4 != 0 { return [-1]; }
+      let y = a * 262144 + b * 4096 + c * 64;
+      out = push(out, y / 65536);
+      out = push(out, (y / 256) % 256);
+    } else if last && s[g + 2] == '=' && s[g + 3] == '=' {
+      if b % 16 != 0 { return [-1]; }
+      let z = a * 262144 + b * 4096;
+      out = push(out, z / 65536);
+    } else {
+      return [-1];
+    }
+    g = g + 4;
+  }
+  return out;
+}

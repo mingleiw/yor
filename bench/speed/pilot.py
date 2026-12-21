@@ -117,7 +117,7 @@ def score(root, batch):
     setname, ids, budget = BATCHES[batch]
     out = {}
     bdir = os.path.join(root, batch)
-    for arm in sorted(os.listdir(bdir)):
+    for arm in sorted(x for x in os.listdir(bdir) if os.path.isdir(os.path.join(bdir, x))):
         for run in sorted(os.listdir(os.path.join(bdir, arm))):
             d = os.path.join(bdir, arm, run)
             res = harness.score(setname, arm, d)

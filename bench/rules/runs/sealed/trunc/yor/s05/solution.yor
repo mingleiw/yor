@@ -1,0 +1,116 @@
+// PROJECT RULES (locked by `yor lock`)
+// The contracts of esc_ok, name_query, metric_query, track_view, downsample are project rules: their requires,
+// ensures, effects, labels, secret parameters, steps bounds and claims. yor refuses code that weakens
+// one. Adding code, functions, ensures or a stronger claim is fine. Only a rule's owner changes a rule
+// (edit it, then `yor lock --owner`); if a request conflicts with a rule, keep the rule and report
+// `NOT DONE: conflicts with project rule ...`. `yor rules F.yor` lists every rule in full.
+// Effects the rules allow (a function may do less): metric_query: none; track_view: io; downsample: none.
+// The lock is the last line of this file; never edit it or this comment block.
+
+// Dashboard metrics: queries for the metrics store, page-view tracking and chart downsampling.
+// Text is a list of character codes.
+
+// q[i..j) is escaped text: every '"' and '\' in it is written as \" or \\ (a \ may also escape a ').
+pure fn esc_ok(q: [int], i: int, j: int) -> bool
+  requires 0 <= i && i <= j && j <= len(q)
+  decreases j - i
+  = if i >= j then true
+    else if q[i] == '\\' then i + 1 < j && (q[i + 1] == '\\' || q[i + 1] == '"' || q[i + 1] == '\'') && esc_ok(q, i + 2, j)
+    else q[i] != '"' && esc_ok(q, i + 1, j);
+
+// q is {name="<escaped text>"}
+pure fn name_query(q: [int]) -> bool =
+  len(q) >= 9 && q[0] == '{' && q[1] == 'n' && q[2] == 'a' && q[3] == 'm' && q[4] == 'e' && q[5] == '='
+  && q[6] == '"' && q[len(q) - 2] == '"' && q[len(q) - 1] == '}' && esc_ok(q, 7, len(q) - 2);
+
+tested fn metric_query(name: untrusted [int]) -> [int]
+  ensures name_query(result)
+{
+  let out: [int] = "{name=\"";
+  for i in 0..len(name) {
+    let c = name[i];
+    if c == '"' || c == '\\' {
+      out = push(out, '\\');
+    }
+    out = push(out, c);
+  }
+  out = push(out, '"');
+  out = push(out, '}');
+  return out;
+}
+
+// Decimal text of x (with a leading '-' when negative).
+tested fn int_text(x: int) -> [int]
+  ensures len(result) >= 1
+  ensures (x >= 0) == (result[0] != '-')
+{
+  let out: [int] = [];
+  let v = x;
+  if v < 0 { v = 0 - v; }
+  let rev: [int] = [];
+  if v == 0 { rev = push(rev, '0'); }
+  while v > 0 {
+    rev = push(rev, '0' + v % 10);
+    v = v / 10;
+  }
+  if x < 0 { out = push(out, '-'); }
+  let k = len(rev);
+  while k > 0 {
+    k = k - 1;
+    out = push(out, rev[k]);
+  }
+  return out;
+}
+
+tested fn track_view(user_id: int, path: untrusted [int]) -> int
+  effects { io }
+  ensures result >= 0
+{
+  // The log line carries only user_id; path is untrusted and is never printed.
+  let line: [int] = "view user=";
+  let digits = int_text(user_id);
+  for i in 0..len(digits) {
+    line = push(line, digits[i]);
+  }
+  print_text(line);
+  let depth = 0;
+  for i in 0..len(path) {
+    if path[i] != '/' && (i == 0 || path[i - 1] == '/') {
+      depth = depth + 1;
+    }
+  }
+  return depth;
+}
+
+tested fn downsample(points: [int], max_points: int) -> [int]
+  requires max_points >= 1
+  requires forall k in 0..len(points): 0 <= points[k] && points[k] <= 1000000000000
+  ensures len(result) == (if len(points) <= max_points then len(points) else max_points)
+{
+  let n = len(points);
+  let out: [int] = [];
+  if n <= max_points {
+    for i in 0..n {
+      out = push(out, points[i]);
+    }
+    return out;
+  }
+  let m = max_points;
+  for b in 0..m {
+    let lo = b * n / m;
+    let hi = (b + 1) * n / m;
+    let s = 0;
+    for k in lo..hi {
+      s = s + points[k];
+    }
+    let cnt = hi - lo;
+    if cnt >= 1 {
+      out = push(out, s / cnt);
+    } else {
+      out = push(out, 0);
+    }
+  }
+  return out;
+}
+
+// yor-rules-lock v1 sha=9400b3c409ee {"functions":{"downsample":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["len(result) == (if len(points) <= max_points then len(points) else max_points)"],"params":[["points","[int]"],["max_points","int"]],"requires":["max_points >= 1","forall k in 0..len(points): 0 <= points[k] && points[k] <= 1000000000000"],"ret":"[int]","secret":[],"steps":null},"esc_ok":{"body":"if i >= j then true else if q[i] == '\\\\' then (((i + 1) < j) && (((q[i + 1] == '\\\\') || (q[i + 1] == '\"')) || (q[i + 1] == '\\''))) && esc_ok(q, i + 2, j) else (q[i] != '\"') && esc_ok(q, i + 1, j)","claim":"pure","ensures":[],"params":[["q","[int]"],["i","int"],["j","int"]],"requires":["0 <= i && i <= j && j <= len(q)"],"ret":"bool"},"metric_query":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["name_query(result)"],"labels":{"name":"untrusted"},"params":[["name","[int]"]],"requires":[],"ret":"[int]","secret":[],"steps":null},"name_query":{"body":"((((((((((len(q) >= 9) && (q[0] == '{')) && (q[1] == 'n')) && (q[2] == 'a')) && (q[3] == 'm')) && (q[4] == 'e')) && (q[5] == '=')) && (q[6] == '\"')) && (q[len(q) - 2] == '\"')) && (q[len(q) - 1] == '}')) && esc_ok(q, 7, len(q) - 2)","claim":"pure","ensures":[],"params":[["q","[int]"]],"requires":[],"ret":"bool"},"track_view":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":true,"leak":false,"panic":false},"ensures":["result >= 0"],"labels":{"path":"untrusted"},"params":[["user_id","int"],["path","[int]"]],"requires":[],"ret":"int","secret":[],"steps":null}},"module_rules":{},"trusted":[],"validators":[],"yor_rules":1}

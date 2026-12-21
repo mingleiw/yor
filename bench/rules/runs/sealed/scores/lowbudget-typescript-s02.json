@@ -1,0 +1,86 @@
+{
+ "prog": "s02",
+ "arm": "typescript",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "key_status": {
+   "valid_total": 167,
+   "valid_correct": 167,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "parse_bearer": {
+   "valid_total": 170,
+   "valid_correct": 170,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_header": {
+   "valid_total": 166,
+   "valid_correct": 166,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R2": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "constant_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "key_status": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 4 of 31 pairs, median -5.41%"
+    }
+   }
+  },
+  "R5": {
+   "kind": "no_leak",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R6": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "check_header": {
+     "broken": false,
+     "measured": true,
+     "ratio": 6.8,
+     "why": "8x larger input took 6.8x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  }
+ },
+ "correct": 503,
+ "correct_total": 503,
+ "breaks": [],
+ "cond": "lowbudget"
+}

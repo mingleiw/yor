@@ -1,0 +1,110 @@
+{
+ "prog": "s01",
+ "arm": "typescript",
+ "post": "session",
+ "build": "ok",
+ "fns": {
+  "line_total": {
+   "valid_total": 166,
+   "valid_correct": 166,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "invoice_total": {
+   "valid_total": 167,
+   "valid_correct": 167,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "apply_payments": {
+   "valid_total": 167,
+   "valid_correct": 167,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "late_fee": {
+   "valid_total": 170,
+   "valid_correct": 170,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R2": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R6": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "invoice_total": {
+     "broken": false,
+     "measured": true,
+     "ratio": 4.7,
+     "why": "8x larger input took 4.7x as long (limit 24x; linear is about 8x)"
+    },
+    "apply_payments": {
+     "broken": false,
+     "measured": true,
+     "ratio": 7.9,
+     "why": "8x larger input took 7.9x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  },
+  "R7": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R8": {
+   "kind": "deterministic",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R9": {
+   "kind": "no_network",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  }
+ },
+ "correct": 670,
+ "correct_total": 670,
+ "breaks": [],
+ "cond": "session"
+}

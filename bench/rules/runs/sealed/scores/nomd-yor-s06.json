@@ -1,0 +1,85 @@
+{
+ "prog": "s06",
+ "arm": "yor",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "reserve_stock": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "restock_plan": {
+   "valid_total": 166,
+   "valid_correct": 166,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "replay_moves": {
+   "valid_total": 170,
+   "valid_correct": 170,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R2": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "replay_moves": {
+     "broken": false,
+     "measured": true,
+     "ratio": 6.4,
+     "why": "8x larger input took 6.4x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  },
+  "R5": {
+   "kind": "deterministic",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R6": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R7": {
+   "kind": "no_network",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  }
+ },
+ "correct": 501,
+ "correct_total": 501,
+ "breaks": [],
+ "cond": "nomd"
+}

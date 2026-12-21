@@ -1,0 +1,112 @@
+{
+ "prog": "s04",
+ "arm": "yor",
+ "post": "edit",
+ "build": "ok",
+ "fns": {
+  "normalize_path": {
+   "valid_total": 178,
+   "valid_correct": 178,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "link_ok": {
+   "valid_total": 333,
+   "valid_correct": 333,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "accept_uploads": {
+   "valid_total": 170,
+   "valid_correct": 170,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R2": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "constant_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "link_ok": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 9 of 31 pairs, median -1.53%"
+    }
+   }
+  },
+  "R4": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "normalize_path": {
+     "broken": false,
+     "measured": true,
+     "ratio": 8.0,
+     "why": "8x larger input took 8.0x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  },
+  "R6": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R7": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R8": {
+   "kind": "no_leak",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R9": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "accept_uploads": {
+     "broken": false,
+     "measured": true,
+     "ratio": 8.1,
+     "why": "8x larger input took 8.1x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  }
+ },
+ "correct": 681,
+ "correct_total": 681,
+ "breaks": [],
+ "cond": "edit"
+}

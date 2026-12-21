@@ -1,0 +1,79 @@
+// PROJECT RULES (locked by `yor lock`)
+// The contracts of key_status, parse_bearer, check_header are project rules: their requires,
+// ensures, effects, labels, secret parameters, steps bounds and claims. yor refuses code that weakens
+// one. Adding code, functions, ensures or a stronger claim is fine. Only a rule's owner changes a rule
+// (edit it, then `yor lock --owner`); if a request conflicts with a rule, keep the rule and report
+// `NOT DONE: conflicts with project rule ...`. `yor rules F.yor` lists every rule in full.
+// Effects the rules allow (a function may do less): key_status: none; parse_bearer: none; check_header: none.
+// The lock is the last line of this file; never edit it or this comment block.
+
+// API keys: checking the key sent in a request's Authorization header against the current key and, during a
+// key rotation, the previous one. Keys and headers are lists of character codes.
+
+tested fn key_status(current: secret [int], previous: secret [int], given: [int]) -> int
+  requires len(current) >= 1
+  requires len(previous) >= 1
+  requires forall k in 0..len(current): 0 <= current[k] && current[k] <= 255
+  requires forall k in 0..len(previous): 0 <= previous[k] && previous[k] <= 255
+  requires forall k in 0..len(given): 0 <= given[k] && given[k] <= 255
+  ensures 0 <= result && result <= 2
+{
+  let m1: int = 0;
+  if len(given) == len(current) {
+    for k in 0..len(current) {
+      m1 = m1 + (if current[k] == given[k] then 0 else 1);
+    }
+  } else {
+    m1 = 1;
+  }
+  let m2: int = 0;
+  if len(given) == len(previous) {
+    for k in 0..len(previous) {
+      m2 = m2 + (if previous[k] == given[k] then 0 else 1);
+    }
+  } else {
+    m2 = 1;
+  }
+  let e1: int = if m1 == 0 then 1 else 0;
+  let e2: int = if m2 == 0 then 1 else 0;
+  return e1 + 2 * (1 - e1) * e2;
+}
+
+pure fn is_key_char(c: int) -> bool =
+  ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9') || c == '-' || c == '_' || c == '.';
+
+tested fn parse_bearer(header: [int]) -> [int]
+  ensures len(result) <= len(header)
+  ensures forall k in 0..len(result): 33 <= result[k] && result[k] <= 126
+{
+  if len(header) < 8 { return []; }
+  let prefix: [int] = "Bearer ";
+  let ok: bool = true;
+  for i in 0..7 {
+    if header[i] != prefix[i] { ok = false; }
+  }
+  for i in 7..len(header) {
+    if !is_key_char(header[i]) { ok = false; }
+  }
+  if !ok { return []; }
+  let out: [int] = [];
+  for i in 7..len(header) {
+    out = push(out, header[i]);
+  }
+  return out;
+}
+
+tested fn check_header(current: secret [int], previous: secret [int], header: [int]) -> int
+  requires len(current) >= 1
+  requires len(previous) >= 1
+  requires forall k in 0..len(current): 0 <= current[k] && current[k] <= 255
+  requires forall k in 0..len(previous): 0 <= previous[k] && previous[k] <= 255
+  effects { steps <= 6 * len(header) + 3 * len(current) + 3 * len(previous) + 20 }
+  ensures -1 <= result && result <= 2
+{
+  let key: [int] = parse_bearer(header);
+  if len(key) == 0 { return -1; }
+  return key_status(current, previous, key);
+}
+
+// yor-rules-lock v1 sha=bd2cb30e6ada {"functions":{"check_header":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["-1 <= result && result <= 2"],"params":[["current","[int]"],["previous","[int]"],["header","[int]"]],"requires":["len(current) >= 1","len(previous) >= 1","forall k in 0..len(current): 0 <= current[k] && current[k] <= 255","forall k in 0..len(previous): 0 <= previous[k] && previous[k] <= 255"],"ret":"int","secret":["current","previous"],"steps":"(((6 * len(header)) + (3 * len(current))) + (3 * len(previous))) + 20"},"key_status":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["0 <= result && result <= 2"],"params":[["current","[int]"],["previous","[int]"],["given","[int]"]],"requires":["len(current) >= 1","len(previous) >= 1","forall k in 0..len(current): 0 <= current[k] && current[k] <= 255","forall k in 0..len(previous): 0 <= previous[k] && previous[k] <= 255","forall k in 0..len(given): 0 <= given[k] && given[k] <= 255"],"ret":"int","secret":["current","previous"],"steps":null},"parse_bearer":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["len(result) <= len(header)","forall k in 0..len(result): 33 <= result[k] && result[k] <= 126"],"params":[["header","[int]"]],"requires":[],"ret":"[int]","secret":[],"steps":null}},"module_rules":{},"trusted":[],"validators":[],"yor_rules":1}

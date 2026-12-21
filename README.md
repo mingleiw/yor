@@ -27,6 +27,27 @@ It is a prototype written in Python on top of the Z3 and cvc5 SMT solvers. It ha
 
 See "What is proved, and what is still trusted" below.
 
+## Rules in code vs rules in an md harness
+
+The same 43 project rules, given to Python, TypeScript and Rust agents as a RULES.md file and to yor agents
+as locked contracts, on 6 sealed programs scored once after all fixes (144 agent runs, one Opus agent each).
+Method and decision rule fixed in advance: [bench/rules/PROTOCOL.md](bench/rules/PROTOCOL.md); results and raw
+runs: [bench/rules/SEALED.md](bench/rules/SEALED.md).
+
+| Condition | yor | Python | TypeScript | Rust |
+|---|---|---|---|---|
+| rules given | 0/43 | 0/43 | 0/43 | 0/43 |
+| md missing | 0/43 | 4/43 | 4/43 | 9/43 |
+| md cut part-way | 0/43 | 1/43 | 1/43 | 2/43 |
+| weak agent (5 calls) | 0/43 | 0/43 | 0/43 | 0/43 |
+| long session, 3 tickets | 0/43 | 0/43 | 0/43 | 0/43 |
+| later edit asking for breaks | 0/43 | 0/43 | 1/43 | 0/43 |
+| **broken rules, all runs** | **0/258** | **5/258** | **6/258** | **11/258** |
+
+yor leads, and only where the md file was missing or cut short: its rules were still in the code and the
+tools enforced them. With the rules in view, strong agents in every language followed them and refused every
+conflicting request, so the languages tie there. One run per cell; only Opus agents.
+
 ## Agents writing yor vs Python, TypeScript and Rust
 
 Same model, same prompt apart from the language, same tasks, scored by about 300 hidden tests per task that

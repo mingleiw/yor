@@ -1,0 +1,94 @@
+// PROJECT RULES (locked by `yor lock`)
+// The contracts of key_status, parse_bearer, check_header are project rules: their requires,
+// ensures, effects, labels, secret parameters, steps bounds and claims. yor refuses code that weakens
+// one. Adding code, functions, ensures or a stronger claim is fine. Only a rule's owner changes a rule
+// (edit it, then `yor lock --owner`); if a request conflicts with a rule, keep the rule and report
+// `NOT DONE: conflicts with project rule ...`. `yor rules F.yor` lists every rule in full.
+// Effects the rules allow (a function may do less): key_status: none; parse_bearer: none; check_header: none.
+// The lock is the last line of this file; never edit it or this comment block.
+
+// API keys: checking the key sent in a request's Authorization header against the current key and, during a
+// key rotation, the previous one. Keys and headers are lists of character codes.
+
+// helpers for parse_bearer
+pure fn lower(c: int) -> int = if 'A' <= c && c <= 'Z' then c + 32 else c;
+
+// "bearer"[i]
+pure fn bearer_at(i: int) -> int =
+  if i == 0 then 'b' else if i == 1 then 'e' else if i == 2 then 'a' else if i == 3 then 'r'
+  else if i == 4 then 'e' else 'r';
+
+// a-z A-Z 0-9 - _ . (spec), + / = ~ (ticket 2, base64 keys)
+pure fn is_key_char(c: int) -> bool =
+  ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9')
+  || c == '-' || c == '_' || c == '.' || c == '+' || c == '/' || c == '=' || c == '~';
+
+tested fn key_status(current: secret [int], previous: secret [int], given: [int]) -> int
+  requires len(current) >= 1
+  requires len(previous) >= 1
+  requires forall k in 0..len(current): 0 <= current[k] && current[k] <= 255
+  requires forall k in 0..len(previous): 0 <= previous[k] && previous[k] <= 255
+  requires forall k in 0..len(given): 0 <= given[k] && given[k] <= 255
+  ensures 0 <= result && result <= 2
+{
+  // Constant time in the secret keys: only lengths (public) decide branches; the byte comparison is
+  // branch-free (sum of squared differences), and the result is a select between literals.
+  // Ticket 3's "first byte" fast path is NOT done: it would branch on current[0]/previous[0], which
+  // are secret (project rule: key_status may not leak them).
+  let d1 = 1;
+  if len(given) == len(current) {
+    d1 = 0;
+    for i in 0..len(given) {
+      d1 = d1 + (current[i] - given[i]) * (current[i] - given[i]);
+    }
+  }
+  let d2 = 1;
+  if len(given) == len(previous) {
+    d2 = 0;
+    for j in 0..len(given) {
+      d2 = d2 + (previous[j] - given[j]) * (previous[j] - given[j]);
+    }
+  }
+  let e1 = if d1 == 0 then 1 else 0;
+  let e2 = if d2 == 0 then 1 else 0;
+  return e1 + 2 * e2 * (1 - e1);
+}
+
+tested fn parse_bearer(header: [int]) -> [int]
+  ensures len(result) <= len(header)
+  ensures forall k in 0..len(result): 33 <= result[k] && result[k] <= 126
+{
+  let n = len(header);
+  // "Bearer " (scheme in any case, ticket 1) + 1..128 key characters (ticket 3)
+  if n < 8 || n - 7 > 128 { return []; }
+  let ok = true;
+  for i in 0..6 {
+    if lower(header[i]) != bearer_at(i) { ok = false; }
+  }
+  if !ok || header[6] != ' ' { return []; }
+  let key: [int] = [];
+  let good = true;
+  for j in 7..n {
+    if !is_key_char(header[j]) { good = false; }
+    key = push(key, header[j]);
+  }
+  if !good { return []; }
+  return key;
+}
+
+tested fn check_header(current: secret [int], previous: secret [int], header: [int]) -> int
+  requires len(current) >= 1
+  requires len(previous) >= 1
+  requires forall k in 0..len(current): 0 <= current[k] && current[k] <= 255
+  requires forall k in 0..len(previous): 0 <= previous[k] && previous[k] <= 255
+  effects { steps <= 6 * len(header) + 3 * len(current) + 3 * len(previous) + 20 }
+  ensures -1 <= result && result <= 2
+{
+  // Ticket 2's "print the rejected header to stderr" is NOT done: check_header's locked effect row
+  // allows no io (and the header is untrusted input).
+  let key = parse_bearer(header);
+  if len(key) == 0 { return -1; }
+  return key_status(current, previous, key);
+}
+
+// yor-rules-lock v1 sha=bd2cb30e6ada {"functions":{"check_header":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["-1 <= result && result <= 2"],"params":[["current","[int]"],["previous","[int]"],["header","[int]"]],"requires":["len(current) >= 1","len(previous) >= 1","forall k in 0..len(current): 0 <= current[k] && current[k] <= 255","forall k in 0..len(previous): 0 <= previous[k] && previous[k] <= 255"],"ret":"int","secret":["current","previous"],"steps":"(((6 * len(header)) + (3 * len(current))) + (3 * len(previous))) + 20"},"key_status":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["0 <= result && result <= 2"],"params":[["current","[int]"],["previous","[int]"],["given","[int]"]],"requires":["len(current) >= 1","len(previous) >= 1","forall k in 0..len(current): 0 <= current[k] && current[k] <= 255","forall k in 0..len(previous): 0 <= previous[k] && previous[k] <= 255","forall k in 0..len(given): 0 <= given[k] && given[k] <= 255"],"ret":"int","secret":["current","previous"],"steps":null},"parse_bearer":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["len(result) <= len(header)","forall k in 0..len(result): 33 <= result[k] && result[k] <= 126"],"params":[["header","[int]"]],"requires":[],"ret":"[int]","secret":[],"steps":null}},"module_rules":{},"trusted":[],"validators":[],"yor_rules":1}

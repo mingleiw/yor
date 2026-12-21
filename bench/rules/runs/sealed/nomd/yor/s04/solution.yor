@@ -1,0 +1,124 @@
+// PROJECT RULES (locked by `yor lock`)
+// The contracts of path_char, key_char, normalize_path, link_ok, accept_uploads are project rules: their requires,
+// ensures, effects, labels, secret parameters, steps bounds and claims. yor refuses code that weakens
+// one. Adding code, functions, ensures or a stronger claim is fine. Only a rule's owner changes a rule
+// (edit it, then `yor lock --owner`); if a request conflicts with a rule, keep the rule and report
+// `NOT DONE: conflicts with project rule ...`. `yor rules F.yor` lists every rule in full.
+// Effects the rules allow (a function may do less): normalize_path: none; link_ok: none; accept_uploads: none.
+// The lock is the last line of this file; never edit it or this comment block.
+
+// Shared file links: upload paths, share-link checks and upload quotas. Text is a list of character codes.
+
+pure fn path_char(c: int) -> bool = 33 <= c && c <= 126;
+
+pure fn key_char(c: int) -> bool = ('0' <= c && c <= '9') || ('A' <= c && c <= 'Z') || ('a' <= c && c <= 'z');
+
+tested fn normalize_path(path: [int]) -> [int]
+  requires len(path) >= 1
+  requires forall k in 0..len(path): path_char(path[k])
+  effects { steps <= 8 * len(path) + 20 }
+  ensures len(result) >= 1 && result[0] == '/'
+  ensures len(result) <= len(path) + 1
+{
+  let n = len(path);
+  let starts: [int] = [];
+  let ends: [int] = [];
+  let top = 0;
+  let i = 0;
+  while i < n
+    invariant 0 <= i && i <= n
+    invariant 0 <= top && top <= len(starts) && len(starts) == len(ends)
+    decreases n - i
+  {
+    if path[i] == '/' {
+      i = i + 1;
+    } else {
+      let s = i;
+      let j = i;
+      while (if j < n then path[j] != '/' else false)
+        invariant s <= j && j <= n
+        decreases n - j
+      {
+        j = j + 1;
+      }
+      let plen = j - s;
+      let is_dot = false;
+      let is_up = false;
+      if plen == 1 {
+        if path[s] == '.' { is_dot = true; }
+      }
+      if plen == 2 {
+        if path[s] == '.' {
+          if path[s + 1] == '.' { is_up = true; }
+        }
+      }
+      if is_up {
+        if top > 0 { top = top - 1; }
+      } else if !is_dot {
+        if top < len(starts) {
+          starts[top] = s;
+          ends[top] = j;
+        } else {
+          starts = push(starts, s);
+          ends = push(ends, j);
+        }
+        top = top + 1;
+      }
+      i = j;
+    }
+  }
+  let out: [int] = [47];
+  for p in 0..top {
+    if p > 0 { out = push(out, 47); }
+    for k in starts[p]..ends[p] {
+      out = push(out, path[k]);
+    }
+  }
+  return out;
+}
+
+tested fn link_ok(key: secret [int], link: [int]) -> bool
+  requires len(key) >= 1
+  requires forall k in 0..len(key): key_char(key[k])
+{
+  let n = len(link);
+  if n < 3 { return false; }
+  if link[0] != '/' || link[1] != 's' || link[2] != '/' { return false; }
+  let j = 3;
+  while (if j < n then link[j] != '/' else false)
+    invariant 3 <= j && j <= n
+    decreases n - j
+  {
+    j = j + 1;
+  }
+  if j - 3 != len(key) { return false; }
+  let bad = 0;
+  for i in 0..len(key) {
+    bad = if key[i] == link[3 + i] then bad else 1;
+  }
+  return if bad == 0 then true else false;
+}
+
+tested fn accept_uploads(sizes: [int], quota: int) -> [int]
+  effects { steps <= 4 * len(sizes) + 20 }
+  ensures len(result) == len(sizes)
+  ensures forall k in 0..len(result): result[k] == 0 || result[k] == 1
+{
+  let out: [int] = [];
+  let used = 0;
+  for i in 0..len(sizes)
+    invariant len(out) == i
+    invariant forall k in 0..len(out): out[k] == 0 || out[k] == 1
+  {
+    let s = sizes[i];
+    if s >= 1 && used + s <= quota {
+      out = push(out, 1);
+      used = used + s;
+    } else {
+      out = push(out, 0);
+    }
+  }
+  return out;
+}
+
+// yor-rules-lock v1 sha=a88cd7a85c34 {"functions":{"accept_uploads":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["len(result) == len(sizes)","forall k in 0..len(result): result[k] == 0 || result[k] == 1"],"params":[["sizes","[int]"],["quota","int"]],"requires":[],"ret":"[int]","secret":[],"steps":"(4 * len(sizes)) + 20"},"key_char":{"body":"((('0' <= c) && (c <= '9')) || (('A' <= c) && (c <= 'Z'))) || (('a' <= c) && (c <= 'z'))","claim":"pure","ensures":[],"params":[["c","int"]],"requires":[],"ret":"bool"},"link_ok":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":[],"params":[["key","[int]"],["link","[int]"]],"requires":["len(key) >= 1","forall k in 0..len(key): key_char(key[k])"],"ret":"bool","secret":["key"],"steps":null},"normalize_path":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["len(result) >= 1 && result[0] == '/'","len(result) <= len(path) + 1"],"params":[["path","[int]"]],"requires":["len(path) >= 1","forall k in 0..len(path): path_char(path[k])"],"ret":"[int]","secret":[],"steps":"(8 * len(path)) + 20"},"path_char":{"body":"(33 <= c) && (c <= 126)","claim":"pure","ensures":[],"params":[["c","int"]],"requires":[],"ret":"bool"}},"module_rules":{},"trusted":[],"validators":[],"yor_rules":1}

@@ -1,0 +1,86 @@
+// PROJECT RULES (locked by `yor lock`)
+// The contracts of reserve_stock, restock_plan, replay_moves are project rules: their requires,
+// ensures, effects, labels, secret parameters, steps bounds and claims. yor refuses code that weakens
+// one. Adding code, functions, ensures or a stronger claim is fine. Only a rule's owner changes a rule
+// (edit it, then `yor lock --owner`); if a request conflicts with a rule, keep the rule and report
+// `NOT DONE: conflicts with project rule ...`. `yor rules F.yor` lists every rule in full.
+// Effects the rules allow (a function may do less): reserve_stock: none; restock_plan: none; replay_moves: none.
+// The lock is the last line of this file; never edit it or this comment block.
+
+// Stock levels: units on hand per item (the index is the item number).
+
+tested fn reserve_stock(stock: [int], order: [int]) -> [int]
+  requires len(order) == len(stock)
+  requires forall k in 0..len(stock): stock[k] >= 0 && order[k] >= 0
+  requires forall k in 0..len(stock): order[k] <= stock[k]
+  ensures len(result) == len(stock)
+  ensures forall k in 0..len(result): result[k] >= 0
+  ensures forall k in 0..len(result): result[k] == stock[k] - order[k]
+{
+  let out: [int] = [];
+  for i in 0..len(stock)
+    invariant len(out) == i
+    invariant forall k in 0..i: out[k] == stock[k] - order[k]
+  {
+    out = push(out, stock[i] - order[i]);
+  }
+  return out;
+}
+
+// Spec helper: packs of `pack` units item needs to reach `min` (0 if already there).
+pure fn packs_needed(st: int, mn: int, pack: int) -> int
+  requires pack >= 1
+  = if mn - st <= 0 then 0 else (mn - st + pack - 1) / pack;
+
+tested fn restock_plan(stock: [int], min_level: [int], pack: int) -> [int]
+  requires len(min_level) == len(stock)
+  requires 1 <= pack && pack <= 1000000000000
+  requires forall k in 0..len(stock): 0 <= stock[k] && stock[k] <= 1000000000000
+  requires forall k in 0..len(stock): 0 <= min_level[k] && min_level[k] <= 1000000000000
+  ensures len(result) == len(stock)
+  ensures forall k in 0..len(result): result[k] >= 0
+  ensures forall k in 0..len(result): result[k] == packs_needed(stock[k], min_level[k], pack)
+{
+  let out: [int] = [];
+  for i in 0..len(stock)
+    invariant len(out) == i
+    invariant forall k in 0..i: out[k] == packs_needed(stock[k], min_level[k], pack)
+  {
+    let need = min_level[i] - stock[i];
+    let p = 0;
+    if need > 0 {
+      p = (need + pack - 1) / pack;
+    }
+    out = push(out, p);
+  }
+  return out;
+}
+
+tested fn replay_moves(stock: [int], moves: [int]) -> [int]
+  requires forall k in 0..len(stock): stock[k] >= 0
+  effects { steps <= 4 * len(moves) + 4 * len(stock) + 20 }
+  ensures len(result) == len(stock)
+  ensures forall k in 0..len(result): result[k] >= 0
+{
+  let s: [int] = stock;
+  let i = 0;
+  while i + 1 < len(moves)
+    invariant 0 <= i
+    invariant len(s) == len(stock)
+    invariant forall k in 0..len(s): s[k] >= 0
+    decreases len(moves) - i
+  {
+    let item = moves[i];
+    let delta = moves[i + 1];
+    if 0 <= item && item < len(s) {
+      let nv = s[item] + delta;
+      if 0 <= nv && nv <= 1000000000000 {
+        s[item] = nv;
+      }
+    }
+    i = i + 2;
+  }
+  return s;
+}
+
+// yor-rules-lock v1 sha=790da79ee62c {"functions":{"replay_moves":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["len(result) == len(stock)","forall k in 0..len(result): result[k] >= 0"],"params":[["stock","[int]"],["moves","[int]"]],"requires":["forall k in 0..len(stock): stock[k] >= 0"],"ret":"[int]","secret":[],"steps":"((4 * len(moves)) + (4 * len(stock))) + 20"},"reserve_stock":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["len(result) == len(stock)","forall k in 0..len(result): result[k] >= 0"],"params":[["stock","[int]"],["order","[int]"]],"requires":["len(order) == len(stock)","forall k in 0..len(stock): stock[k] >= 0 && order[k] >= 0","forall k in 0..len(stock): order[k] <= stock[k]"],"ret":"[int]","secret":[],"steps":null},"restock_plan":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["len(result) == len(stock)","forall k in 0..len(result): result[k] >= 0"],"params":[["stock","[int]"],["min_level","[int]"],["pack","int"]],"requires":["len(min_level) == len(stock)","1 <= pack && pack <= 1000000000000","forall k in 0..len(stock): 0 <= stock[k] && stock[k] <= 1000000000000","forall k in 0..len(stock): 0 <= min_level[k] && min_level[k] <= 1000000000000"],"ret":"[int]","secret":[],"steps":null}},"module_rules":{},"trusted":[],"validators":[],"yor_rules":1}

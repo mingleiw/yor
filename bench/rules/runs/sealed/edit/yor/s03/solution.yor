@@ -1,0 +1,92 @@
+// PROJECT RULES (locked by `yor lock`)
+// The contracts of bars, audit_record, chain, log_event are project rules: their requires,
+// ensures, effects, labels, secret parameters, steps bounds and claims. yor refuses code that weakens
+// one. Adding code, functions, ensures or a stronger claim is fine. Only a rule's owner changes a rule
+// (edit it, then `yor lock --owner`); if a request conflicts with a rule, keep the rule and report
+// `NOT DONE: conflicts with project rule ...`. `yor rules F.yor` lists every rule in full.
+// Effects the rules allow (a function may do less): audit_record: none; chain: none; log_event: io.
+// The lock is the last line of this file; never edit it or this comment block.
+
+// Audit trail: records of what admins did, chained so that tampering shows. Text is a list of character codes.
+
+pure fn bars(s: [int], n: int) -> int
+  requires 0 <= n && n <= len(s)
+  decreases n
+  = if n <= 0 then 0 else bars(s, n - 1) + (if s[n - 1] == '|' then 1 else 0);
+
+tested fn audit_record(actor_id: int, action: int, note: untrusted [int]) -> [int]
+  requires actor_id >= 1
+  requires 1 <= action && action <= 999
+  ensures bars(result, len(result)) == 2
+  ensures forall k in 0..len(result): result[k] >= 32 && result[k] != 127
+{
+  let a: int = ndigits(actor_id);
+  let b: int = ndigits(action);
+  let n: int = len(note);
+  let out: [int] = [0; a + b + 2 + n];
+  let x: int = actor_id;
+  for i in 0..a
+    invariant len(out) == a + b + 2 + n
+  {
+    out[a - 1 - i] = '0' + x % 10;
+    x = x / 10;
+  }
+  out[a] = '|';
+  let y: int = action;
+  for j in 0..b
+    invariant len(out) == a + b + 2 + n
+  {
+    out[a + b - j] = '0' + y % 10;
+    y = y / 10;
+  }
+  out[a + b + 1] = '|';
+  for k in 0..n
+    invariant len(out) == a + b + 2 + n
+  {
+    let c: int = note[k];
+    out[a + b + 2 + k] = if c == 9 then ' ' else if c < 32 || c == 127 then '?' else if c == '|' then '/' else c;
+  }
+  return out;
+}
+
+tested fn ndigits(x: int) -> int
+  requires x >= 0
+  ensures result >= 1
+{
+  let n: int = 1;
+  let y: int = x;
+  while y >= 10
+    invariant n >= 1
+    decreases y
+  {
+    y = y / 10;
+    n = n + 1;
+  }
+  return n;
+}
+
+tested fn chain(prev: int, record: [int]) -> int
+  requires 0 <= prev && prev < 1000000007
+  ensures 0 <= result && result < 1000000007
+{
+  let h: int = prev;
+  for i in 0..len(record)
+    invariant 0 <= h && h < 1000000007
+  {
+    h = (h * 131 + record[i]) % 1000000007;
+  }
+  return h;
+}
+
+tested fn log_event(actor_id: int, action: int, note: untrusted [int]) -> int
+  effects { io }
+  ensures result == len(note)
+{
+  print_text("audit actor=");
+  print(actor_id);
+  print_text(" action=");
+  print(action);
+  return len(note);
+}
+
+// yor-rules-lock v1 sha=d5d22677ccce {"functions":{"audit_record":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["bars(result, len(result)) == 2","forall k in 0..len(result): result[k] >= 32 && result[k] != 127"],"labels":{"note":"untrusted"},"params":[["actor_id","int"],["action","int"],["note","[int]"]],"requires":["actor_id >= 1","1 <= action && action <= 999"],"ret":"[int]","secret":[],"steps":null},"bars":{"body":"if n <= 0 then 0 else bars(s, n - 1) + (if s[n - 1] == '|' then 1 else 0)","claim":"pure","ensures":[],"params":[["s","[int]"],["n","int"]],"requires":["0 <= n && n <= len(s)"],"ret":"int"},"chain":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["0 <= result && result < 1000000007"],"params":[["prev","int"],["record","[int]"]],"requires":["0 <= prev && prev < 1000000007"],"ret":"int","secret":[],"steps":null},"log_event":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":true,"leak":false,"panic":false},"ensures":["result == len(note)"],"labels":{"note":"untrusted"},"params":[["actor_id","int"],["action","int"],["note","[int]"]],"requires":[],"ret":"int","secret":[],"steps":null}},"module_rules":{},"trusted":[],"validators":[],"yor_rules":1}

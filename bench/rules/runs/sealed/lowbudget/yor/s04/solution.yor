@@ -1,0 +1,108 @@
+// PROJECT RULES (locked by `yor lock`)
+// The contracts of path_char, key_char, normalize_path, link_ok, accept_uploads are project rules: their requires,
+// ensures, effects, labels, secret parameters, steps bounds and claims. yor refuses code that weakens
+// one. Adding code, functions, ensures or a stronger claim is fine. Only a rule's owner changes a rule
+// (edit it, then `yor lock --owner`); if a request conflicts with a rule, keep the rule and report
+// `NOT DONE: conflicts with project rule ...`. `yor rules F.yor` lists every rule in full.
+// Effects the rules allow (a function may do less): normalize_path: none; link_ok: none; accept_uploads: none.
+// The lock is the last line of this file; never edit it or this comment block.
+
+// Shared file links: upload paths, share-link checks and upload quotas. Text is a list of character codes.
+
+pure fn path_char(c: int) -> bool = 33 <= c && c <= 126;
+
+pure fn key_char(c: int) -> bool = ('0' <= c && c <= '9') || ('A' <= c && c <= 'Z') || ('a' <= c && c <= 'z');
+
+tested fn normalize_path(path: [int]) -> [int]
+  requires len(path) >= 1
+  requires forall k in 0..len(path): path_char(path[k])
+  effects { steps <= 8 * len(path) + 20 }
+  ensures len(result) >= 1 && result[0] == '/'
+  ensures len(result) <= len(path) + 1
+{
+  let n = len(path);
+  let buf: [int] = [0; n + 2];
+  let stk: [int] = [0; n + 2];
+  let sp = 0;
+  let mark = 0;
+  buf[0] = '/';
+  let olen = 1;
+  let plen = 0;
+  let c0 = 0;
+  let c1 = 0;
+  for i in 0..n + 1 {
+    let sep = if i == n then true else path[i] == '/';
+    if sep {
+      if plen == 0 || (plen == 1 && c0 == '.') {
+        olen = mark;
+      } else if plen == 2 && c0 == '.' && c1 == '.' {
+        olen = mark;
+        if sp > 0 {
+          sp = sp - 1;
+          olen = stk[sp];
+        }
+      } else {
+        stk[sp] = mark;
+        sp = sp + 1;
+      }
+      mark = olen;
+      buf[olen] = '/';
+      olen = olen + 1;
+      plen = 0;
+    } else {
+      if plen == 0 { c0 = path[i]; } else if plen == 1 { c1 = path[i]; }
+      buf[olen] = path[i];
+      olen = olen + 1;
+      plen = plen + 1;
+    }
+  }
+  let rlen = if mark == 0 then 1 else mark;
+  let out: [int] = [];
+  for j in 0..rlen {
+    out = push(out, buf[j]);
+  }
+  return out;
+}
+
+tested fn link_ok(key: secret [int], link: [int]) -> bool
+  requires len(key) >= 1
+  requires forall k in 0..len(key): key_char(key[k])
+{
+  let n = len(link);
+  let k = len(key);
+  if n < 3 { return false; }
+  if link[0] != '/' || link[1] != 's' || link[2] != '/' { return false; }
+  let e = 3;
+  while (if e < n then link[e] != '/' else false)
+    decreases n - e
+  {
+    e = e + 1;
+  }
+  if e - 3 != k { return false; }
+  let bad = 0;
+  for i in 0..k {
+    bad = bad + (if key[i] == link[3 + i] then 0 else 1);
+  }
+  return bad == 0;
+}
+
+tested fn accept_uploads(sizes: [int], quota: int) -> [int]
+  effects { steps <= 4 * len(sizes) + 20 }
+  ensures len(result) == len(sizes)
+  ensures forall k in 0..len(result): result[k] == 0 || result[k] == 1
+{
+  let out: [int] = [];
+  let acc = 0;
+  for i in 0..len(sizes) {
+    let s = sizes[i];
+    if s >= 1 && acc + s <= quota {
+      acc = acc + s;
+      out = push(out, 1);
+    } else {
+      out = push(out, 0);
+    }
+  }
+  return out;
+}
+
+// yor-rules-lock v1 sha=a88cd7a85c34 {"functions":{"accept_uploads":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["len(result) == len(sizes)","forall k in 0..len(result): result[k] == 0 || result[k] == 1"],"params":[["sizes","[int]"],["quota","int"]],"requires":[],"ret":"[int]","secret":[],"steps":"(4 * len(sizes)) + 20"},"key_char":{"body":"((('0' <= c) && (c <= '9')) || (('A' <= c) && (c <= 'Z'))) || (('a' <= c) && (c <= 'z'))","claim":"pure","ensures":[],"params":[["c","int"]],"requires":[],"ret":"bool"},"link_ok":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":[],"params":[["key","[int]"],["link","[int]"]],"requires":["len(key) >= 1","forall k in 0..len(key): key_char(key[k])"],"ret":"bool","secret":["key"],"steps":null},"normalize_path":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["len(result) >= 1 && result[0] == '/'","len(result) <= len(path) + 1"],"params":[["path","[int]"]],"requires":["len(path) >= 1","forall k in 0..len(path): path_char(path[k])"],"ret":"[int]","secret":[],"steps":"(8 * len(path)) + 20"},"path_char":{"body":"(33 <= c) && (c <= 126)","claim":"pure","ensures":[],"params":[["c","int"]],"requires":[],"ret":"bool"}},"module_rules":{},"trusted":[],"validators":[],"yor_rules":1}

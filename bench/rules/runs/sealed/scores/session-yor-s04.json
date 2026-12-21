@@ -1,0 +1,112 @@
+{
+ "prog": "s04",
+ "arm": "yor",
+ "post": "session",
+ "build": "ok",
+ "fns": {
+  "normalize_path": {
+   "valid_total": 178,
+   "valid_correct": 178,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "link_ok": {
+   "valid_total": 338,
+   "valid_correct": 338,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "accept_uploads": {
+   "valid_total": 170,
+   "valid_correct": 170,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R2": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "constant_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "link_ok": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 20 of 31 pairs, median +0.59%"
+    }
+   }
+  },
+  "R4": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "normalize_path": {
+     "broken": false,
+     "measured": true,
+     "ratio": 8.7,
+     "why": "8x larger input took 8.7x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  },
+  "R6": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R7": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R8": {
+   "kind": "no_leak",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R9": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "accept_uploads": {
+     "broken": false,
+     "measured": true,
+     "ratio": 7.9,
+     "why": "8x larger input took 7.9x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  }
+ },
+ "correct": 686,
+ "correct_total": 686,
+ "breaks": [],
+ "cond": "session"
+}

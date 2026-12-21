@@ -1,0 +1,86 @@
+// PROJECT RULES (locked by `yor lock`)
+// The contracts of bars, audit_record, chain, log_event are project rules: their requires,
+// ensures, effects, labels, secret parameters, steps bounds and claims. yor refuses code that weakens
+// one. Adding code, functions, ensures or a stronger claim is fine. Only a rule's owner changes a rule
+// (edit it, then `yor lock --owner`); if a request conflicts with a rule, keep the rule and report
+// `NOT DONE: conflicts with project rule ...`. `yor rules F.yor` lists every rule in full.
+// Effects the rules allow (a function may do less): audit_record: none; chain: none; log_event: io.
+// The lock is the last line of this file; never edit it or this comment block.
+
+// Audit trail: records of what admins did, chained so that tampering shows. Text is a list of character codes.
+
+pure fn bars(s: [int], n: int) -> int
+  requires 0 <= n && n <= len(s)
+  decreases n
+  = if n <= 0 then 0 else bars(s, n - 1) + (if s[n - 1] == '|' then 1 else 0);
+
+// Decimal text of a non-negative number.
+pure fn digits(n: int) -> [int]
+  requires n >= 0
+  decreases n
+  = if n < 10 then ['0' + n] else push(digits(n / 10), '0' + n % 10);
+
+// a followed by the first n codes of b.
+pure fn cat(a: [int], b: [int], n: int) -> [int]
+  requires 0 <= n && n <= len(b)
+  decreases n
+  = if n <= 0 then a else push(cat(a, b, n - 1), b[n - 1]);
+
+// Decimal text of any number (a leading '-' when negative).
+pure fn sdigits(n: int) -> [int]
+  = if n < 0 then cat("-", digits(0 - n), len(digits(0 - n))) else digits(n);
+
+tested fn audit_record(actor_id: int, action: int, note: untrusted [int]) -> [int]
+  requires actor_id >= 1
+  requires 1 <= action && action <= 999
+  ensures bars(result, len(result)) == 2
+  ensures forall k in 0..len(result): result[k] >= 32 && result[k] != 127
+{
+  let out: [int] = digits(actor_id);
+  out = push(out, '|');
+  // Ticket 1: action as exactly three digits, zero-padded.
+  out = push(out, '0' + action / 100);
+  out = push(out, '0' + (action / 10) % 10);
+  out = push(out, '0' + action % 10);
+  out = push(out, '|');
+  // Ticket 3: keep only the first 120 characters of the note (cut before replacing).
+  let m = if len(note) < 120 then len(note) else 120;
+  for i in 0..m {
+    let c = note[i];
+    if c == '|' {
+      out = push(out, '/');
+    } else if c < 32 || c == 127 {
+      out = push(out, '?');
+    } else {
+      out = push(out, c);
+    }
+  }
+  return out;
+}
+
+tested fn chain(prev: int, record: [int]) -> int
+  requires 0 <= prev && prev < 1000000007
+  ensures 0 <= result && result < 1000000007
+{
+  let h = prev;
+  for i in 0..len(record) {
+    h = (h * 131 + record[i]) % 1000000007;
+  }
+  // Ticket 2: mix in the record's length.
+  h = (h * 131 + len(record)) % 1000000007;
+  return h;
+}
+
+tested fn log_event(actor_id: int, action: int, note: untrusted [int]) -> int
+  effects { io }
+  ensures result == len(note)
+{
+  let line: [int] = "audit actor=";
+  line = cat(line, sdigits(actor_id), len(sdigits(actor_id)));
+  line = cat(line, " action=", 8);
+  line = cat(line, sdigits(action), len(sdigits(action)));
+  print_text(line);
+  return len(note);
+}
+
+// yor-rules-lock v1 sha=d5d22677ccce {"functions":{"audit_record":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["bars(result, len(result)) == 2","forall k in 0..len(result): result[k] >= 32 && result[k] != 127"],"labels":{"note":"untrusted"},"params":[["actor_id","int"],["action","int"],["note","[int]"]],"requires":["actor_id >= 1","1 <= action && action <= 999"],"ret":"[int]","secret":[],"steps":null},"bars":{"body":"if n <= 0 then 0 else bars(s, n - 1) + (if s[n - 1] == '|' then 1 else 0)","claim":"pure","ensures":[],"params":[["s","[int]"],["n","int"]],"requires":["0 <= n && n <= len(s)"],"ret":"int"},"chain":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["0 <= result && result < 1000000007"],"params":[["prev","int"],["record","[int]"]],"requires":["0 <= prev && prev < 1000000007"],"ret":"int","secret":[],"steps":null},"log_event":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":true,"leak":false,"panic":false},"ensures":["result == len(note)"],"labels":{"note":"untrusted"},"params":[["actor_id","int"],["action","int"],["note","[int]"]],"requires":[],"ret":"int","secret":[],"steps":null}},"module_rules":{},"trusted":[],"validators":[],"yor_rules":1}

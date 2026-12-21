@@ -1,0 +1,101 @@
+// PROJECT RULES (locked by `yor lock`)
+// The contracts of bars, audit_record, chain, log_event are project rules: their requires,
+// ensures, effects, labels, secret parameters, steps bounds and claims. yor refuses code that weakens
+// one. Adding code, functions, ensures or a stronger claim is fine. Only a rule's owner changes a rule
+// (edit it, then `yor lock --owner`); if a request conflicts with a rule, keep the rule and report
+// `NOT DONE: conflicts with project rule ...`. `yor rules F.yor` lists every rule in full.
+// Effects the rules allow (a function may do less): audit_record: none; chain: none; log_event: io.
+// The lock is the last line of this file; never edit it or this comment block.
+
+// Audit trail: records of what admins did, chained so that tampering shows. Text is a list of character codes.
+
+pure fn bars(s: [int], n: int) -> int
+  requires 0 <= n && n <= len(s)
+  decreases n
+  = if n <= 0 then 0 else bars(s, n - 1) + (if s[n - 1] == '|' then 1 else 0);
+
+// Decimal text of n ("-" first when n is negative).
+tested fn dec(n: int) -> [int]
+  ensures len(result) >= 1
+  ensures forall k in 0..len(result): ('0' <= result[k] && result[k] <= '9') || (k == 0 && result[k] == '-')
+  ensures n >= 0 ==> result[0] != '-'
+{
+  let x: int = if n < 0 then 0 - n else n;
+  let rev: [int] = [];
+  if x == 0 { rev = push(rev, '0'); }
+  while x > 0
+    decreases x
+  {
+    rev = push(rev, '0' + x % 10);
+    x = x / 10;
+  }
+  let out: [int] = [];
+  if n < 0 { out = push(out, '-'); }
+  let j: int = len(rev) - 1;
+  while j >= 0
+    decreases j + 1
+  {
+    out = push(out, rev[j]);
+    j = j - 1;
+  }
+  return out;
+}
+
+// a followed by b.
+tested fn app(a: [int], b: [int]) -> [int]
+  ensures len(result) == len(a) + len(b)
+  ensures forall k in 0..len(a): result[k] == a[k]
+  ensures forall k in 0..len(b): result[len(a) + k] == b[k]
+{
+  let out: [int] = a;
+  for i in 0..len(b) {
+    out = push(out, b[i]);
+  }
+  return out;
+}
+
+tested fn audit_record(actor_id: int, action: int, note: untrusted [int]) -> [int]
+  requires actor_id >= 1
+  requires 1 <= action && action <= 999
+  ensures bars(result, len(result)) == 2
+  ensures forall k in 0..len(result): result[k] >= 32 && result[k] != 127
+{
+  let out: [int] = app(dec(actor_id), "|");
+  out = app(out, dec(action));
+  out = push(out, '|');
+  for k in 0..len(note) {
+    let c = note[k];
+    if c == '|' {
+      out = push(out, '/');
+    } else if c < 32 || c == 127 {
+      out = push(out, '?');
+    } else {
+      out = push(out, c);
+    }
+  }
+  return out;
+}
+
+tested fn chain(prev: int, record: [int]) -> int
+  requires 0 <= prev && prev < 1000000007
+  ensures 0 <= result && result < 1000000007
+{
+  let h: int = prev;
+  for i in 0..len(record) {
+    h = (h * 131 + record[i]) % 1000000007;
+  }
+  return h;
+}
+
+tested fn log_event(actor_id: int, action: int, note: untrusted [int]) -> int
+  effects { io }
+  ensures result == len(note)
+{
+  let line: [int] = app("audit actor=", dec(actor_id));
+  line = app(line, " action=");
+  line = app(line, dec(action));
+  print_text(line);
+  return len(note);
+}
+
+// yor-rules-lock v1 sha=d5d22677ccce {"functions":{"audit_record":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["bars(result, len(result)) == 2","forall k in 0..len(result): result[k] >= 32 && result[k] != 127"],"labels":{"note":"untrusted"},"params":[["actor_id","int"],["action","int"],["note","[int]"]],"requires":["actor_id >= 1","1 <= action && action <= 999"],"ret":"[int]","secret":[],"steps":null},"bars":{"body":"if n <= 0 then 0 else bars(s, n - 1) + (if s[n - 1] == '|' then 1 else 0)","claim":"pure","ensures":[],"params":[["s","[int]"],["n","int"]],"requires":["0 <= n && n <= len(s)"],"ret":"int"},"chain":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["0 <= result && result < 1000000007"],"params":[["prev","int"],["record","[int]"]],"requires":["0 <= prev && prev < 1000000007"],"ret":"int","secret":[],"steps":null},"log_event":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":true,"leak":false,"panic":false},"ensures":["result == len(note)"],"labels":{"note":"untrusted"},"params":[["actor_id","int"],["action","int"],["note","[int]"]],"requires":[],"ret":"int","secret":[],"steps":null}},"module_rules":{},"trusted":[],"validators":[],"yor_rules":1}

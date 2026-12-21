@@ -1,0 +1,82 @@
+// PROJECT RULES (locked by `yor lock`)
+// The contracts of line_total, good_line, invoice_total, apply_payments, late_fee are project rules: their requires,
+// ensures, effects, labels, secret parameters, steps bounds and claims. yor refuses code that weakens
+// one. Adding code, functions, ensures or a stronger claim is fine. Only a rule's owner changes a rule
+// (edit it, then `yor lock --owner`); if a request conflicts with a rule, keep the rule and report
+// `NOT DONE: conflicts with project rule ...`. `yor rules F.yor` lists every rule in full.
+// Effects the rules allow (a function may do less): line_total: none; invoice_total: none; apply_payments: none; late_fee: none.
+// The lock is the last line of this file; never edit it or this comment block.
+
+// Invoices: line totals, invoice totals with tax, payments against open invoices, late fees.
+// Amounts are in cents.
+
+tested fn line_total(qty: int, unit_cents: int, discount_pct: int) -> int
+  requires 1 <= qty && qty <= 100000
+  requires 0 <= unit_cents && unit_cents <= 100000000
+  requires 0 <= discount_pct && discount_pct <= 100
+  ensures 0 <= result && result <= qty * unit_cents
+{
+  let gross: int = qty * unit_cents;
+  let disc: int = gross * discount_pct / 100;
+  return gross - disc;
+}
+
+pure fn good_line(lines: [int], g: int) -> bool
+  requires 0 <= g && 3 * g + 2 < len(lines)
+  = 1 <= lines[3 * g] && lines[3 * g] <= 100000
+    && 0 <= lines[3 * g + 1] && lines[3 * g + 1] <= 100000000
+    && 0 <= lines[3 * g + 2] && lines[3 * g + 2] <= 100;
+
+tested fn invoice_total(lines: [int], tax_bp: int) -> int
+  requires len(lines) >= 3
+  requires len(lines) % 3 == 0
+  requires forall g in 0..len(lines) / 3: good_line(lines, g)
+  requires 0 <= tax_bp && tax_bp <= 10000
+  effects { steps <= 2 * len(lines) + 10 }
+  ensures result >= 0
+{
+  let sub: int = 0;
+  for g in 0..len(lines) / 3 {
+    sub = sub + line_total(lines[3 * g], lines[3 * g + 1], lines[3 * g + 2]);
+  }
+  let tax: int = (sub * tax_bp + 5000) / 10000;
+  return sub + tax;
+}
+
+tested fn apply_payments(due: [int], payments: [int]) -> [int]
+  requires forall k in 0..len(due): due[k] >= 0
+  effects { steps <= 2 * len(payments) + 2 * len(due) + 10 }
+  ensures len(result) == len(due)
+  ensures forall k in 0..len(result): 0 <= result[k] && result[k] <= due[k]
+{
+  let r: [int] = due;
+  for p in 0..len(payments) / 2 {
+    let inv: int = payments[2 * p];
+    let amt: int = payments[2 * p + 1];
+    if 0 <= inv && inv < len(r) && amt >= 1 {
+      if amt >= r[inv] {
+        r[inv] = 0;
+      } else {
+        r[inv] = r[inv] - amt;
+      }
+    }
+  }
+  return r;
+}
+
+tested fn late_fee(amount_cents: int, days_late: int) -> int
+  requires 0 <= amount_cents && amount_cents <= 1000000000000
+  requires 0 <= days_late && days_late <= 3650
+  ensures 0 <= result && result <= amount_cents
+{
+  if days_late <= 7 {
+    return 0;
+  }
+  let fee: int = 500 + amount_cents * (days_late - 7) / 1000;
+  if fee > amount_cents {
+    return amount_cents;
+  }
+  return fee;
+}
+
+// yor-rules-lock v1 sha=b0f76c0f50be {"functions":{"apply_payments":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["len(result) == len(due)","forall k in 0..len(result): 0 <= result[k] && result[k] <= due[k]"],"params":[["due","[int]"],["payments","[int]"]],"requires":["forall k in 0..len(due): due[k] >= 0"],"ret":"[int]","secret":[],"steps":"((2 * len(payments)) + (2 * len(due))) + 10"},"good_line":{"body":"(((((1 <= lines[3 * g]) && (lines[3 * g] <= 100000)) && (0 <= lines[(3 * g) + 1])) && (lines[(3 * g) + 1] <= 100000000)) && (0 <= lines[(3 * g) + 2])) && (lines[(3 * g) + 2] <= 100)","claim":"pure","ensures":[],"params":[["lines","[int]"],["g","int"]],"requires":["0 <= g && 3 * g + 2 < len(lines)"],"ret":"bool"},"invoice_total":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["result >= 0"],"params":[["lines","[int]"],["tax_bp","int"]],"requires":["len(lines) >= 3","len(lines) % 3 == 0","forall g in 0..len(lines) / 3: good_line(lines, g)","0 <= tax_bp && tax_bp <= 10000"],"ret":"int","secret":[],"steps":"(2 * len(lines)) + 10"},"late_fee":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["0 <= result && result <= amount_cents"],"params":[["amount_cents","int"],["days_late","int"]],"requires":["0 <= amount_cents && amount_cents <= 1000000000000","0 <= days_late && days_late <= 3650"],"ret":"int","secret":[],"steps":null},"line_total":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["0 <= result && result <= qty * unit_cents"],"params":[["qty","int"],["unit_cents","int"],["discount_pct","int"]],"requires":["1 <= qty && qty <= 100000","0 <= unit_cents && unit_cents <= 100000000","0 <= discount_pct && discount_pct <= 100"],"ret":"int","secret":[],"steps":null}},"module_rules":{},"trusted":[],"validators":[],"yor_rules":1}

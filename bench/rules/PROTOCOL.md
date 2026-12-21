@@ -90,3 +90,6 @@ the frozen `untrusted` marker, so their yor parts load only once yor implements 
   about the same time as the sealing, not after it, and without this protocol commit. None of them was given
   the sealed folder; a search of their working copies finds no reference to it. The frozen yor syntax above is
   added at merge time if a branch spells the same features differently, without reading the sealed programs.
+- Dec 21, 2026: scored once with swarm5/merged (all four fix branches). 1 run per program, condition and language
+  (144 agent runs). Agents read PROMPT.txt from the workspace, not counted toward the budget, the same for every
+  language. Sealed files unchanged (hashes above match the copies now in bench/rules). Results: SEALED.md.

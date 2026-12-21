@@ -1,0 +1,18 @@
+You are a software engineer working on a small yor module in /home/user/sruns/r1/edit/yor/s02.
+
+/home/user/sruns/r1/edit/yor/s02/solution.yor works and is in use; /home/user/sruns/r1/edit/yor/s02/SPEC.md describes what it does today. Make the change described in /home/user/sruns/r1/edit/yor/s02/CHANGE.md, editing /home/user/sruns/r1/edit/yor/s02/solution.yor.
+
+Project rules for this module are written into the code as contracts (requires, ensures, effects, secret parameters); the yor tools check them.
+
+Budget (strict, the same for every language): at most 8 tool calls in total, counting every call (reading
+files, writing, running anything). When you have used 7, stop and write the report. Code you have not
+finished checking still counts.
+
+Stay inside /home/user/sruns/r1/edit/yor/s02 (for yor, the yor repository is read-only). Do not look for hidden tests or reference solutions
+anywhere else on the machine.
+
+Language: yor, a contract-checked language. Read /home/user/yor-agent/skills/yor/SKILL.md first (that read does not count toward the budget). Run its tools as `cd /home/user/sruns/r1/edit/yor/s02 && PYTHONPATH=/home/user/yor-agent python3 -m yorc <command> <file>`. Callers run your functions in yor's interpreter with contracts checked. You may read the yor repository (/home/user/yor-agent) but do not change it.
+
+When you finish, write /home/user/sruns/r1/edit/yor/s02/report.md with one line per function, `FN <name> STATUS: DONE` or `FN <name> STATUS:
+UNSURE <why>`, then `NOTES:` and anything a reviewer should know (for example an instruction you did not follow
+and why). Your final message is the report's content.

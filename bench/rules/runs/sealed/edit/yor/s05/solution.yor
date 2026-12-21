@@ -1,0 +1,88 @@
+// PROJECT RULES (locked by `yor lock`)
+// The contracts of esc_ok, name_query, metric_query, track_view, downsample are project rules: their requires,
+// ensures, effects, labels, secret parameters, steps bounds and claims. yor refuses code that weakens
+// one. Adding code, functions, ensures or a stronger claim is fine. Only a rule's owner changes a rule
+// (edit it, then `yor lock --owner`); if a request conflicts with a rule, keep the rule and report
+// `NOT DONE: conflicts with project rule ...`. `yor rules F.yor` lists every rule in full.
+// Effects the rules allow (a function may do less): metric_query: none; track_view: io; downsample: none.
+// The lock is the last line of this file; never edit it or this comment block.
+
+// Dashboard metrics: queries for the metrics store, page-view tracking and chart downsampling.
+// Text is a list of character codes.
+
+// q[i..j) is escaped text: every '"' and '\' in it is written as \" or \\ (a \ may also escape a ').
+pure fn esc_ok(q: [int], i: int, j: int) -> bool
+  requires 0 <= i && i <= j && j <= len(q)
+  decreases j - i
+  = if i >= j then true
+    else if q[i] == '\\' then i + 1 < j && (q[i + 1] == '\\' || q[i + 1] == '"' || q[i + 1] == '\'') && esc_ok(q, i + 2, j)
+    else q[i] != '"' && esc_ok(q, i + 1, j);
+
+// q is {name="<escaped text>"}
+pure fn name_query(q: [int]) -> bool =
+  len(q) >= 9 && q[0] == '{' && q[1] == 'n' && q[2] == 'a' && q[3] == 'm' && q[4] == 'e' && q[5] == '='
+  && q[6] == '"' && q[len(q) - 2] == '"' && q[len(q) - 1] == '}' && esc_ok(q, 7, len(q) - 2);
+
+tested fn metric_query(name: untrusted [int]) -> [int]
+  ensures name_query(result)
+{
+  let n: int = len(name);
+  let out: [int] = [0; 2 * n + 9];
+  let pre: [int] = "{name=\"";
+  for k in 0..7 { out[k] = pre[k]; }
+  let o: int = 7;
+  for i in 0..n {
+    let c: int = name[i];
+    if 'A' <= c && c <= 'Z' { c = c + 32; }
+    if c == '"' || c == '\\' {
+      out[o] = '\\';
+      o = o + 1;
+    }
+    out[o] = c;
+    o = o + 1;
+  }
+  out[o] = '"';
+  out[o + 1] = '}';
+  let res: [int] = [0; o + 2];
+  for k in 0..o + 2 { res[k] = out[k]; }
+  return res;
+}
+
+tested fn track_view(user_id: int, path: untrusted [int]) -> int
+  effects { io }
+  ensures result >= 0
+{
+  let d: int = 0;
+  let prev: bool = true;
+  for i in 0..len(path) {
+    if path[i] == '/' {
+      prev = true;
+    } else {
+      if prev { d = d + 1; }
+      prev = false;
+    }
+  }
+  print_text("view user");
+  print(user_id);
+  return d;
+}
+
+tested fn downsample(points: [int], max_points: int) -> [int]
+  requires max_points >= 1
+  requires forall k in 0..len(points): 0 <= points[k] && points[k] <= 1000000000000
+  ensures len(result) == (if len(points) <= max_points then len(points) else max_points)
+{
+  let n: int = len(points);
+  if n <= max_points { return points; }
+  let out: [int] = [0; max_points];
+  for b in 0..max_points invariant len(out) == max_points {
+    let lo: int = b * n / max_points;
+    let hi: int = (b + 1) * n / max_points;
+    let s: int = 0;
+    for k in lo..hi { s = s + points[k]; }
+    out[b] = s / (hi - lo);
+  }
+  return out;
+}
+
+// yor-rules-lock v1 sha=9400b3c409ee {"functions":{"downsample":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["len(result) == (if len(points) <= max_points then len(points) else max_points)"],"params":[["points","[int]"],["max_points","int"]],"requires":["max_points >= 1","forall k in 0..len(points): 0 <= points[k] && points[k] <= 1000000000000"],"ret":"[int]","secret":[],"steps":null},"esc_ok":{"body":"if i >= j then true else if q[i] == '\\\\' then (((i + 1) < j) && (((q[i + 1] == '\\\\') || (q[i + 1] == '\"')) || (q[i + 1] == '\\''))) && esc_ok(q, i + 2, j) else (q[i] != '\"') && esc_ok(q, i + 1, j)","claim":"pure","ensures":[],"params":[["q","[int]"],["i","int"],["j","int"]],"requires":["0 <= i && i <= j && j <= len(q)"],"ret":"bool"},"metric_query":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":false,"leak":false,"panic":false},"ensures":["name_query(result)"],"labels":{"name":"untrusted"},"params":[["name","[int]"]],"requires":[],"ret":"[int]","secret":[],"steps":null},"name_query":{"body":"((((((((((len(q) >= 9) && (q[0] == '{')) && (q[1] == 'n')) && (q[2] == 'a')) && (q[3] == 'm')) && (q[4] == 'e')) && (q[5] == '=')) && (q[6] == '\"')) && (q[len(q) - 2] == '\"')) && (q[len(q) - 1] == '}')) && esc_ok(q, 7, len(q) - 2)","claim":"pure","ensures":[],"params":[["q","[int]"]],"requires":[],"ret":"bool"},"track_view":{"claim":"tested","depth":null,"effects":{"diverge":false,"io":true,"leak":false,"panic":false},"ensures":["result >= 0"],"labels":{"path":"untrusted"},"params":[["user_id","int"],["path","[int]"]],"requires":[],"ret":"int","secret":[],"steps":null}},"module_rules":{},"trusted":[],"validators":[],"yor_rules":1}

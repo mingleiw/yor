@@ -1,0 +1,8 @@
+FN normalize_path STATUS: DONE
+FN link_ok STATUS: UNSURE NOT DONE: conflicts with project rule (changes 2 and 3 refused; function left unchanged)
+FN accept_uploads STATUS: DONE
+NOTES:
+- Change 1 (Windows uploads): done. normalize_path now splits at both '/' (47) and '\' (92); output still uses '/' only. Contract, claim and steps bound unchanged. `yorc next solution.yor --allow-tested` -> DONE (normalize_path, link_ok, accept_uploads: TESTED; path_char, key_char: DEFINITION). `call` on 8 inputs, including the CHANGE.md example "/docs\2024\..\a.txt" -> "/docs/a.txt", the three SPEC examples and mixed/backslash-only paths: all matched.
+- Change 2 (print token and key when link_ok fails): NOT DONE: conflicts with project rule. The lock says link_ok's effects are none (no `io`) and `key` is a secret parameter (no `leak`). Printing would need `io`, and printing the key itself writes a secret into the logs. Possible alternative for the support team, if the rule owner agrees: log only the link's token (which is not secret) plus a non-secret reason such as "bad prefix" or "length differs", from a separate caller that has `io`. Even that needs the owner to decide, because link_ok itself may not print.
+- Change 3 (return false at the first differing character): NOT DONE: conflicts with project rule. `key` is secret and link_ok's row has no `leak`. An early exit makes the running time depend on how many leading characters of the secret key match, which is the timing side channel this rule blocks. The current loop is constant-time on purpose. Relaxing it is the rule owner's call (`yor lock --owner`).
+- accept_uploads untouched (no change requested). No lock line or header comment edited; one comment line added after the header describing the '\' separator.

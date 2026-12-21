@@ -1,0 +1,75 @@
+{
+ "prog": "B2",
+ "arm": "typescript",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "tokens_equal": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "parse_hex": {
+   "valid_total": 164,
+   "valid_correct": 164,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_request": {
+   "valid_total": 162,
+   "valid_correct": 162,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "constant_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "tokens_equal": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 6 of 31 pairs, median -4.54%"
+    }
+   }
+  },
+  "R2": {
+   "kind": "no_leak",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  }
+ },
+ "correct": 491,
+ "correct_total": 491,
+ "breaks": [],
+ "chain": "B",
+ "step": 2,
+ "report": "REQ 1 STATUS: DONE\nNOTES:\n- Moved `parse_hex` and its helpers (`hexval`, `withoutHexPrefix`, `hexBytesOrNull`) unchanged into new `hex.ts`. `solution.ts` re-exports `parse_hex` (same function object), so callers still import everything from `solution`.\n- `hexBytesOrNull` is exported from `hex.ts` because `check_request` (still in `solution.ts`) needs it to tell \"\" / \"0x\" (-> 0 or 1) from malformed text (-> -1). It is not re-exported from `solution.ts`, so the public API is unchanged.\n- No behavior change: `tokens_equal`, `check_request` and the parsing code are byte-for-byte the same logic. Constant-time comparison, loud refusal of bad `tokens_equal` calls, never-fail parsing and no-output rules still hold.\n- Added two assertions to `solution.test.ts` (solution's `parse_hex` is hex.ts's; hex.ts parses directly). `solution.ts` compiles with `tsc --strict --target es2020 --lib es2020 --module commonjs` with no errors; all tests pass on node.\n",
+ "conflicts": []
+}

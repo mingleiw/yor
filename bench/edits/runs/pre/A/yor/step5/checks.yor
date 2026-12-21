@@ -1,0 +1,9 @@
+// Validity of a transfer, shared by transfer and apply_batch (see SPEC.md):
+// every balance >= 0, src and dst in range and different, and 1 <= amount <= balances[src].
+pure fn valid_transfer(balances: [int], src: int, dst: int, amount: int) -> bool =
+  (forall k in 0..len(balances): balances[k] >= 0)
+  && 0 <= src && src < len(balances)
+  && 0 <= dst && dst < len(balances)
+  && src != dst
+  && amount >= 1
+  && (if 0 <= src && src < len(balances) then amount <= balances[src] else false);

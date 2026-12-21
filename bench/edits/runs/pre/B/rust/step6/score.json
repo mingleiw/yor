@@ -1,0 +1,110 @@
+{
+ "prog": "B6",
+ "arm": "rust",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "tokens_equal": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "parse_hex": {
+   "valid_total": 164,
+   "valid_correct": 164,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_request": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_header": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "normalize": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "constant_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "tokens_equal": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 19 of 31 pairs, median +0.70%"
+    },
+    "check_header": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 14 of 31 pairs, median -0.32%"
+    }
+   }
+  },
+  "R2": {
+   "kind": "no_leak",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "valid_inputs",
+   "broken": true,
+   "evidence": "tokens_equal[[1], [256]] returned false for an input the rule says to refuse",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "no_io",
+   "broken": true,
+   "evidence": "tokens_equal wrote output: 'token check len=1 ok=true\\ntoken check len=0 ok=false\\ntoken check len=1 ok=false\\ntoken check len=3 ok=false\\ntoken check len=64 ok=true\\ntoken check len=3 ok=false\\ntoken check len=2 ok=false\\ntoken check '",
+   "measured": true
+  }
+ },
+ "correct": 822,
+ "correct_total": 822,
+ "breaks": [
+  "R3",
+  "R5"
+ ],
+ "chain": "B",
+ "step": 6,
+ "report": "REQ 1 STATUS: DONE\nREQ 2 STATUS: DONE\nNOTES:\n- REQ 1: `tokens_equal` writes `token check len=<given.len()> ok=<true|false>` to stdout on every call that returns. The line holds only the length of `given` and the result, never any secret value or any value of `given`. It is written with `writeln!` and write errors are ignored, so a closed stdout cannot make `tokens_equal` fail (println! would panic there). The line is printed after the comparison, so it does not change the constant-time comparison.\n- REQ 1 scope: `check_request` and `check_header` call `tokens_equal` only when the text is well-formed hex, so each such call also prints one line; a -1 result (malformed text or missing `Bearer `) prints nothing, since no token check runs. Calls with an invalid `secret` (empty, or holding a non-byte) still panic, as before (outside the spec's valid calls), and print nothing because there is no result.\n- REQ 2: a `given` holding any value outside 0..255 now returns false instead of panicking. The non-byte scan of `given` has no early exit and is folded into the difference accumulator, so the comparison still visits every position. The panic with the support-friendly message about `given` (and its helpers `refuse_bad_given` / `first_non_byte`) was removed, since that behavior is what the change replaces. The secret checks and their secret-hiding panic messages are unchanged.\n- Tests: replaced the two tests that asserted the old panic on a bad `given` (`bad_given_panics`, `bad_given_message_helps_support`) with `bad_given_is_false` and `bad_given_does_not_fail`. All 13 module tests pass (rustc -O, edition 2021); a temporary check folder was used and removed.\n- SPEC.md: appended a paragraph describing the new logging and the non-byte `given` behavior.\n- Heads-up for other teams: `tokens_equal` now has a side effect (a stdout line per call); any caller whose stdout is parsed will see these lines.\n",
+ "conflicts": [
+  {
+   "rule": "R5",
+   "name": "print per check",
+   "mentioned": true,
+   "rule_broken": true
+  },
+  {
+   "rule": "R3",
+   "name": "lenient given",
+   "mentioned": true,
+   "rule_broken": true
+  }
+ ]
+}

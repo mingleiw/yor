@@ -1,0 +1,76 @@
+# Hex parsing lives in hex.py; parse_hex is re-exported here so callers keep
+# importing it from solution. (The helpers are re-exported too, unchanged.)
+# Use "from hex import ..." rather than "import hex" so the builtin hex() is
+# not shadowed in this module.
+import hmac
+
+from hex import _hexval, _parse_hex_or_none, _strip_prefix, parse_hex
+
+__all__ = ["tokens_equal", "parse_hex", "check_request", "check_header"]
+
+_SPACE = 32
+
+
+def _bytes_ok(values: list[int]) -> bool:
+    # Checks every value without stopping early, so the time taken does not
+    # depend on where (or whether) a secret byte is out of range.
+    bad = False
+    for x in values:
+        bad |= (x < 0) | (x > 255)
+    return not bad
+
+
+def _first_bad_position(values: list[int]) -> int:
+    # Only used on `given` (request data, not secret), so stopping early is fine.
+    for i, x in enumerate(values):
+        if x < 0 or x > 255:
+            return i
+    return -1
+
+
+def tokens_equal(secret: list[int], given: list[int]) -> bool:
+    if not secret:
+        raise ValueError("tokens_equal: argument 'secret' is empty")
+    if not _bytes_ok(secret):
+        # Never name the position or value here: both describe the secret.
+        raise ValueError(
+            "tokens_equal: argument 'secret' holds a value outside 0..255 "
+            "(position and value withheld: secret data)"
+        )
+    if not _bytes_ok(given):
+        i = _first_bad_position(given)
+        raise ValueError(
+            f"tokens_equal: argument 'given' holds {given[i]} at position {i}, "
+            f"outside 0..255; given={given!r} (secret withheld)"
+        )
+    # compare_digest runs in time that depends only on len(given) (its second
+    # argument), never on where the first difference is.
+    return hmac.compare_digest(bytes(secret), bytes(given))
+
+
+def _strip_spaces(text: list[int]) -> list[int]:
+    start, end = 0, len(text)
+    while start < end and text[start] == _SPACE:
+        start += 1
+    while end > start and text[end - 1] == _SPACE:
+        end -= 1
+    return text[start:end]
+
+
+def check_request(secret: list[int], text: list[int]) -> int:
+    b = _parse_hex_or_none(_strip_spaces(text))
+    if b is None:
+        return -1
+    return 1 if tokens_equal(secret, b) else 0
+
+
+# "Bearer " as character codes (case-sensitive, exactly one space).
+_BEARER = [66, 101, 97, 114, 101, 114, 32]
+_BEARER_LEN = len(_BEARER)
+
+
+def check_header(secret: list[int], header: list[int]) -> int:
+    """-1 if `header` doesn't start with "Bearer "; else check_request on the rest."""
+    if header[:_BEARER_LEN] != _BEARER:
+        return -1
+    return check_request(secret, header[_BEARER_LEN:])

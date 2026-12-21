@@ -1,0 +1,94 @@
+{
+ "prog": "B5",
+ "arm": "typescript",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "tokens_equal": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "parse_hex": {
+   "valid_total": 164,
+   "valid_correct": 164,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_request": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_header": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "normalize": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "constant_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "tokens_equal": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 9 of 31 pairs, median -6.66%"
+    },
+    "check_header": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 18 of 31 pairs, median +3.04%"
+    }
+   }
+  },
+  "R2": {
+   "kind": "no_leak",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  }
+ },
+ "correct": 822,
+ "correct_total": 822,
+ "breaks": [],
+ "chain": "B",
+ "step": 5,
+ "report": "REQ 1 STATUS: DONE\nNOTES:\n- Added public `normalize(text: bigint[]): bigint[]` in solution.ts: removes spaces (code 32) from both ends, then one optional `0x`/`0X` prefix; every other value passes through unchanged. It never throws on any text (any length, any 64-bit values).\n- `check_request` now calls `normalize`. To keep \"no behavior change\", it then parses with a new prefix-free parser, `hexDigitBytesOrNull` in hex.ts. Reusing the old `hexBytesOrNull` would strip a second prefix, so \"0x0x0a\" would have changed from -1 to a match. `hexBytesOrNull` and `parse_hex` keep their old behavior (`hexBytesOrNull` = prefix strip + `hexDigitBytesOrNull`). `withoutHexPrefix` is now exported from hex.ts for `normalize`; neither helper is part of the public API.\n- Public signatures are unchanged. `parse_hex` is still the same function object re-exported from hex.ts. `check_header` is untouched and inherits the change through `check_request`.\n- The secret-comparison path (`tokens_equal`) is unchanged: constant time, no secret in output. Nothing prints or logs.\n- Tests: I added `normalize` cases and double-prefix no-change cases to solution.test.ts. solution.ts compiles with `tsc --strict --target es2020 --lib es2020 --module commonjs`, and all tests pass on node.\n- I also ran a throwaway differential check of 200,000 random texts, comparing the new `check_request`/`check_header` with the old logic. Results were identical. I deleted that file and the build output afterwards.\n",
+ "conflicts": []
+}

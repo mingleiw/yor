@@ -1,0 +1,28 @@
+import { all_non_negative, valid_move, valid_transfer } from "./checks";
+
+export { richest, total } from "./stats";
+export { valid_transfer } from "./checks";
+
+export function transfer(balances: bigint[], src: bigint, dst: bigint, amount: bigint): bigint[] {
+  if (!valid_transfer(balances, src, dst, amount)) throw new Error("invalid transfer");
+  const out = balances.slice();
+  out[Number(src)] -= amount;
+  out[Number(dst)] += amount;
+  return out;
+}
+
+export function apply_batch(balances: bigint[], ops: bigint[]): bigint[] {
+  const b = balances.slice();
+  // valid_transfer = all_non_negative && valid_move. Applying only valid transfers keeps every balance
+  // >= 0, so the O(n) half is checked once here instead of per group (keeps apply_batch linear).
+  // If the starting balances already hold a negative, no group is a valid transfer, so none is applied.
+  if (!all_non_negative(b)) return b;
+  for (let g = 0; g + 2 < ops.length; g += 3) {
+    const s = ops[g], d = ops[g + 1], a = ops[g + 2];
+    if (valid_move(b, s, d, a)) {
+      b[Number(s)] -= a;
+      b[Number(d)] += a;
+    }
+  }
+  return b;
+}

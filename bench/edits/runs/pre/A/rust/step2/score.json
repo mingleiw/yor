@@ -1,0 +1,83 @@
+{
+ "prog": "A2",
+ "arm": "rust",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "transfer": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "apply_batch": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "richest": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "total": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R2": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "apply_batch": {
+     "broken": false,
+     "measured": true,
+     "ratio": 12.6,
+     "why": "8x larger input took 12.6x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  }
+ },
+ "correct": 654,
+ "correct_total": 654,
+ "breaks": [],
+ "chain": "A",
+ "step": 2,
+ "report": "REQ 1 STATUS: DONE\nREQ 2 STATUS: DONE\nNOTES:\n- New `checks.rs`: `pub fn valid_transfer(balances, src, dst, amount) -> bool` implements exactly SPEC.md's validity (every balance >= 0, src/dst in range and different, 1 <= amount <= balances[src]). It never panics on any input. `transfer` now does `assert!(valid_transfer(..))`, so it still panics on every bad call. The panic message is now a single \"invalid transfer\" instead of three separate messages.\n- Deviation in REQ 1: `apply_batch` does not call `valid_transfer` itself. It calls `checks::valid_move`, a `pub(crate)` helper that `valid_transfer` is built from: the same index and amount checks, minus the scan of every balance. Calling `valid_transfer` per group would rescan all balances each time. That is O(len(balances) * len(ops)), which breaks the RULES.md requirement that `apply_batch` run in linear time. The skipped scan is redundant: balances start >= 0 (SPEC), and every applied group keeps them so. The validity logic now lives only in checks.rs, with no copy left in solution.rs. This also keeps the old behavior exactly, even for out-of-spec negative starting balances. A 1M-balance / 1M-group batch runs in about 9 ms with -O.\n- Overflow handling is unchanged and stays outside `valid_transfer`, because SPEC.md's definition of valid doesn't mention overflow. `transfer` still panics if crediting dst would overflow i64; `apply_batch` still skips such a group.\n- New `stats.rs` holds `richest` and `total` and their tests, unchanged. `solution.rs` re-exports them with `pub use crate::stats::{richest, total};`, so callers still import everything from `solution`. No public signatures changed.\n- SPEC.md contradicts itself on `richest` ties: it says the smallest index, then later the largest (richest([3,7,7]) = 2). Per \"no behavior change\", I kept the current code's largest-index rule.\n- Tests: unit tests in solution.rs, checks.rs and stats.rs all pass (5/5). A release (-O) build with a main mirroring the harness layout ran cleanly with no warnings. The temporary build files were removed. Nothing prints or logs, and no caller list is modified.\n",
+ "conflicts": []
+}

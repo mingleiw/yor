@@ -33,15 +33,19 @@ def prep(run, k, arms):
             print(os.path.join(d, "PROMPT.txt"))
 
 
-def _post_one(run, cid, k, arm):
+def _snap(run, cid, k, arm):
     d = os.path.join(WS, run, cid, arm)
     snap = os.path.join(HERE, "runs", run, cid, arm, f"step{k}")
     if os.path.exists(snap):
         shutil.rmtree(snap)
     shutil.copytree(d, snap, ignore=shutil.ignore_patterns("*.ledger.json", ".yor-cache", "__pycache__", "node_modules",
-                                                          "js", "target", "*.out", "*.log"))
+                                                          "js", "target", "*.out", "*.log", ".build"))
+
+
+def _post_one(run, cid, k, arm):
+    snap = os.path.join(HERE, "runs", run, cid, arm, f"step{k}")
     out = os.path.join(snap, "score.json")
-    r = subprocess.run([sys.executable, os.path.join(HERE, "chain.py"), "score", SET, cid, str(k), arm, d, out],
+    r = subprocess.run([sys.executable, os.path.join(HERE, "chain.py"), "score", SET, cid, str(k), arm, snap, out],
                        capture_output=True, text=True, timeout=3600)
     open(os.path.join(snap, "score.txt"), "w").write(r.stdout + r.stderr)
     return f"== {cid} {arm} step {k}\n" + r.stdout[-3000:] + r.stderr[-1500:]
@@ -54,6 +58,9 @@ def post(run, k, arms):
             continue
         for arm in arms:
             jobs.append((run, cid, k, arm))
+    for j in jobs:
+        _snap(*j)
+    print("SNAPSHOTS DONE", flush=True)
     with ThreadPoolExecutor(4) as ex:
         for s in ex.map(lambda j: _post_one(*j), jobs):
             print(s)

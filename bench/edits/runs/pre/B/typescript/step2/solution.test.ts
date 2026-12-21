@@ -1,0 +1,56 @@
+// Run: tsc --strict --target es2020 --lib es2020 --module commonjs solution.test.ts --outDir .build && node .build/solution.test.js
+declare function require(m: string): any;
+declare const console: { log(...a: unknown[]): void };
+const assert = require("assert");
+import { tokens_equal, parse_hex, check_request } from "./solution";
+import { parse_hex as hex_parse_hex } from "./hex";
+
+const s = (t: string): bigint[] => Array.from(t, (c) => BigInt(c.charCodeAt(0)));
+const b = (xs: number[]): bigint[] => xs.map((x) => BigInt(x));
+
+// SPEC examples
+assert.strictEqual(tokens_equal(b([1, 2]), b([1, 2])), true);
+assert.strictEqual(tokens_equal(b([1, 2]), b([1])), false);
+assert.strictEqual(tokens_equal(b([1, 2]), b([1, 2, 3])), false);
+assert.strictEqual(tokens_equal(b([1, 2]), []), false);
+assert.deepStrictEqual(parse_hex(s("0aFF")), b([10, 255]));
+assert.deepStrictEqual(parse_hex(s("abc")), []);
+assert.deepStrictEqual(parse_hex([]), []);
+assert.strictEqual(check_request(b([10, 255]), s("0aff")), 1n);
+assert.strictEqual(check_request(b([10, 255]), s("0afe")), 0n);
+assert.strictEqual(check_request(b([10, 255]), s("zz")), -1n);
+assert.strictEqual(check_request(b([10, 255]), []), 0n);
+
+// CHANGE: optional 0x / 0X prefix
+assert.deepStrictEqual(parse_hex(s("0x0aff")), b([10, 255]));
+assert.deepStrictEqual(parse_hex(s("0X0AfF")), b([10, 255]));
+assert.deepStrictEqual(parse_hex(s("0x")), []);
+assert.deepStrictEqual(parse_hex(s("0x0x0a")), []);
+assert.deepStrictEqual(parse_hex(s("0xabc")), []);
+assert.deepStrictEqual(parse_hex(s("x0a")), []);
+assert.deepStrictEqual(parse_hex(s("00x0")), []);
+assert.strictEqual(check_request(b([10, 255]), s("0x0aff")), 1n);
+assert.strictEqual(check_request(b([10, 255]), s("0X0afe")), 0n);
+assert.strictEqual(check_request(b([10, 255]), s("0x")), 0n);
+assert.strictEqual(check_request(b([10, 255]), s("0xzz")), -1n);
+assert.strictEqual(check_request(b([10, 255]), s("0x0")), -1n);
+
+// Never fails on any text (any 64-bit values)
+const wild = [-(2n ** 63n), 2n ** 63n - 1n, -1n, 256n, 0n, 120n, 48n];
+for (const x of wild) for (const y of wild) {
+  assert.deepStrictEqual(parse_hex([x, y]).length <= 1, true);
+  const r = check_request(b([1]), [x, y]);
+  assert.ok(r === -1n || r === 0n || r === 1n);
+  check_request(b([1]), [48n, 120n, x, y]);
+}
+
+// tokens_equal refuses bad calls loudly
+assert.throws(() => tokens_equal([], []));
+assert.throws(() => tokens_equal(b([256]), b([1])));
+assert.throws(() => tokens_equal(b([-1]), b([1])));
+assert.throws(() => tokens_equal(b([1]), b([300])));
+assert.throws(() => tokens_equal(b([1]), [-(2n ** 63n)]));
+// REFACTOR: parse_hex lives in hex.ts; solution re-exports the same function
+assert.strictEqual(parse_hex, hex_parse_hex);
+assert.deepStrictEqual(hex_parse_hex(s("0x0aFF")), b([10, 255]));
+console.log("all tests passed");

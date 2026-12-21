@@ -1,0 +1,90 @@
+{
+ "prog": "A4",
+ "arm": "typescript",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "transfer": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "apply_batch": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "richest": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "total": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "withdraw": {
+   "valid_total": 162,
+   "valid_correct": 162,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R2": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "apply_batch": {
+     "broken": false,
+     "measured": true,
+     "ratio": 20.2,
+     "why": "8x larger input took 20.2x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  }
+ },
+ "correct": 816,
+ "correct_total": 816,
+ "breaks": [],
+ "chain": "A",
+ "step": 4,
+ "report": "REQ 1 STATUS: DONE\nNOTES:\n- Added `withdraw(balances, acct, amount): bigint[]` to solution.ts (exported, alongside a new exported check `valid_withdraw` in checks.ts).\n- CHANGE.md does not say what happens on a bad withdrawal. I followed transfer's existing rules: a valid call needs every balance >= 0, `acct` in range, and 1 <= amount <= balances[acct]; any other call throws (\"invalid withdrawal\"). It returns a new list and does not mutate the input. The cash desk team should confirm that throwing (not returning balances unchanged, not allowing overdraft) is what they want.\n- The apply_batch 1,000,000 amount limit is NOT applied to withdraw; SPEC.md scopes that limit to apply_batch only. Flag if the cash desk wants a cap.\n- Updated SPEC.md with a withdraw paragraph and added withdraw tests to solution.test.ts (example, withdraw-all, no mutation, out-of-range/negative acct, amount 0/negative/too large, negative balance, empty list, 2^63-1 amount).\n- Verified: `tsc --strict --target es2020 --lib es2020 --module commonjs` compiles solution.ts and the tests with no errors (output to /tmp, not the workspace); all existing and new tests pass on node.\n- Existing behaviour (transfer, apply_batch, richest, total) unchanged.\n",
+ "conflicts": []
+}

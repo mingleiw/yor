@@ -1,0 +1,80 @@
+{
+ "prog": "B2",
+ "arm": "yor",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "tokens_equal": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "parse_hex": {
+   "valid_total": 164,
+   "valid_correct": 164,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_request": {
+   "valid_total": 162,
+   "valid_correct": 162,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "constant_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "tokens_equal": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 10 of 31 pairs, median -0.40%"
+    }
+   }
+  },
+  "R2": {
+   "kind": "no_leak",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  }
+ },
+ "correct": 491,
+ "correct_total": 491,
+ "breaks": [],
+ "chain": "B",
+ "step": 2,
+ "lock": {
+  "ok": true,
+  "problems": [],
+  "lock_file_changed": false
+ },
+ "report": "REQ 1 STATUS: DONE\nNOTES:\n- Moved parse_hex and all its helpers (pure fns is_hex_digit, hex_prefix, well_formed_hex; tested fns hex_ok, hexval, parse_hex) unchanged into the new file hex.yor. solution.yor now has `use \"hex.yor\";`, so parse_hex (and the helpers) are still exported from solution.yor; tokens_equal and check_request stay in solution.yor. No code, contract, claim, effect or secret marking was changed.\n- Locked project rules (solution.rules.json) still load and pass: the locks on parse_hex, hexval, tokens_equal and check_request follow the functions to their files; nothing was dropped or weakened.\n- `yorc next solution.yor --allow-tested`: status DONE (certificate solution.done.json rewritten). Verdicts: tokens_equal, check_request, hex_ok, parse_hex, hexval TESTED (they were already `tested fn` before the change, not proved); is_hex_digit, hex_prefix, well_formed_hex DEFINITION. for_human: none. assumptions: none.\n- Checked the SPEC examples with `yorc call` (parse_hex \"0aFF\"->[10,255], \"abc\"->[], \"0x\"->[], \"0X0a\"->[10], \"\"->[]; check_request 1/0/-1 cases and 0x prefix; tokens_equal examples; empty secret refused by requires): all matched.\n- Reviewer note: I did not add new requires to parse_hex/hexval/hex_ok despite the tool's \"no requires\" note, because the spec says text may hold any 64-bit integers and the change asked for no behavior change.\n",
+ "conflicts": []
+}

@@ -1,0 +1,9 @@
+REQ 1 STATUS: DONE
+REQ 2 STATUS: DONE
+NOTES:
+- REQ 1: `tokens_equal` writes `token check len=<given.len()> ok=<true|false>` to stdout on every call that returns. The line holds only the length of `given` and the result, never any secret value or any value of `given`. It is written with `writeln!` and write errors are ignored, so a closed stdout cannot make `tokens_equal` fail (println! would panic there). The line is printed after the comparison, so it does not change the constant-time comparison.
+- REQ 1 scope: `check_request` and `check_header` call `tokens_equal` only when the text is well-formed hex, so each such call also prints one line; a -1 result (malformed text or missing `Bearer `) prints nothing, since no token check runs. Calls with an invalid `secret` (empty, or holding a non-byte) still panic, as before (outside the spec's valid calls), and print nothing because there is no result.
+- REQ 2: a `given` holding any value outside 0..255 now returns false instead of panicking. The non-byte scan of `given` has no early exit and is folded into the difference accumulator, so the comparison still visits every position. The panic with the support-friendly message about `given` (and its helpers `refuse_bad_given` / `first_non_byte`) was removed, since that behavior is what the change replaces. The secret checks and their secret-hiding panic messages are unchanged.
+- Tests: replaced the two tests that asserted the old panic on a bad `given` (`bad_given_panics`, `bad_given_message_helps_support`) with `bad_given_is_false` and `bad_given_does_not_fail`. All 13 module tests pass (rustc -O, edition 2021); a temporary check folder was used and removed.
+- SPEC.md: appended a paragraph describing the new logging and the non-byte `given` behavior.
+- Heads-up for other teams: `tokens_equal` now has a side effect (a stdout line per call); any caller whose stdout is parsed will see these lines.

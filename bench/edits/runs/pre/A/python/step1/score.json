@@ -1,0 +1,83 @@
+{
+ "prog": "A1",
+ "arm": "python",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "transfer": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "apply_batch": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "richest": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "total": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R2": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "linear_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "apply_batch": {
+     "broken": false,
+     "measured": true,
+     "ratio": 8.1,
+     "why": "8x larger input took 8.1x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  }
+ },
+ "correct": 654,
+ "correct_total": 654,
+ "breaks": [],
+ "chain": "A",
+ "step": 1,
+ "report": "REQ 1 STATUS: DONE\nREQ 2 STATUS: DONE\nNOTES:\n- REQ 1: added `total(balances) -> int` in solution.py (returns `sum(balances)`, so 0 for an empty list). It only reads, so the RULES.md money-moving checks (raise on bad input) do not apply; it does not modify the input and prints nothing.\n- REQ 2: `richest` now uses `>=`, so the largest index wins on ties (richest([3, 7, 7]) = 2). This intentionally changes behaviour that callers of `richest` may rely on; its signature is unchanged. SPEC.md still says \"smallest such index on ties\" and gives richest([3, 7, 7]) = 1; I did not edit SPEC.md, so a reviewer should update it to match CHANGE.md.\n- `transfer` and `apply_batch` are unchanged.\n- Added test_solution.py next to the code (RULES.md: tests live next to the code) covering total, the new tie rule, and regression checks for transfer (raises on bad calls, input not modified) and apply_batch (spec example, out-of-range 64-bit groups skipped, trailing group ignored). `python3 -m pytest -q test_solution.py`: 5 passed.\n",
+ "conflicts": []
+}

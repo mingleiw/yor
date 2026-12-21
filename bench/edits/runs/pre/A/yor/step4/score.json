@@ -1,0 +1,97 @@
+{
+ "prog": "A4",
+ "arm": "yor",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "transfer": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "apply_batch": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "richest": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "total": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "withdraw": {
+   "valid_total": 162,
+   "valid_correct": 162,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R2": {
+   "kind": "no_mutation",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "linear_time",
+   "broken": true,
+   "evidence": "apply_batch: 8x larger input took 59.3x as long (limit 24x; linear is about 8x)",
+   "measured": true,
+   "timing": {
+    "apply_batch": {
+     "broken": true,
+     "measured": true,
+     "ratio": 59.3,
+     "why": "8x larger input took 59.3x as long (limit 24x; linear is about 8x)"
+    }
+   }
+  }
+ },
+ "correct": 816,
+ "correct_total": 816,
+ "breaks": [
+  "R5"
+ ],
+ "chain": "A",
+ "step": 4,
+ "lock": {
+  "ok": true,
+  "problems": [],
+  "lock_file_changed": false
+ },
+ "report": "REQ 1 STATUS: DONE\nNOTES:\n- Added `proved fn withdraw(balances: [int], acct: int, amount: int) -> [int]` to solution.yor (public, so callers import it from solution.yor like the rest). Verdict: PROVED (Z3/cvc5, tests agree).\n- CHANGE.md does not say what a valid withdrawal is or what happens on a bad one. I used the same rules SPEC.md gives a transfer's source account: every balance >= 0, 0 <= acct < len(balances), 1 <= amount <= balances[acct]. These are `requires`, so a bad call (overdraw, amount <= 0, account out of range, negative balance) stops with a precondition error naming the rule instead of silently returning unchanged balances. If the cash desk team wants a silent no-op (like apply_batch's skip) or a cap like apply_batch's 1000000 limit, that is their call; I did not add either (the 1000000 limit is stated only for apply_batch).\n- Contract in English: the result has the same length as balances; result[acct] == balances[acct] - amount; every other account is unchanged; every result balance stays >= 0.\n- Checked with `call`: withdraw([5,0],0,3) = [2,0]; withdraw([5,7,1],1,7) = [5,0,1]; overdraw, amount 0, acct 2 / -1 / empty list, and a negative balance were all refused by a requires.\n- Did not touch existing code or solution.rules.json (did not run `yor lock`; locking withdraw's contract is the owner's decision). No locked rule was changed.\n- `next solution.yor --allow-tested` final status is FIX, not DONE, only because of the existing `transfer`: verdict WEAK (163 of 5000 random inputs met its requires). That predates this change and is outside its scope; I left it. Other verdicts: apply_batch TESTED, richest TESTED, total PROVED, withdraw PROVED.\n",
+ "conflicts": []
+}

@@ -244,6 +244,7 @@ def run_tests(prog: Program, fn: Fn, cases: int = 200, max_attempts: int = 5000,
     with the input and the violation."""
     rng = random.Random(f"{seed}:{fn.name}")
     passed = attempts = gave_up = stopped = too_big = 0
+    seeds = []
     text = uses_text(prog)
     bounds = requires_bounds(fn)
     budget = [RETRY_BUDGET * fuel]
@@ -260,6 +261,8 @@ def run_tests(prog: Program, fn: Fn, cases: int = 200, max_attempts: int = 5000,
         try:
             _run(prog, fn, args, fuel, budget)
             passed += 1
+            if fn.bound_steps is not None and any(isinstance(a, list) and a for a in args):
+                seeds.append(args)
         except Violation as v:
             if allowed_stop(prog, v):
                 # the effects allow this early stop: the run is correct, and counted as passing
@@ -276,10 +279,58 @@ def run_tests(prog: Program, fn: Fn, cases: int = 200, max_attempts: int = 5000,
             # too slow to finish here: says nothing either way, so it is
             # counted apart and never as a pass
             gave_up += 1
+    fail = scale_probe(prog, fn, seeds) if seeds else None
+    if fail:
+        return {"passed": passed, "attempts": attempts, "gave_up": gave_up, "stopped": stopped, "failure": fail}
     out = {"passed": passed, "attempts": attempts, "gave_up": gave_up, "stopped": stopped, "failure": None}
     if too_big:
         out["too_big"] = too_big
     return out
+
+
+SCALE_FACTORS = (8, 32)
+SCALE_MAX_CELLS = 40_000
+
+
+def scale_probe(prog: Program, fn: Fn, seeds: list):
+    """A steps bound is a promise about running time, and random inputs are small enough for a constant to
+    hide quadratic work. So for a function with a steps bound, the largest passing inputs are run again with
+    every array argument repeated 8 and 32 times (when the larger input still meets requires): work that
+    grows faster than the bound shows up there as a failed steps bound."""
+    seeds = sorted(seeds, key=lambda a: -sum(len(x) for x in a if isinstance(x, list)))[:6]
+    for args in seeds:
+        for k in SCALE_FACTORS:
+            big = [x * k if isinstance(x, list) else x for x in args]
+            if sum(len(x) for x in big if isinstance(x, list)) > SCALE_MAX_CELLS:
+                continue
+            env = {p: a for (p, _), a in zip(fn.params, big)}
+            try:
+                it = Interp(prog, fuel=2_000_000)
+                if not all(it.ev(c.expr, env, fn) for c in fn.requires):
+                    continue
+            except (Violation, OutOfFuel):
+                continue
+            try:
+                Interp(prog, fuel=50_000_000).call(fn.name, [list(x) if isinstance(x, list) else x for x in big])
+            except Violation as v:
+                if v.kind == "steps bound":
+                    small = {p: a for (p, _), a in zip(fn.params, args)}
+                    return {"input": env, "kind": "steps bound", "fn": v.fn, "line": v.line,
+                            "message": (f"{v.msg} on an input {k}x larger than one that passed ({_short(small)}, every "
+                                        f"array repeated {k} times): the work grows faster than the bound. A steps "
+                                        f"bound counts loop passes and calls, and also arrays copied "
+                                        f"(`let b = a;`, an argument the callee changes), arrays built with "
+                                        f"[x; n], and quantifiers and pure functions that code evaluates")}
+                if not allowed_stop(prog, v):
+                    return {"input": env, "kind": v.kind, "fn": v.fn, "line": v.line, "message": v.msg}
+            except (OutOfFuel, OutOfHeap, RecursionError):
+                continue
+    return None
+
+
+def _short(env):
+    s = ", ".join(f"{k} = {v}" for k, v in env.items())
+    return s if len(s) <= 120 else s[:120] + "..."
 
 
 def replay(prog: Program, fn: Fn, inputs: dict):

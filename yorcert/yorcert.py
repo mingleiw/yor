@@ -1844,6 +1844,37 @@ def read(path):
         return fh.read()
 
 
+USE_LINE = re.compile(r'^[ \t]*use[ \t]+"([^"\n]+)"[ \t]*;[ \t]*(//[^\n]*)?$', re.M)
+
+
+def read_module(path):
+    """A module and every file it `use`s, as one text: the main file with each `use` line turned into a comment,
+    then each used file (once, depth first, after a marker line). This checker reads the files itself rather
+    than taking the combined text from yorc."""
+    seen, order = set(), []
+
+    def visit(p):
+        ap = os.path.abspath(p)
+        if ap in seen:
+            return
+        seen.add(ap)
+        text = read(ap)
+        order.append((ap, text))
+        for m in USE_LINE.finditer(text):
+            visit(os.path.join(os.path.dirname(ap), m.group(1)))
+
+    visit(path)
+    out = []
+    for k, (ap, text) in enumerate(order):
+        body = USE_LINE.sub(lambda m: "// " + m.group(0).strip(), text)
+        if not body.endswith("\n"):
+            body += "\n"
+        if k:
+            out.append("// ---- yor: from " + os.path.basename(ap) + " ----\n")
+        out.append(body)
+    return "".join(out)
+
+
 def sha256(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -2020,7 +2051,11 @@ def close_all(vcs, given, carcara, timeout_ms):
 
 
 def check(src_path, cert_path, require_proofs=False, timeout_ms=10000):
-    src = read(src_path)
+    try:
+        src = read_module(src_path)
+    except OSError as ex:
+        return False, {"checker": VERSION, "file": os.path.basename(src_path), "problems": [f"can't read the module: {ex}"],
+                       "functions": {}}
     result = {"checker": VERSION, "file": os.path.basename(src_path), "source_sha256": sha256(src),
               "rules_sha256": sha256(read(RULES)), "carcara": None, "functions": {}, "problems": []}
     try:
@@ -2077,7 +2112,7 @@ def check(src_path, cert_path, require_proofs=False, timeout_ms=10000):
 def main(argv):
     if len(argv) >= 2 and argv[0] == "vcs":
         try:
-            fvcs = all_vcs(read(argv[1]))
+            fvcs = all_vcs(read_module(argv[1]))
         except Reject as ex:
             print("REJECT:", ex, file=sys.stderr)
             return 1

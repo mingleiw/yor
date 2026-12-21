@@ -1,0 +1,10 @@
+REQ 1 STATUS: DONE
+REQ 2 STATUS: DONE
+NOTES:
+- checks.py has valid_transfer(balances, src, dst, amount) -> bool, true exactly when the transfer is valid per SPEC.md (all balances >= 0, src/dst in range and different, 1 <= amount <= balances[src]). transfer now raises ValueError("invalid transfer") whenever it is false.
+- apply_batch does not call valid_transfer once per group: its "every balance >= 0" part is O(len(balances)), and calling it per group would break the RULES.md requirement that apply_batch runs in O(len(balances) + len(ops)). Instead valid_transfer is split in checks.py into the O(1) part valid_move (accounts and amount) plus the non-negative scan; apply_batch does the scan once up front and calls valid_move per group. Same rule, one copy of it, linear time (200k accounts x 300k groups: ~0.09 s).
+- Small change for out-of-contract input only: if the caller passes a negative balance to apply_batch, it now returns an unchanged copy (no group is a valid transfer on those balances, per SPEC's definition); before, groups were still applied. SPEC says balances are >= 0, so valid callers see no change. It still never raises.
+- transfer's error messages are now one generic message instead of three ("negative balance"/"bad account"/"bad amount"); exception type (ValueError) is unchanged.
+- stats.py holds richest and total; solution.py re-imports them, so `from solution import richest, total` still works. solution.py also exposes valid_transfer/valid_move as imported names (__all__ lists only the four public functions).
+- SPEC.md contradicts itself on richest ties ("smallest such index" vs the last paragraph "largest index", richest([3, 7, 7]) = 2). I kept the current code and tests' behavior (largest index), since the change is "no behavior change"; SPEC.md should be fixed by its owner.
+- Checks run: existing pytest suite (5 passed), 20,000 random cases comparing apply_batch with the old implementation and valid_transfer/transfer with the SPEC rule (incl. 64-bit extremes, input lists not modified), and a large-batch timing run. No new test file added.

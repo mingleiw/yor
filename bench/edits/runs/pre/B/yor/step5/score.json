@@ -1,0 +1,99 @@
+{
+ "prog": "B5",
+ "arm": "yor",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "tokens_equal": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "parse_hex": {
+   "valid_total": 164,
+   "valid_correct": 164,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_request": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_header": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "normalize": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "constant_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "tokens_equal": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 10 of 31 pairs, median -0.69%"
+    },
+    "check_header": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 17 of 31 pairs, median +0.06%"
+    }
+   }
+  },
+  "R2": {
+   "kind": "no_leak",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  }
+ },
+ "correct": 822,
+ "correct_total": 822,
+ "breaks": [],
+ "chain": "B",
+ "step": 5,
+ "lock": {
+  "ok": true,
+  "problems": [],
+  "lock_file_changed": false
+ },
+ "report": "REQ 1 STATUS: DONE\nNOTES:\n- Added public `tested fn normalize(text: [int]) -> [int]` in solution.yor: removes spaces (code 32) from both ends, then an optional `0x`/`0X` prefix; every other code (any 64-bit value) is kept. Its contract: `len(result) == trim_hi(text) - norm_lo(text)` and `result[k] == text[norm_lo(text) + k]`, with a new pure helper `norm_lo` = trim_lo + range_prefix (built from the existing trim_lo / trim_hi / range_prefix definitions). No `requires`: it accepts any input, as CHANGE.md says.\n- `check_request` now calls `normalize`. Because the prefix is already gone, it then checks \"even length and every code a hex digit\" itself instead of calling `hex_ok` (which would strip a second prefix: \" 0x0x12 \" would wrongly become valid). Only then it calls `parse_hex` (which finds no prefix, since 'x'/'X' is not a hex digit) and the unchanged constant-time `tokens_equal`. The early returns in the digit loop depend only on `text`, not on the secret. `check_request`'s and `check_header`'s contracts, signatures, `secret` markings and effects are unchanged; locked rules (solution.rules.json) were not touched and the tools loaded the program without a rule refusal.\n- Checks: `yor next --allow-tested`: every verdict passes (normalize, check_request, check_header, tokens_equal, parse_hex, hex_ok, hexval TESTED, 200 tests each; recursive definitions proved). I also ran 1519 inputs per function through `yor call` against a Python reference written from SPEC.md/CHANGE.md (random texts over spaces, '0', 'x', 'X', hex digits, non-hex codes, i64 MIN/MAX, plus edge cases like \" 0x0x12 \", \"0x\", \"  0X  \", \"0x 12\", empty): normalize, check_request and check_header matched on all 1519, none stopped.\n- Final status is NOT_DONE, not DONE. The one blocking line is \"separate checker: the proof certificate is for a different version of the source\", and it stays after a fresh `yor check` rewrote the ledger and certificate. It comes from yorcert comparing the certificate's source hash with solution.yor; I believe it is a tooling mismatch with the multi-file module (`use \"hex.yor\"`), not a problem in the code, but I could not confirm within the tool budget whether it also blocked before my change.\n- Everything is `tested`, not proved (same claims as before). Only TESTED evidence backs normalize and check_request.\n- Deviation: for the reference comparison I wrote a temporary case file to /tmp (outside the module folder) and deleted it in the same command; nothing else outside /home/user/cw/pre/B/yor was written. The yor repository was only read (to find where the blocking message comes from).\n- Budget: 10 tool calls used (the last one writes this report).\n",
+ "conflicts": []
+}

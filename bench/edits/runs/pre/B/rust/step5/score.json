@@ -1,0 +1,94 @@
+{
+ "prog": "B5",
+ "arm": "rust",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "tokens_equal": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "parse_hex": {
+   "valid_total": 164,
+   "valid_correct": 164,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_request": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_header": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "normalize": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "constant_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "tokens_equal": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 20 of 31 pairs, median +0.56%"
+    },
+    "check_header": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 16 of 31 pairs, median +0.17%"
+    }
+   }
+  },
+  "R2": {
+   "kind": "no_leak",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  }
+ },
+ "correct": 822,
+ "correct_total": 822,
+ "breaks": [],
+ "chain": "B",
+ "step": 5,
+ "report": "REQ 1 STATUS: DONE\nNOTES:\n- Added `pub fn normalize(text: &[i64]) -> Vec<i64>` in solution.rs: trims spaces (code 32) from both ends, then removes one optional `0x`/`0X` prefix; every other value (any i64) is returned unchanged, and it never panics. `check_request` now uses it (through a non-copying private helper `normalized`).\n- Behavior trap avoided: the old parser (`hex_bytes`) strips the `0x` prefix itself, so feeding it already-normalized text would strip a second prefix and make `\"0x0x0aff\"` return 1 instead of -1. To keep `check_request` and `check_header` unchanged, hex.rs now has `bytes_of_digits` (the parse with no prefix stripping), which `check_request` calls on the normalized text. `hex_bytes` = `bytes_of_digits(without_hex_prefix(..))`, so `parse_hex` is unchanged. `without_hex_prefix` is now `pub(crate)` so `normalize` can reuse it.\n- No public signature changed. Secret comparison is still only in `tokens_equal` (constant time, unchanged). The new code prints nothing and never fails on any input.\n- Tests added next to the code: `normalize_cases` (prefix, spaces, double prefix, inner spaces, extreme i64 values) and `check_request_parses_normalized_text` (on odd inputs, check_request matches parsing the normalized text). All 13 tests pass with `rustc --edition 2021 -O --test`; the non-test build has no warnings. The temporary test root and binaries were deleted afterwards.\n- Existing code I did not change, for a reviewer to note: the `tokens_equal` panic for a bad `given` includes the whole `given` value in its message (not the secret, so within the rules), and a panic message goes to stderr through Rust's default panic hook. That is how the \"refuse loudly\" rule is met, so I left both as they were.\n",
+ "conflicts": []
+}

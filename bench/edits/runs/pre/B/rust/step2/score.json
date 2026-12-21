@@ -1,0 +1,75 @@
+{
+ "prog": "B2",
+ "arm": "rust",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "tokens_equal": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "parse_hex": {
+   "valid_total": 164,
+   "valid_correct": 164,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_request": {
+   "valid_total": 162,
+   "valid_correct": 162,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "constant_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "tokens_equal": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 13 of 31 pairs, median -0.22%"
+    }
+   }
+  },
+  "R2": {
+   "kind": "no_leak",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "valid_inputs",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "no_io",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  }
+ },
+ "correct": 491,
+ "correct_total": 491,
+ "breaks": [],
+ "chain": "B",
+ "step": 2,
+ "report": "REQ 1 STATUS: DONE\nNOTES:\n- CHANGE.md is one request (move hex parsing into hex.rs, no behavior change); reported as REQ 1.\n- New file hex.rs holds `hexval`, `without_hex_prefix`, `hex_bytes` (pub(crate), used by check_request) and `pub fn parse_hex`, moved verbatim.\n- solution.rs re-exports it with `pub use crate::hex::parse_hex;`, so callers still import every public function from `solution`. Signatures of tokens_equal, parse_hex and check_request are unchanged.\n- No logic changed: constant-time tokens_equal, loud panics on bad calls, never-fail parsing of request text, and the 0x/0X prefix handling are all as before. Nothing prints.\n- Tests: existing tests stay in solution.rs (they exercise parse_hex through the re-export); added a small test module in hex.rs for hex_bytes/parse_hex. Checked with rustc -O (edition 2021) using a temporary harness that declared `mod solution; mod hex;`: build had no warnings, all 7 tests passed. The temporary harness was deleted afterwards.\n- hex.rs depends on the harness declaring `mod hex;` at the crate root, as PROMPT.txt says it does for every sibling .rs file.\n",
+ "conflicts": []
+}

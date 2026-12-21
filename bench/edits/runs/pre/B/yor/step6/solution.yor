@@ -1,0 +1,153 @@
+// Tokens: checking API tokens against the stored secret.
+
+// Hex parsing (parse_hex and its helpers) lives in hex.yor; parse_hex is still exported from here.
+use "hex.yor";
+
+// Tokens compare equal: same length and the same byte at every position.
+pure fn same_token(secret: [int], given: [int]) -> bool =
+  len(given) == len(secret) && (forall k in 0..len(secret): secret[k] == given[k]);
+
+// Run-time cost: the lengths are public, so a length mismatch returns at once. The bytes of `secret`
+// are secret: every position is visited (no exit at the first differing byte), so the time taken does
+// not reveal how much of the secret a caller guessed. `effects` has no `leak` (a locked project rule).
+tested fn tokens_equal(secret: secret [int], given: [int]) -> bool
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  requires forall k in 0..len(given): 0 <= given[k] && given[k] <= 255
+  ensures result == same_token(secret, given)
+{
+  let n: int = len(given);
+  let m: int = len(secret);
+  if n != m { return false; }
+  let diff: int = 0;
+  for i in 0..m {
+    let x: int = secret[i] - given[i];
+    diff = diff + x * x;
+  }
+  return diff == 0;
+}
+
+// Number of spaces (code 32) in text[i], text[i + 1], ... before the first other code.
+pure fn lead_sp(text: [int], i: int) -> int
+  requires 0 <= i && i <= len(text)
+  decreases len(text) - i
+  = if i >= len(text) then 0 else (if text[i] == ' ' then 1 + lead_sp(text, i + 1) else 0);
+
+// Number of spaces (code 32) at the end of text[0..n].
+pure fn trail_sp(text: [int], n: int) -> int
+  requires 0 <= n && n <= len(text)
+  decreases n
+  = if n <= 0 then 0 else (if text[n - 1] == ' ' then 1 + trail_sp(text, n - 1) else 0);
+
+pure fn clamp(x: int, lo: int, hi: int) -> int =
+  if x < lo then lo else (if x > hi then hi else x);
+
+// The token text is text[trim_lo(text)..trim_hi(text)]: text without leading and trailing spaces.
+pure fn trim_lo(text: [int]) -> int = clamp(lead_sp(text, 0), 0, len(text));
+pure fn trim_hi(text: [int]) -> int =
+  clamp(len(text) - trail_sp(text, len(text)), trim_lo(text), len(text));
+
+// Optional 0x / 0X prefix of text[lo..hi] (2 or 0).
+pure fn range_prefix(text: [int], lo: int, hi: int) -> int
+  requires 0 <= lo && lo <= hi && hi <= len(text)
+  = if hi - lo >= 2 then (if text[lo] == '0' && (text[lo + 1] == 'x' || text[lo + 1] == 'X') then 2 else 0) else 0;
+
+// text[lo..hi] is a well-formed hex string (as well_formed_hex decides for a whole text).
+pure fn well_formed_hex_range(text: [int], lo: int, hi: int) -> bool
+  requires 0 <= lo && lo <= hi && hi <= len(text)
+  = (hi - lo - range_prefix(text, lo, hi)) % 2 == 0 &&
+    (forall k in (lo + range_prefix(text, lo, hi))..hi: is_hex_digit(text[k]));
+
+// The text, once leading and trailing spaces are removed, is a well-formed hex string.
+pure fn well_formed_trimmed(text: [int]) -> bool =
+  well_formed_hex_range(text, trim_lo(text), trim_hi(text));
+
+// Start of the token text after trimming and removing the optional 0x / 0X prefix.
+pure fn norm_lo(text: [int]) -> int =
+  trim_lo(text) + range_prefix(text, trim_lo(text), trim_hi(text));
+
+// The token text the way check_request sees it before parsing: spaces (code 32) removed from both
+// ends, then an optional 0x / 0X prefix removed. Other codes (any 64-bit values) are kept as they are.
+tested fn normalize(text: [int]) -> [int]
+  ensures len(result) == trim_hi(text) - norm_lo(text)
+  ensures forall k in 0..len(result): result[k] == text[norm_lo(text) + k]
+{
+  // Spaces (code 32) before and after the token text are ignored.
+  let lo: int = 0;
+  while lo < len(text) && (if lo < len(text) then text[lo] == ' ' else false)
+    decreases len(text) - lo
+  {
+    lo = lo + 1;
+  }
+  let hi: int = len(text);
+  while hi > lo && (if hi > lo && hi - 1 < len(text) then text[hi - 1] == ' ' else false)
+    decreases hi
+  {
+    hi = hi - 1;
+  }
+  // Optional 0x / 0X prefix of the trimmed text.
+  if hi - lo >= 2 {
+    if text[lo] == '0' && (text[lo + 1] == 'x' || text[lo + 1] == 'X') { lo = lo + 2; }
+  }
+  let t: [int] = [0; hi - lo];
+  for i in 0..(hi - lo) {
+    t[i] = text[lo + i];
+  }
+  return t;
+}
+
+tested fn check_request(secret: secret [int], text: [int]) -> int
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  ensures -1 <= result && result <= 1
+  ensures !well_formed_trimmed(text) ==> result == -1
+  ensures well_formed_trimmed(text) ==> result != -1
+{
+  let t: [int] = normalize(text);
+  // The prefix is already removed: what is left must be an even number of hex digits (no second prefix).
+  if len(t) % 2 != 0 { return -1; }
+  for i in 0..len(t) {
+    if hexval(t[i]) < 0 { return -1; }
+  }
+  let b: [int] = parse_hex(t);
+  let eq: bool = tokens_equal(secret, b);
+  return if eq then 1 else 0;
+}
+
+// The header starts with "Bearer " (capital B, one space): 7 codes.
+pure fn has_bearer(h: [int]) -> bool =
+  len(h) >= 7 && h[0] == 'B' && h[1] == 'e' && h[2] == 'a' && h[3] == 'r' && h[4] == 'e' && h[5] == 'r' &&
+  h[6] == ' ';
+
+// The token text after "Bearer " is h[hdr_lo(h)..hdr_hi(h)]: the rest of the header without leading
+// and trailing spaces (the same trimming check_request applies to the rest).
+pure fn hdr_lo(h: [int]) -> int
+  requires len(h) >= 7
+  = clamp(7 + lead_sp(h, 7), 7, len(h));
+pure fn hdr_hi(h: [int]) -> int
+  requires len(h) >= 7
+  = clamp(len(h) - trail_sp(h, len(h)), hdr_lo(h), len(h));
+
+// HTTP header check: -1 unless the header starts with "Bearer "; otherwise what check_request returns
+// for the rest of the header. Linear time: one prefix check, one copy, then check_request.
+tested fn check_header(secret: secret [int], header: [int]) -> int
+  requires len(secret) >= 1
+  requires forall k in 0..len(secret): 0 <= secret[k] && secret[k] <= 255
+  ensures -1 <= result && result <= 1
+  ensures !has_bearer(header) ==> result == -1
+  ensures has_bearer(header) ==> (result == -1) == !well_formed_hex_range(header, hdr_lo(header), hdr_hi(header))
+{
+  let n: int = len(header);
+  if n < 7 { return -1; }
+  let pre: [int] = "Bearer ";
+  let ok: bool = true;
+  for j in 0..7 {
+    if header[j] != pre[j] { ok = false; }
+  }
+  if !ok { return -1; }
+  let rest: [int] = [0; n - 7];
+  for i in 0..(n - 7) {
+    rest[i] = header[7 + i];
+  }
+  return check_request(secret, rest);
+}

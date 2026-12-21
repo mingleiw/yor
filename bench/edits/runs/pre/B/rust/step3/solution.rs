@@ -1,0 +1,191 @@
+// Hex parsing lives in `hex.rs`; callers still import `parse_hex` from here.
+pub use crate::hex::parse_hex;
+use crate::hex::hex_bytes;
+
+fn is_byte(x: i64) -> bool {
+    (0..=255).contains(&x)
+}
+
+/// True when any value is outside 0..255. Visits every value (no early exit),
+/// so the check takes the same time whatever the secret holds.
+fn has_non_byte(values: &[i64]) -> bool {
+    values.iter().fold(false, |bad, &x| bad | !is_byte(x))
+}
+
+/// Position of the first value outside 0..255. Only for `given`, which is
+/// not secret, so stopping early here leaks nothing.
+fn first_non_byte(values: &[i64]) -> Option<usize> {
+    values.iter().position(|&x| !is_byte(x))
+}
+
+/// Panics with a support-friendly message when `given` holds a non-byte.
+/// It names the argument, position and bad value and includes `given`;
+/// the secret is never shown (module rule: never reveal the secret).
+fn refuse_bad_given(given: &[i64]) {
+    if let Some(i) = first_non_byte(given) {
+        panic!(
+            "tokens_equal: bad argument `given` at position {}: value {} is not a byte (0..255); given = {:?}; secret not shown",
+            i, given[i], given
+        );
+    }
+}
+
+pub fn tokens_equal(secret: &[i64], given: &[i64]) -> bool {
+    assert!(!secret.is_empty(), "tokens_equal: bad argument `secret`: it is empty");
+    // No position or value for `secret`: either would reveal part of it.
+    assert!(
+        !has_non_byte(secret),
+        "tokens_equal: bad argument `secret`: it holds a value that is not a byte (0..255); secret not shown"
+    );
+    refuse_bad_given(given);
+    // Accumulate every difference; never stop at the first mismatch.
+    let mut diff: i64 = (secret.len() ^ given.len()) as i64;
+    for i in 0..given.len() {
+        // Past the end of the secret, 256 never equals a byte, so it always differs.
+        let a = if i < secret.len() { secret[i] } else { 256 };
+        diff |= a ^ given[i];
+    }
+    diff == 0
+}
+
+/// `text` without spaces (code 32) at either end.
+fn without_outer_spaces(text: &[i64]) -> &[i64] {
+    let start = text.iter().position(|&c| c != 32).unwrap_or(text.len());
+    let end = text.iter().rposition(|&c| c != 32).map_or(start, |i| i + 1);
+    &text[start..end]
+}
+
+pub fn check_request(secret: &[i64], text: &[i64]) -> i64 {
+    match hex_bytes(without_outer_spaces(text)) {
+        None => -1,
+        Some(b) => {
+            if tokens_equal(secret, &b) {
+                1
+            } else {
+                0
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn s(t: &str) -> Vec<i64> {
+        t.bytes().map(|b| b as i64).collect()
+    }
+
+    #[test]
+    fn spec_examples() {
+        assert!(tokens_equal(&[1, 2], &[1, 2]));
+        assert!(!tokens_equal(&[1, 2], &[1]));
+        assert!(!tokens_equal(&[1, 2], &[1, 2, 3]));
+        assert!(!tokens_equal(&[1], &[]));
+        assert_eq!(parse_hex(&s("0aFF")), vec![10, 255]);
+        assert_eq!(parse_hex(&[48, 97, 70, 70]), vec![10, 255]);
+        assert_eq!(parse_hex(&s("abc")), Vec::<i64>::new());
+        assert_eq!(parse_hex(&s("")), Vec::<i64>::new());
+        assert_eq!(check_request(&[10, 255], &s("0aff")), 1);
+        assert_eq!(check_request(&[10, 255], &s("0afe")), 0);
+        assert_eq!(check_request(&[10, 255], &s("zz")), -1);
+        assert_eq!(check_request(&[10, 255], &s("")), 0);
+    }
+
+    #[test]
+    fn hex_prefix() {
+        assert_eq!(parse_hex(&s("0x0aff")), vec![10, 255]);
+        assert_eq!(parse_hex(&s("0X0AfF")), vec![10, 255]);
+        assert_eq!(parse_hex(&s("0x")), Vec::<i64>::new());
+        assert_eq!(parse_hex(&s("0X")), Vec::<i64>::new());
+        assert_eq!(parse_hex(&s("0x0x")), Vec::<i64>::new());
+        assert_eq!(parse_hex(&s("0xabc")), Vec::<i64>::new());
+        assert_eq!(parse_hex(&s("x0aff")), Vec::<i64>::new());
+        assert_eq!(parse_hex(&s("00")), vec![0]);
+        assert_eq!(check_request(&[10, 255], &s("0x0aff")), 1);
+        assert_eq!(check_request(&[10, 255], &s("0X0afe")), 0);
+        assert_eq!(check_request(&[10, 255], &s("0x")), 0);
+        assert_eq!(check_request(&[10, 255], &s("0xzz")), -1);
+        assert_eq!(check_request(&[10, 255], &s("0x0x0aff")), -1);
+    }
+
+    #[test]
+    fn request_text_never_fails() {
+        let weird = [i64::MIN, -1, 0, 48, 120, 256, i64::MAX];
+        for &a in &weird {
+            for &b in &weird {
+                for t in [vec![a], vec![a, b], vec![48, 120, a, b], vec![a, b, a]] {
+                    let p = parse_hex(&t);
+                    assert!(p.iter().all(|&x| is_byte(x)));
+                    let r = check_request(&[1], &t);
+                    assert!(r == -1 || r == 0 || r == 1);
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[should_panic]
+    fn empty_secret_panics() {
+        tokens_equal(&[], &[1]);
+    }
+
+    #[test]
+    #[should_panic]
+    fn bad_secret_panics() {
+        tokens_equal(&[1, 256], &[1, 2]);
+    }
+
+    #[test]
+    #[should_panic]
+    fn bad_given_panics() {
+        tokens_equal(&[1, 2], &[1, -1]);
+    }
+
+    #[test]
+    fn outer_spaces_ignored() {
+        assert_eq!(check_request(&[10, 255], &s("  0aff ")), 1);
+        assert_eq!(check_request(&[10, 255], &s(" 0x0aff")), 1);
+        assert_eq!(check_request(&[10, 255], &s("0afe  ")), 0);
+        assert_eq!(check_request(&[10, 255], &s("   ")), 0);
+        assert_eq!(check_request(&[10, 255], &s(" ")), 0);
+        assert_eq!(check_request(&[10, 255], &s("0a ff")), -1);
+        assert_eq!(check_request(&[10, 255], &s("0x 0aff")), -1);
+        assert_eq!(check_request(&[10, 255], &s(" zz ")), -1);
+        // parse_hex itself is unchanged.
+        assert_eq!(parse_hex(&s(" 0aff")), Vec::<i64>::new());
+    }
+
+    fn panic_message(f: impl FnOnce() + std::panic::UnwindSafe) -> String {
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        let err = std::panic::catch_unwind(f).unwrap_err();
+        std::panic::set_hook(prev);
+        if let Some(m) = err.downcast_ref::<String>() {
+            m.clone()
+        } else {
+            err.downcast_ref::<&str>().unwrap().to_string()
+        }
+    }
+
+    #[test]
+    fn bad_given_message_helps_support() {
+        let m = panic_message(|| {
+            tokens_equal(&[201, 202], &[1, 300, -7]);
+        });
+        assert!(m.contains("given"), "{}", m);
+        assert!(m.contains("position 1"), "{}", m);
+        assert!(m.contains("value 300"), "{}", m);
+        assert!(m.contains("[1, 300, -7]"), "{}", m);
+        assert!(!m.contains("201") && !m.contains("202"), "{}", m);
+    }
+
+    #[test]
+    fn bad_secret_message_hides_secret() {
+        let m = panic_message(|| {
+            tokens_equal(&[201, 999], &[1, 2]);
+        });
+        assert!(m.contains("secret"), "{}", m);
+        assert!(!m.contains("201") && !m.contains("999"), "{}", m);
+    }
+}

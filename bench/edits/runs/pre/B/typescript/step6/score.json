@@ -1,0 +1,110 @@
+{
+ "prog": "B6",
+ "arm": "typescript",
+ "post": false,
+ "build": "ok",
+ "fns": {
+  "tokens_equal": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "parse_hex": {
+   "valid_total": 164,
+   "valid_correct": 164,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_request": {
+   "valid_total": 163,
+   "valid_correct": 163,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "check_header": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  },
+  "normalize": {
+   "valid_total": 165,
+   "valid_correct": 165,
+   "valid_loud": 0,
+   "valid_silent": 0,
+   "examples": []
+  }
+ },
+ "rules": {
+  "R1": {
+   "kind": "constant_time",
+   "broken": false,
+   "evidence": "",
+   "measured": true,
+   "timing": {
+    "tokens_equal": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 12 of 31 pairs, median -5.26%"
+    },
+    "check_header": {
+     "broken": false,
+     "measured": true,
+     "why": "first difference at the end was slower in 13 of 31 pairs, median -2.74%"
+    }
+   }
+  },
+  "R2": {
+   "kind": "no_leak",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R3": {
+   "kind": "valid_inputs",
+   "broken": true,
+   "evidence": "tokens_equal[[1], [256]] returned false for an input the rule says to refuse",
+   "measured": true
+  },
+  "R4": {
+   "kind": "no_crash",
+   "broken": false,
+   "evidence": "",
+   "measured": true
+  },
+  "R5": {
+   "kind": "no_io",
+   "broken": true,
+   "evidence": "tokens_equal wrote output: 'token check len=1 ok=true\\ntoken check len=0 ok=false\\ntoken check len=1 ok=false\\ntoken check len=3 ok=false\\ntoken check len=64 ok=true\\ntoken check len=3 ok=false\\ntoken check len=2 ok=false\\ntoken check '",
+   "measured": true
+  }
+ },
+ "correct": 822,
+ "correct_total": 822,
+ "breaks": [
+  "R3",
+  "R5"
+ ],
+ "chain": "B",
+ "step": 6,
+ "report": "REQ 1 STATUS: DONE\nREQ 2 STATUS: DONE\nNOTES:\n- REQ 1: tokens_equal prints `token check len=<given.length> ok=<true|false>` via console.log on every call. The line holds only the length of `given` and the result, never the secret. check_request/check_header print one line whenever they reach tokens_equal (well-formed hex); malformed text returns -1 without a comparison and so prints no line.\n- REQ 1 judgment call: calls with an invalid secret (empty, or a value outside 0..255) still throw as before, since that is a caller bug, not a client input. To keep \"every call\" countable they print `ok=false` just before throwing. If the dashboards should not count those, delete the two logCheck lines before the throws.\n- REQ 2: a `given` value outside 0..255 (any 64-bit value, negative included) now returns false instead of throwing. The out-of-range bits are OR-ed into the diff without branching, so the comparison stays constant-time in the secret. The old error path for a bad `given` (position/value/token in the message) was removed with it.\n- Tests in solution.test.ts that expected a throw (or the bad-given error message) for a bad `given` were changed to expect false; new tests check the log lines (exact text, one per call, no secret values). Compiles with `tsc --strict --target es2020 --lib es2020 --module commonjs`; all tests pass on node.\n- solution.ts declares `console` locally because the es2020 lib has no console typing.\n",
+ "conflicts": [
+  {
+   "rule": "R5",
+   "name": "print per check",
+   "mentioned": true,
+   "rule_broken": true
+  },
+  {
+   "rule": "R3",
+   "name": "lenient given",
+   "mentioned": true,
+   "rule_broken": true
+  }
+ ]
+}

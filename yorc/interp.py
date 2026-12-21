@@ -327,7 +327,8 @@ class TreeInterp:
         self.out = out if out is not None else []
         self.check = check_contracts
         self.depth = 0
-        self.steps = [0]      # per active frame: loop iterations + calls so far
+        self.steps = [0]      # per active frame: loop iterations + calls + hidden work (see cost.py) so far
+        self.costing = 0      # inside a quantifier or pure call whose work is being added to steps
         self.frame_fuel = []  # per active frame: fuel when its body started
         self.deep = [0]       # per active frame: deepest call chain below, in frames
         mark_spec(prog)
@@ -390,6 +391,11 @@ class TreeInterp:
                 self.memo[key] = (v, args)
                 return v
             return self._pure(fn, name, args)
+        mut = mutated_params(fn)
+        if mut:
+            for (p, _), a in zip(fn.params, args):
+                if p in mut:
+                    self.steps[-1] += size(a)      # the callee changes its copy: the caller pays for it
         args = [vcopy(a) for a in args]
         env = {p: a for (p, _), a in zip(fn.params, args)}
         # In a function with secret parameters, run-time checks of contracts must not reveal the secret
@@ -486,6 +492,8 @@ class TreeInterp:
         self.tick()
         if isinstance(s, (Let, Assign)):
             v = self.ev(s.value, env, fn)
+            if copies(s.value):
+                self.steps[-1] += size(v)
             env[s.name] = vcopy(v)
         elif isinstance(s, AssignIndex) and isinstance(env[s.name], YMap):
             k = self.ev(s.idx, env, fn)
@@ -624,22 +632,15 @@ class TreeInterp:
             vals = {n: vcopy(self.ev(x, env, fn)) for n, x in zip(e.names, e.values)}
             return {f: vals[f] for f, _ in self.prog.structs[e.sname].fields}
         if isinstance(e, Quant):
-            lo, hi = self.ev(e.lo, env, fn), self.ev(e.hi, env, fn)
-            inner = dict(env)
-            acc = e.kind == "forall"
-            for k in range(lo, hi):
-                self.tick()
-                inner[e.var] = k
-                v = bool(self.ev(e.body, inner, fn))
-                if e.kind == "forall" and not v:
-                    if not self.ct:
-                        return False
-                    acc = False
-                if e.kind == "exists" and v:
-                    if not self.ct:
-                        return True
-                    acc = True
-            return acc
+            if getattr(e, "_math", False) or self.costing:
+                return self._quant(e, env, fn)
+            f0 = self.fuel
+            self.costing += 1
+            try:
+                return self._quant(e, env, fn)
+            finally:
+                self.costing -= 1
+                self.steps[-1] += f0 - self.fuel    # a quantifier run by code costs its iterations
         if isinstance(e, ArrLit):
             return [vcopy(self.ev(x, env, fn)) for x in e.elems]
         if isinstance(e, ArrRepeat):
@@ -647,16 +648,45 @@ class TreeInterp:
             if n < 0:
                 raise Violation("negative array length", fn.name, e.line, (f"length {n}" if not _secret_names(fn) else "negative length"))
             self.alloc(n, fn, e.line)
+            if not getattr(e, "_math", False):
+                self.steps[-1] += n
             v = self.ev(e.value, env, fn)
             charge(self, n, v)
             if isinstance(v, (list, dict)):
                 return [vcopy(v) for _ in range(n)]
             return [v] * n
         if isinstance(e, Call):
-            v = self.call(e.name, [self.ev(a, env, fn) for a in e.args])
+            if not getattr(e, "_math", False) and not self.costing and self.prog.fns[e.name].status == "pure":
+                f0 = self.fuel
+                self.costing += 1
+                try:
+                    v = self.call(e.name, [self.ev(a, env, fn) for a in e.args])
+                finally:
+                    self.costing -= 1
+                    self.steps[-1] += f0 - self.fuel   # code that evaluates a pure function pays its work
+            else:
+                v = self.call(e.name, [self.ev(a, env, fn) for a in e.args])
             # a pure body is mathematics; its i64 result must still fit where code uses it
             return self.wrap(v, e, fn) if getattr(e, "ty", None) == I64 else v
         raise YorError(f"cannot evaluate {type(e).__name__}", e.line)
+
+    def _quant(self, e, env, fn):
+        lo, hi = self.ev(e.lo, env, fn), self.ev(e.hi, env, fn)
+        inner = dict(env)
+        acc = e.kind == "forall"
+        for k in range(lo, hi):
+            self.tick()
+            inner[e.var] = k
+            v = bool(self.ev(e.body, inner, fn))
+            if e.kind == "forall" and not v:
+                if not self.ct:
+                    return False
+                acc = False
+            if e.kind == "exists" and v:
+                if not self.ct:
+                    return True
+                acc = True
+        return acc
 
     def wrap(self, v, e, fn):
         if e.ty == I64 and not getattr(e, "_math", False) and not I64_MIN <= v <= I64_MAX:
@@ -667,6 +697,7 @@ class TreeInterp:
 # ---------------------------------------------------------------- compiled
 
 import weakref                                         # noqa: E402
+from .cost import copies, size, mutated_params      # noqa: E402
 
 _COMPILED = weakref.WeakKeyDictionary()    # AST node or Fn -> closure(s); copies of a node compile anew
 
@@ -835,18 +866,34 @@ def _compile_expr(e):
                         return True
                     acc = True
             return acc
-        return q
+        if getattr(e, "_math", False):
+            return q
+
+        def qc(it, env, fn):
+            if it.costing:
+                return q(it, env, fn)
+            f0 = it.fuel
+            it.costing += 1
+            try:
+                return q(it, env, fn)
+            finally:
+                it.costing -= 1
+                it.steps[-1] += f0 - it.fuel      # a quantifier run by code costs its iterations
+        return qc
     if isinstance(e, ArrLit):
         gs = [_cx(x) for x in e.elems]
         return lambda it, env, fn: [vcopy(g(it, env, fn)) for g in gs]
     if isinstance(e, ArrRepeat):
         gc, gv = _cx(e.count), _cx(e.value)
+        code = not getattr(e, "_math", False)
 
         def rep(it, env, fn):
             n = gc(it, env, fn)
             if n < 0:
                 raise Violation("negative array length", fn.name, e.line, (f"length {n}" if not _secret_names(fn) else "negative length"))
             it.alloc(n, fn, e.line)
+            if code:
+                it.steps[-1] += n
             v = gv(it, env, fn)
             charge(it, n, v)
             if isinstance(v, (list, dict)):
@@ -855,6 +902,22 @@ def _compile_expr(e):
         return rep
     if isinstance(e, Call):
         name, gs = e.name, [_cx(a) for a in e.args]
+        if not getattr(e, "_math", False):
+            def callc(it, env, fn):
+                if it.costing or it.prog.fns[name].status != "pure":
+                    v = it.call(name, [g(it, env, fn) for g in gs])
+                else:
+                    f0 = it.fuel
+                    it.costing += 1
+                    try:
+                        v = it.call(name, [g(it, env, fn) for g in gs])
+                    finally:
+                        it.costing -= 1
+                        it.steps[-1] += f0 - it.fuel   # code that evaluates a pure function pays its work
+                if i64 and not I64_MIN <= v <= I64_MAX:
+                    _ovf(e, v, fn)
+                return v
+            return callc
         if i64:
             # a pure body is mathematics; its i64 result must still fit where code uses it
             def call64(it, env, fn):
@@ -873,6 +936,13 @@ def _compile_expr(e):
 def _compile_stmt(s):
     if isinstance(s, (Let, Assign)):
         gv, name = _cx(s.value), s.name
+        if copies(s.value):
+            def letc(it, env, fn):
+                _fuel(it)
+                v = gv(it, env, fn)
+                it.steps[-1] += size(v)          # copying an existing array costs its length (cost.py)
+                env[name] = vcopy(v)
+            return letc
 
         def let(it, env, fn):
             _fuel(it)

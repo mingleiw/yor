@@ -259,7 +259,8 @@ class SetLit(Expr):
 
 @dataclass(eq=False)
 class CollOp(Expr):
-    """add(s, x) and remove(c, k): a set with x added, a map or set without k."""
+    """add(s, x) and remove(c, k): a set with x added, a map or set without k.
+    push(a, x): the array a with x appended (length len(a) + 1)."""
     op: str
     coll: Expr
     key: Expr
@@ -1182,7 +1183,8 @@ class Parser:
                 elems.append(self.expr())
             self.eat("}")
             return SetLit(elems, line=t.line)
-        if t.kind == "name" and t.text in ("add", "remove") and t.text not in self.fn_names and self.at("(", 1):
+        if t.kind == "name" and t.text in ("add", "remove", "push") and t.text not in self.fn_names \
+                and self.at("(", 1):
             self.i += 2
             c = self.expr()
             self.eat(",")
@@ -1245,11 +1247,102 @@ def _add_host_bindings(fns, src):
 
 def parse(src: str, check_rules: bool = True) -> Program:
     prog = Parser(src).program()
+    for fn in prog.fns.values():
+        scope_names(fn)
     check_program(prog)
     if prog.rules and check_rules:
         from .rules import check_module_rules
         check_module_rules(prog)
     return prog
+
+
+_RENAMED = re.compile(r"__r\d+$")
+
+
+def user_name(name: str) -> str:
+    """The name as the programmer wrote it (see scope_names)."""
+    return _RENAMED.sub("", name)
+
+
+def scope_names(fn) -> None:
+    """Let names are scoped to their block. A block may declare a name that
+    an earlier, already closed block of the same function declared (two
+    branches of an if, two loop bodies, two for loops in different branches):
+    that second declaration and its uses get a fresh internal name `x__r2`, so
+    every later stage still sees one name per variable. Declaring a name that
+    is still visible stays an error (no shadowing), reported by the checker."""
+    if fn.body is None:
+        return
+    params = [p for p, _ in fn.params]
+    every = set(params)
+    for s in walk_stmts(fn.body):
+        if isinstance(s, (Let, Assign)):
+            every.add(s.name)
+    seen = set(params)
+    counter = {}
+
+    def rn(e, m):
+        if e is None or not m:
+            return
+        for x in walk_expr(e):
+            if isinstance(x, Var) and x.name in m:
+                x.name = m[x.name]
+
+    def fresh(name):
+        k = counter.get(name, 1)
+        while True:
+            k += 1
+            cand = f"{name}__r{k}"
+            if cand not in every:
+                counter[name] = k
+                every.add(cand)
+                return cand
+
+    def block(stmts, outer, visible):
+        m, vis = dict(outer), set(visible)
+        for idx, s in enumerate(stmts):
+            if isinstance(s, If):
+                rn(s.cond, m)
+                block(s.then, m, vis)
+                block(s.els, m, vis)
+                continue
+            if isinstance(s, While):
+                rn(s.cond, m)
+                for inv in s.invariants:
+                    rn(inv, m)
+                rn(s.decreases, m)
+                block(s.body, m, vis)
+                fv = getattr(s, "for_var", None)
+                if fv is not None:
+                    # a for loop's variable (and its bounds) end with the loop: a later `let i` or
+                    # `for i` declares a new variable (uses of i after the loop still read this one)
+                    vis.difference_update({fv, f"{fv}__lo", f"{fv}__hi"})
+                    if fv in m:
+                        s.for_var = m[fv]
+                continue
+            for e in stmt_exprs(s):
+                rn(e, m)
+            if isinstance(s, Assign) and getattr(s, "generated", False) and not getattr(s, "for_step", False) \
+                    and s.name not in vis and s.name in seen:
+                # the head of a second `for v` loop whose first loop is in a closed block
+                s = Let(s.name, INT, s.value, line=s.line)
+                s.generated = True
+                stmts[idx] = s
+            if isinstance(s, Let):
+                if s.name in vis:
+                    continue            # real shadowing: the checker says so
+                orig = s.name
+                if orig in seen:
+                    s.name = fresh(orig)
+                    m[orig] = s.name
+                else:
+                    m.pop(orig, None)
+                seen.add(orig)
+                vis.add(orig)
+            elif isinstance(s, (Assign, AssignIndex, AssignPath)) and s.name in m:
+                s.name = m[s.name]
+
+    block(fn.body, {}, set(params))
 
 
 # ---------------------------------------------------------------- checking
@@ -1444,7 +1537,9 @@ class Checker:
     def stmt(self, s, env, fn):
         if isinstance(s, Let):
             if s.name in env:
-                raise YorError(f"'{s.name}' is already declared; yor has no shadowing", s.line)
+                raise YorError(f"'{user_name(s.name)}' is already declared and still in scope here; yor has no "
+                              f"shadowing (a name may be reused only after the block that declared it ends)",
+                              s.line)
             if s.name in self.prog.structs:
                 raise YorError(f"'{s.name}' is the name of a struct; pick another name", s.line)
             t = self.expr(s.value, env, fn)
@@ -1706,6 +1801,13 @@ class Checker:
             return map_of(kt, vt)
         if isinstance(e, CollOp):
             ct = sub(e.coll)
+            if e.op == "push":
+                if not is_arr(ct):
+                    raise YorError(f"push(a, x) takes an array, not a {ct}; use add(s, x) for a set or "
+                                   f"m[k] = v for a map", e.line)
+                xt = sub(e.key)
+                self.unify_lit(e.key, xt, ct.elem, e.line, "the pushed value")
+                return ct
             if e.op == "add" and not is_set(ct):
                 raise YorError(f"add(s, x) takes a set, not a {ct}; write m[k] = v for a map", e.line)
             if e.op == "remove" and not is_coll(ct):
@@ -1894,7 +1996,7 @@ def show(e) -> str:
     if isinstance(e, BoolLit):
         return "true" if e.value else "false"
     if isinstance(e, Var):
-        return e.name
+        return user_name(e.name)
     if isinstance(e, Result):
         return "result"
     if isinstance(e, Unary):

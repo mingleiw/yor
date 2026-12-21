@@ -1,0 +1,558 @@
+// p06: lisp_eval -- a tiny Lisp, run by an explicit-stack machine (no deep copies of state)
+
+fn at(src: [int], i: int) -> int
+{
+  if i < len(src) { return src[i]; }
+  return 10;
+}
+
+fn delim(c: int) -> bool
+{
+  return c == 32 || c == 10 || c == ';' || c == '(' || c == ')';
+}
+
+// [0, value] integer, [1, 0] symbol, [-1, 0] bad token
+fn classify(src: [int], a: int, b: int) -> [int]
+{
+  let s = a;
+  if src[a] == '-' { s = a + 1; }
+  let isnum = s < b;
+  let v = 0;
+  for j in s..b {
+    let c = src[j];
+    if c < '0' || c > '9' { isnum = false; } else { v = v * 10 + (c - '0'); }
+  }
+  if isnum {
+    if src[a] == '-' { v = 0 - v; }
+    if v < -1000000000000 || v > 1000000000000 { return [-1, 0]; }
+    return [0, v];
+  }
+  for j in a..b {
+    let c = src[j];
+    let ok = ('a' <= c && c <= 'z') || ('0' <= c && c <= '9') || c == '+' || c == '-' || c == '*' || c == '/' || c == '<' || c == '>' || c == '=' || c == '?' || c == '!' || c == '_';
+    if !ok { return [-1, 0]; }
+  }
+  return [1, 0];
+}
+
+fn sameword(w: [int], src: [int], a: int, b: int) -> bool
+{
+  if len(w) != b - a { return false; }
+  for j in 0..len(w) {
+    if w[j] != src[a + j] { return false; }
+  }
+  return true;
+}
+
+fn intern(names: [[int]], src: [int], a: int, b: int) -> int
+{
+  for q in 0..len(names) {
+    if sameword(names[q], src, a, b) { return q; }
+  }
+  return len(names);
+}
+
+fn slice(src: [int], a: int, b: int) -> [int]
+{
+  let r: [int] = [];
+  for j in a..b { r = push(r, src[j]); }
+  return r;
+}
+
+fn fend(tk: [int], tm: [int], t: int) -> int
+{
+  if tk[t] == 2 { return tm[t] + 1; }
+  return t + 1;
+}
+
+fn nkids(tk: [int], tm: [int], t: int) -> int
+{
+  let c = 0;
+  let j = t + 1;
+  while j < tm[t] {
+    c = c + 1;
+    j = fend(tk, tm, j);
+  }
+  return c;
+}
+
+fn isname(tk: [int], tv: [int], t: int) -> bool
+{
+  return tk[t] == 1 && tv[t] >= 5;
+}
+
+// list token p: every element a name, at least skip elements, elements from skip on distinct
+fn okparams(tk: [int], tv: [int], tm: [int], p: int, skip: int) -> bool
+{
+  if tk[p] != 2 { return false; }
+  let ys: [int] = [];
+  let cnt = 0;
+  let b = p + 1;
+  while b < tm[p] {
+    if !isname(tk, tv, b) { return false; }
+    if cnt >= skip {
+      for q in 0..len(ys) {
+        if ys[q] == tv[b] { return false; }
+      }
+      ys = push(ys, tv[b]);
+    }
+    cnt = cnt + 1;
+    b = fend(tk, tm, b);
+  }
+  return cnt >= skip;
+}
+
+// 0 bad shape, 1 (define name e), 2 (define (name p...) e)
+fn defshape(tk: [int], tv: [int], tm: [int], t: int) -> int
+{
+  if nkids(tk, tm, t) != 3 { return 0; }
+  let g = t + 2;
+  if isname(tk, tv, g) { return 1; }
+  if okparams(tk, tv, tm, g, 1) { return 2; }
+  return 0;
+}
+
+fn letshape(tk: [int], tv: [int], tm: [int], t: int) -> bool
+{
+  if nkids(tk, tm, t) != 3 { return false; }
+  let bl = t + 2;
+  if tk[bl] != 2 { return false; }
+  let ys: [int] = [];
+  let b = bl + 1;
+  while b < tm[bl] {
+    if tk[b] != 2 { return false; }
+    if nkids(tk, tm, b) != 2 { return false; }
+    if !isname(tk, tv, b + 1) { return false; }
+    for q in 0..len(ys) {
+      if ys[q] == tv[b + 1] { return false; }
+    }
+    ys = push(ys, tv[b + 1]);
+    b = fend(tk, tm, b);
+  }
+  return true;
+}
+
+fn lookup(bsym: [int], bk: [int], bv: [int], fs: [int], fc: [int], fp: [int], gkm: {int: int}, gvm: {int: int}, env: int, y: int) -> [int]
+{
+  let f = env;
+  while f != 0 {
+    let a = fs[f];
+    let e = a + fc[f];
+    let j = a;
+    while j < e {
+      if bsym[j] == y { return [1, bk[j], bv[j]]; }
+      j = j + 1;
+    }
+    f = fp[f];
+  }
+  if y in gkm { return [1, gkm[y], gvm[y]]; }
+  return [0, 0, 0];
+}
+
+fn tdiv(x: int, y: int) -> int
+{
+  let ax = if x < 0 then 0 - x else x;
+  let ay = if y < 0 then 0 - y else y;
+  let q = ax / ay;
+  if (x < 0 && y > 0) || (x > 0 && y < 0) { return 0 - q; }
+  return q;
+}
+
+// built-in b (0 + 1 - 2 * 3 / 4 mod 5 < 6 = 7 print) on args vk/vv[base..base+na): [err, kind, value]
+fn builtin(b: int, vk: [int], vv: [int], base: int, na: int, nout: int) -> [int]
+{
+  let okar = if b == 1 then (na == 1 || na == 2) else (if b == 7 then na == 1 else na == 2);
+  if !okar { return [3, 0, 0]; }
+  for a in 0..na {
+    if vk[base + a] != 0 { return [2, 0, 0]; }
+  }
+  let x = vv[base];
+  if b == 7 {
+    if nout >= 30 { return [9, 0, 0]; }
+    return [0, 0, x];
+  }
+  let r = 0;
+  if b == 1 && na == 1 {
+    r = 0 - x;
+  } else {
+    let y = vv[base + 1];
+    if b == 0 { r = x + y; }
+    else if b == 1 { r = x - y; }
+    else if b == 2 { r = x * y; }
+    else if b == 3 {
+      if y == 0 { return [4, 0, 0]; }
+      r = tdiv(x, y);
+    } else if b == 4 {
+      if y == 0 { return [4, 0, 0]; }
+      r = x - y * tdiv(x, y);
+    } else if b == 5 { r = if x < y then 1 else 0; }
+    else { r = if x == y then 1 else 0; }
+  }
+  if b <= 3 && (r < 0 - 9223372036854775807 - 1 || r > 9223372036854775807) { return [5, 0, 0]; }
+  return [0, 0, r];
+}
+
+fn lisp_eval(src: [int]) -> [int]
+  requires len(src) <= 300
+  requires forall q in 0..len(src): src[q] == 10 || (32 <= src[q] && src[q] <= 126)
+{
+  // ---- reading ----
+  let names: [[int]] = ["define", "lambda", "if", "let", "begin", "+", "-", "*", "/", "mod", "<", "=", "print"];
+  let tk: [int] = [];
+  let tv: [int] = [];
+  let tm: [int] = [];
+  let nk: [int] = [];
+  let stk: [int] = [0; 302];
+  let sp = 0;
+  let L = len(src);
+  let i = 0;
+  let perr = -1;
+  while i < L && perr < 0 {
+    let c = src[i];
+    if c == 32 || c == 10 {
+      i = i + 1;
+    } else if c == ';' {
+      while at(src, i) != 10 { i = i + 1; }
+    } else if c == '(' {
+      if sp > 0 { nk[stk[sp - 1]] = nk[stk[sp - 1]] + 1; }
+      nk = push(nk, 0);
+      stk[sp] = len(tk);
+      sp = sp + 1;
+      tk = push(tk, 2);
+      tv = push(tv, 0);
+      tm = push(tm, 0);
+      i = i + 1;
+    } else if c == ')' {
+      if sp == 0 {
+        perr = i;
+      } else {
+        sp = sp - 1;
+        tm[stk[sp]] = len(tk);
+        tk = push(tk, 3);
+        tv = push(tv, 0);
+        tm = push(tm, stk[sp]);
+        nk = push(nk, 0);
+        i = i + 1;
+      }
+    } else {
+      let a0 = i;
+      while !delim(at(src, i)) { i = i + 1; }
+      let cl = classify(src, a0, i);
+      if cl[0] < 0 {
+        perr = a0;
+      } else if cl[0] == 0 {
+        if sp > 0 { nk[stk[sp - 1]] = nk[stk[sp - 1]] + 1; }
+        nk = push(nk, 0);
+        tk = push(tk, 0);
+        tv = push(tv, cl[1]);
+        tm = push(tm, 0);
+      } else {
+        let id = intern(names, src, a0, i);
+        if id == len(names) { names = push(names, slice(src, a0, i)); }
+        if sp > 0 { nk[stk[sp - 1]] = nk[stk[sp - 1]] + 1; }
+        nk = push(nk, 0);
+        tk = push(tk, 1);
+        tv = push(tv, id);
+        tm = push(tm, 0);
+      }
+    }
+  }
+  if perr < 0 && sp > 0 { perr = L; }
+  if perr >= 0 { return [-1, perr]; }
+
+  // ---- evaluation ----
+  // values: kind 0 integer, 1 built-in (index), 2 lambda (closure id)
+  let gkm: {int: int} = {5: 1, 6: 1, 7: 1, 8: 1, 9: 1, 10: 1, 11: 1, 12: 1};
+  let gvm: {int: int} = {5: 0, 6: 1, 7: 2, 8: 3, 9: 4, 10: 5, 11: 6, 12: 7};
+  let bsym: [int] = [];
+  let bk: [int] = [];
+  let bv: [int] = [];
+  let fs: [int] = [0];
+  let fc: [int] = [0];
+  let fp: [int] = [0];
+  let cpar: [int] = [];
+  let cnp: [int] = [];
+  let csk: [int] = [];
+  let cbod: [int] = [];
+  let cenv: [int] = [];
+  let out: [int] = [];
+  let active = 0;
+  let calls = 0;
+  let err = 0;
+  // continuation stack: 1 IF, 2 BEGIN, 3 DEFINE, 4 LET, 5 CALL, 6 lambda return
+  let kty: [int] = [];
+  let kt: [int] = [];
+  let ke: [int] = [];
+  let kp: [int] = [];
+  let kb: [int] = [];
+  let ksp = 0;
+  let vk: [int] = [];
+  let vv: [int] = [];
+  let vsp = 0;
+  let top = 0;
+  while top < len(tk) && err == 0 {
+    let mode = 0;
+    let ct = top;
+    let ce = 0;
+    let istop = true;
+    let rk = 0;
+    let rn = 0;
+    let busy = true;
+    while busy && err == 0 {
+      if ksp == len(kty) {
+        kty = push(kty, 0);
+        kt = push(kt, 0);
+        ke = push(ke, 0);
+        kp = push(kp, 0);
+        kb = push(kb, 0);
+      }
+      if vsp == len(vk) {
+        vk = push(vk, 0);
+        vv = push(vv, 0);
+      }
+      if mode == 0 {
+        let t = ct;
+        let e = ce;
+        let tp = istop;
+        istop = false;
+        if tk[t] == 0 {
+          rk = 0;
+          rn = tv[t];
+          mode = 1;
+        } else if tk[t] == 1 {
+          if tv[t] < 5 {
+            err = 6;
+          } else {
+            let r = lookup(bsym, bk, bv, fs, fc, fp, gkm, gvm, e, tv[t]);
+            if r[0] == 0 { err = 1; } else { rk = r[1]; rn = r[2]; mode = 1; }
+          }
+        } else {
+          let n = nk[t];
+          let h = t + 1;
+          if n == 0 {
+            err = 6;
+          } else if tk[h] == 1 && tv[h] < 5 {
+            let w = tv[h];
+            if w == 0 {
+              let sh = defshape(tk, tv, tm, t);
+              if sh == 0 || !tp {
+                err = 6;
+              } else if sh == 1 {
+                kty[ksp] = 3; kt[ksp] = t; ke[ksp] = e; kp[ksp] = 0; kb[ksp] = 0;
+                ksp = ksp + 1;
+                ct = t + 3;
+                ce = e;
+              } else {
+                let g = t + 2;
+                let cid = len(cpar);
+                cpar = push(cpar, g);
+                cnp = push(cnp, nk[g] - 1);
+                csk = push(csk, 1);
+                cbod = push(cbod, fend(tk, tm, g));
+                cenv = push(cenv, e);
+                gkm[tv[g + 1]] = 2;
+                gvm[tv[g + 1]] = cid;
+                rk = 2;
+                rn = cid;
+                mode = 1;
+              }
+            } else if w == 1 {
+              if n != 3 {
+                err = 6;
+              } else if !okparams(tk, tv, tm, t + 2, 0) {
+                err = 6;
+              } else {
+                let cid = len(cpar);
+                cpar = push(cpar, t + 2);
+                cnp = push(cnp, nk[t + 2]);
+                csk = push(csk, 0);
+                cbod = push(cbod, fend(tk, tm, t + 2));
+                cenv = push(cenv, e);
+                rk = 2;
+                rn = cid;
+                mode = 1;
+              }
+            } else if w == 2 {
+              if n != 4 {
+                err = 6;
+              } else {
+                kty[ksp] = 1; kt[ksp] = t; ke[ksp] = e; kp[ksp] = 0; kb[ksp] = 0;
+                ksp = ksp + 1;
+                ct = t + 2;
+                ce = e;
+              }
+            } else if w == 3 {
+              if !letshape(tk, tv, tm, t) {
+                err = 6;
+              } else {
+                let bl = t + 2;
+                if tm[bl] == bl + 1 {
+                  let fid = len(fs);
+                  fs = push(fs, len(bsym));
+                  fc = push(fc, 0);
+                  fp = push(fp, e);
+                  ct = tm[bl] + 1;
+                  ce = fid;
+                } else {
+                  kty[ksp] = 4; kt[ksp] = t; ke[ksp] = e; kp[ksp] = bl + 1; kb[ksp] = vsp;
+                  ksp = ksp + 1;
+                  ct = bl + 3;
+                  ce = e;
+                }
+              }
+            } else {
+              if n < 2 {
+                err = 6;
+              } else {
+                kty[ksp] = 2; kt[ksp] = t; ke[ksp] = e; kp[ksp] = t + 2; kb[ksp] = 0;
+                ksp = ksp + 1;
+                ct = t + 2;
+                ce = e;
+              }
+            }
+          } else {
+            kty[ksp] = 5; kt[ksp] = t; ke[ksp] = e; kp[ksp] = h; kb[ksp] = vsp;
+            ksp = ksp + 1;
+            ct = h;
+            ce = e;
+          }
+        }
+      } else if ksp == 0 {
+        busy = false;
+      } else {
+        let fty = kty[ksp - 1];
+        let ft = kt[ksp - 1];
+        let fe = ke[ksp - 1];
+        let fpos = kp[ksp - 1];
+        let fb = kb[ksp - 1];
+        if fty == 1 {
+          ksp = ksp - 1;
+          if rk != 0 {
+            err = 2;
+          } else {
+            let c1 = ft + 2;
+            let a = fend(tk, tm, c1);
+            let b = fend(tk, tm, a);
+            ct = if rn != 0 then a else b;
+            ce = fe;
+            mode = 0;
+          }
+        } else if fty == 2 {
+          let nx = fend(tk, tm, fpos);
+          if nx == tm[ft] {
+            ksp = ksp - 1;
+          } else {
+            kp[ksp - 1] = nx;
+            ct = nx;
+            ce = fe;
+            mode = 0;
+          }
+        } else if fty == 3 {
+          ksp = ksp - 1;
+          gkm[tv[ft + 2]] = rk;
+          gvm[tv[ft + 2]] = rn;
+        } else if fty == 4 {
+          vk[vsp] = rk;
+          vv[vsp] = rn;
+          vsp = vsp + 1;
+          let bl = ft + 2;
+          let nb = fend(tk, tm, fpos);
+          if nb < tm[bl] {
+            kp[ksp - 1] = nb;
+            ct = nb + 2;
+            ce = fe;
+            mode = 0;
+          } else {
+            ksp = ksp - 1;
+            let fid = len(fs);
+            fs = push(fs, len(bsym));
+            fc = push(fc, vsp - fb);
+            fp = push(fp, fe);
+            let b = bl + 1;
+            let q = fb;
+            while q < vsp {
+              bsym = push(bsym, tv[b + 1]);
+              bk = push(bk, vk[q]);
+              bv = push(bv, vv[q]);
+              b = fend(tk, tm, b);
+              q = q + 1;
+            }
+            vsp = fb;
+            ct = tm[bl] + 1;
+            ce = fid;
+            mode = 0;
+          }
+        } else if fty == 5 {
+          vk[vsp] = rk;
+          vv[vsp] = rn;
+          vsp = vsp + 1;
+          let nx = fend(tk, tm, fpos);
+          if nx < tm[ft] {
+            kp[ksp - 1] = nx;
+            ct = nx;
+            ce = fe;
+            mode = 0;
+          } else {
+            ksp = ksp - 1;
+            let fk = vk[fb];
+            let fv = vv[fb];
+            let na = vsp - fb - 1;
+            if fk == 0 {
+              err = 2;
+            } else if fk == 1 {
+              let r = builtin(fv, vk, vv, fb + 1, na, len(out));
+              if r[0] != 0 {
+                err = r[0];
+              } else {
+                if fv == 7 { out = push(out, r[2]); }
+                rk = 0;
+                rn = r[2];
+              }
+              vsp = fb;
+            } else {
+              let pl = cpar[fv];
+              let sk = csk[fv];
+              let np = cnp[fv];
+              if np != na {
+                err = 3;
+              } else if active >= 100 {
+                err = 7;
+              } else if calls >= 2000 {
+                err = 8;
+              } else {
+                calls = calls + 1;
+                active = active + 1;
+                let fid = len(fs);
+                fs = push(fs, len(bsym));
+                fc = push(fc, na);
+                fp = push(fp, cenv[fv]);
+                let pt = pl + 1 + sk;
+                let q = fb + 1;
+                while q < vsp {
+                  bsym = push(bsym, tv[pt]);
+                  bk = push(bk, vk[q]);
+                  bv = push(bv, vv[q]);
+                  pt = pt + 1;
+                  q = q + 1;
+                }
+                vsp = fb;
+                kty[ksp] = 6; kt[ksp] = 0; ke[ksp] = 0; kp[ksp] = 0; kb[ksp] = 0;
+                ksp = ksp + 1;
+                ct = cbod[fv];
+                ce = fid;
+                mode = 0;
+              }
+            }
+          }
+        } else {
+          ksp = ksp - 1;
+          active = active - 1;
+        }
+      }
+    }
+    top = fend(tk, tm, top);
+  }
+  let res: [int] = [err];
+  for j in 0..len(out) { res = push(res, out[j]); }
+  return res;
+}

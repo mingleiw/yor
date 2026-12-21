@@ -49,6 +49,8 @@ def noun(e) -> str:
     if isinstance(e, (StructLit, ArrLit, ArrRepeat, SetLit, MapLit)):
         return show(e)
     if isinstance(e, CollOp):
+        if e.op == "push":
+            return f"{noun(e.coll)} with {noun(e.key)} appended"
         return (f"{noun(e.coll)} with {noun(e.key)} added" if e.op == "add"
                 else f"{noun(e.coll)} without {noun(e.key)}")
     if isinstance(e, Cond):

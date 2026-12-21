@@ -1,0 +1,12 @@
+{"t": 1797839670.64, "secs": 0.59, "argv": ["call", "x03.yor", "eval_expr", "--cases", "c_x03.jsonl", "--failures-only"], "exit": 0}
+{"t": 1797839671.28, "secs": 0.18, "argv": ["call", "x05.yor", "b64", "--cases", "c_x05.jsonl", "--failures-only"], "exit": 0}
+{"t": 1797839671.51, "secs": 0.17, "argv": ["call", "x11.yor", "bowling", "--cases", "c_x11.jsonl", "--failures-only"], "exit": 0}
+{"t": 1797839671.74, "secs": 0.31, "argv": ["call", "x14.yor", "lru", "--cases", "c_x14.jsonl", "--failures-only"], "exit": 0}
+{"t": 1797839678.18, "secs": 0.57, "argv": ["call", "x03.yor", "eval_expr", "--cases", "c_x03.jsonl", "--failures-only"], "exit": 0}
+{"t": 1797839678.79, "secs": 0.17, "argv": ["call", "x05.yor", "b64", "--cases", "c_x05.jsonl", "--failures-only"], "exit": 0}
+{"t": 1797839679.0, "secs": 0.18, "argv": ["call", "x11.yor", "bowling", "--cases", "c_x11.jsonl", "--failures-only"], "exit": 0}
+{"t": 1797839679.24, "secs": 0.29, "argv": ["call", "x14.yor", "lru", "--cases", "c_x14.jsonl", "--failures-only"], "exit": 0}
+{"t": 1797839679.7, "secs": 0.5, "argv": ["call", "x03.yor", "eval_expr", "--cases", "c_x03.jsonl", "--failures-only"], "exit": 0}
+{"t": 1797839680.25, "secs": 0.17, "argv": ["call", "x05.yor", "b64", "--cases", "c_x05.jsonl", "--failures-only"], "exit": 0}
+{"t": 1797839680.47, "secs": 0.18, "argv": ["call", "x11.yor", "bowling", "--cases", "c_x11.jsonl", "--failures-only"], "exit": 0}
+{"t": 1797839680.7, "secs": 0.29, "argv": ["call", "x14.yor", "lru", "--cases", "c_x14.jsonl", "--failures-only"], "exit": 0}

@@ -1,0 +1,500 @@
+struct Prog {
+  perr: int,
+  kind: [int],
+  val: [int],
+  kids: [[int]],
+  tops: [int],
+  nsym: int
+}
+
+struct St {
+  err: int,
+  rt: int,
+  rv: int,
+  en: [int],
+  et: [int],
+  evl: [int],
+  ep: [int],
+  cps: [int],
+  cpo: [int],
+  cpn: [int],
+  cb: [int],
+  ce: [int],
+  ne: int,
+  nc: int,
+  ncp: int,
+  gd: [bool],
+  gt: [int],
+  gv: [int],
+  outp: [int],
+  dep: int,
+  calls: int
+}
+
+fn is_delim(c: int) -> bool {
+  return c == 32 || c == 10 || c == ';' || c == '(' || c == ')';
+}
+
+fn sym_char(c: int) -> bool {
+  if 'a' <= c && c <= 'z' { return true; }
+  if '0' <= c && c <= '9' { return true; }
+  return c == '+' || c == '-' || c == '*' || c == '/' || c == '<' || c == '>' || c == '=' || c == '?' || c == '!' || c == '_';
+}
+
+fn is_digit(c: int) -> bool {
+  return '0' <= c && c <= '9';
+}
+
+fn str_eq(x: [int], y: [int]) -> bool {
+  if len(x) != len(y) { return false; }
+  for j in 0..len(x) {
+    if x[j] != y[j] { return false; }
+  }
+  return true;
+}
+
+fn drop_last(a: [int]) -> [int] {
+  let r: [int] = [];
+  for j in 0..len(a) - 1 { r = push(r, a[j]); }
+  return r;
+}
+
+fn parse(src: [int]) -> Prog {
+  let names: [[int]] = ["define", "lambda", "if", "let", "begin", "+", "-", "*", "/", "mod", "<", "=", "print"];
+  let kind: [int] = [];
+  let val: [int] = [];
+  let kids: [[int]] = [];
+  let tops: [int] = [];
+  let stk: [int] = [];
+  let n = len(src);
+  let i = 0;
+  let perr = -1;
+  while i < n && perr < 0 {
+    let c = src[i];
+    if c == 32 || c == 10 {
+      i = i + 1;
+    } else if c == ';' {
+      let more = true;
+      while more {
+        if i >= n { more = false; } else if src[i] == 10 { more = false; } else { i = i + 1; }
+      }
+    } else if c == ')' {
+      if len(stk) == 0 { perr = i; } else { stk = drop_last(stk); }
+      i = i + 1;
+    } else {
+      let nk = 2;
+      let nv = 0;
+      if c == '(' {
+        i = i + 1;
+      } else {
+        let j = i;
+        let more = true;
+        while more {
+          if j >= n { more = false; } else if is_delim(src[j]) { more = false; } else { j = j + 1; }
+        }
+        let tok: [int] = [];
+        for q in i..j { tok = push(tok, src[q]); }
+        let isint = false;
+        let neg = false;
+        let st0 = 0;
+        if tok[0] == '-' { neg = true; st0 = 1; }
+        if len(tok) > st0 {
+          isint = true;
+          for q in st0..len(tok) {
+            if !is_digit(tok[q]) { isint = false; }
+          }
+        }
+        if isint {
+          let v: int = 0;
+          for q in st0..len(tok) { v = v * 10 + (tok[q] - '0'); }
+          if neg { v = 0 - v; }
+          if v < 0 - 1000000000000 || v > 1000000000000 { perr = i; }
+          nk = 0;
+          nv = v;
+        } else {
+          let okc = true;
+          for q in 0..len(tok) {
+            if !sym_char(tok[q]) { okc = false; }
+          }
+          if !okc { perr = i; }
+          nk = 1;
+          let id = -1;
+          for q in 0..len(names) {
+            if id < 0 && str_eq(names[q], tok) { id = q; }
+          }
+          if id < 0 {
+            names = push(names, tok);
+            id = len(names) - 1;
+          }
+          nv = id;
+        }
+        i = j;
+      }
+      if perr < 0 {
+        let id2 = len(kind);
+        kind = push(kind, nk);
+        val = push(val, nv);
+        let e: [int] = [];
+        kids = push(kids, e);
+        if len(stk) == 0 {
+          tops = push(tops, id2);
+        } else {
+          let par = stk[len(stk) - 1];
+          let row = kids[par];
+          row = push(row, id2);
+          kids[par] = row;
+        }
+        if nk == 2 { stk = push(stk, id2); }
+      }
+    }
+  }
+  if perr < 0 && len(stk) > 0 { perr = n; }
+  return Prog { perr: perr, kind: kind, val: val, kids: kids, tops: tops, nsym: len(names) };
+}
+
+fn is_name(a: Prog, nd: int) -> bool {
+  if a.kind[nd] != 1 { return false; }
+  return a.val[nd] > 4;
+}
+
+fn names_ok(a: Prog, ids: [int]) -> bool {
+  for x in 0..len(ids) {
+    if !is_name(a, ids[x]) { return false; }
+    for y in 0..x {
+      if a.val[ids[y]] == a.val[ids[x]] { return false; }
+    }
+  }
+  return true;
+}
+
+fn fail(st: St, code: int) -> St {
+  let s = st;
+  s.err = code;
+  return s;
+}
+
+fn lookup(st: St, sym: int, env: int) -> St {
+  let s = st;
+  if sym <= 4 { return fail(s, 6); }
+  let e = env;
+  let found = false;
+  while e >= 0 && !found {
+    if s.en[e] == sym { found = true; } else { e = s.ep[e]; }
+  }
+  if found {
+    s.rt = s.et[e];
+    s.rv = s.evl[e];
+    return s;
+  }
+  if s.gd[sym] {
+    s.rt = s.gt[sym];
+    s.rv = s.gv[sym];
+    return s;
+  }
+  return fail(s, 1);
+}
+
+fn mkclos(st: St, a: Prog, pnodes: [int], body: int, env: int) -> St {
+  let s = st;
+  let base = s.ncp;
+  let k = len(pnodes);
+  for x in 0..k {
+    let sy = a.val[pnodes[x]];
+    if base + x < len(s.cps) { s.cps[base + x] = sy; } else { s.cps = push(s.cps, sy); }
+  }
+  s.ncp = base + k;
+  let ci = s.nc;
+  if ci < len(s.cb) {
+    s.cb[ci] = body;
+    s.ce[ci] = env;
+    s.cpo[ci] = base;
+    s.cpn[ci] = k;
+  } else {
+    s.cb = push(s.cb, body);
+    s.ce = push(s.ce, env);
+    s.cpo = push(s.cpo, base);
+    s.cpn = push(s.cpn, k);
+  }
+  s.nc = ci + 1;
+  s.rt = 2;
+  s.rv = ci;
+  return s;
+}
+
+// binds syms[x] to (tgs[x], vs[x]) as a chain on top of parent; new env id is s.ne - 1 (parent if none)
+fn bind_all(st: St, syms: [int], tgs: [int], vs: [int], parent: int) -> St {
+  let s = st;
+  let par = parent;
+  for x in 0..len(syms) {
+    let ei = s.ne;
+    if ei < len(s.en) {
+      s.en[ei] = syms[x];
+      s.et[ei] = tgs[x];
+      s.evl[ei] = vs[x];
+      s.ep[ei] = par;
+    } else {
+      s.en = push(s.en, syms[x]);
+      s.et = push(s.et, tgs[x]);
+      s.evl = push(s.evl, vs[x]);
+      s.ep = push(s.ep, par);
+    }
+    par = ei;
+    s.ne = ei + 1;
+  }
+  return s;
+}
+
+fn ev(a: Prog, st: St, nd: int, env: int, top: bool) -> St {
+  let s = st;
+  let k = a.kind[nd];
+  if k == 0 {
+    s.rt = 0;
+    s.rv = a.val[nd];
+    return s;
+  }
+  if k == 1 { return lookup(s, a.val[nd], env); }
+  let ch = a.kids[nd];
+  if len(ch) == 0 { return fail(s, 6); }
+  let h = ch[0];
+  if a.kind[h] == 1 && a.val[h] <= 4 {
+    let kw = a.val[h];
+    if kw == 0 { return ev_define(a, s, ch, env, top); }
+    if kw == 1 { return ev_lambda(a, s, ch, env); }
+    if kw == 2 { return ev_if(a, s, ch, env); }
+    if kw == 3 { return ev_let(a, s, ch, env); }
+    return ev_begin(a, s, ch, env);
+  }
+  return ev_call(a, s, ch, env);
+}
+
+fn ev_define(a: Prog, st: St, ch: [int], env: int, top: bool) -> St {
+  let s = st;
+  if !top || len(ch) != 3 { return fail(s, 6); }
+  let tg = ch[1];
+  let nm = -1;
+  if is_name(a, tg) {
+    s = ev(a, s, ch[2], env, false);
+    if s.err != 0 { return s; }
+    nm = a.val[tg];
+  } else if a.kind[tg] == 2 {
+    let pl = a.kids[tg];
+    if len(pl) == 0 { return fail(s, 6); }
+    if !is_name(a, pl[0]) { return fail(s, 6); }
+    let ps: [int] = [];
+    for x in 1..len(pl) { ps = push(ps, pl[x]); }
+    if !names_ok(a, ps) { return fail(s, 6); }
+    s = mkclos(s, a, ps, ch[2], env);
+    nm = a.val[pl[0]];
+  } else {
+    return fail(s, 6);
+  }
+  let g1 = s.gd;
+  g1[nm] = true;
+  s.gd = g1;
+  let g2 = s.gt;
+  g2[nm] = s.rt;
+  s.gt = g2;
+  let g3 = s.gv;
+  g3[nm] = s.rv;
+  s.gv = g3;
+  return s;
+}
+
+fn ev_lambda(a: Prog, st: St, ch: [int], env: int) -> St {
+  if len(ch) != 3 { return fail(st, 6); }
+  if a.kind[ch[1]] != 2 { return fail(st, 6); }
+  let ps = a.kids[ch[1]];
+  if !names_ok(a, ps) { return fail(st, 6); }
+  return mkclos(st, a, ps, ch[2], env);
+}
+
+fn ev_if(a: Prog, st: St, ch: [int], env: int) -> St {
+  if len(ch) != 4 { return fail(st, 6); }
+  let s = ev(a, st, ch[1], env, false);
+  if s.err != 0 { return s; }
+  if s.rt != 0 { return fail(s, 2); }
+  if s.rv != 0 { return ev(a, s, ch[2], env, false); }
+  return ev(a, s, ch[3], env, false);
+}
+
+fn ev_let(a: Prog, st: St, ch: [int], env: int) -> St {
+  if len(ch) != 3 { return fail(st, 6); }
+  if a.kind[ch[1]] != 2 { return fail(st, 6); }
+  let bs = a.kids[ch[1]];
+  let nms: [int] = [];
+  let exs: [int] = [];
+  for x in 0..len(bs) {
+    let b = bs[x];
+    if a.kind[b] != 2 { return fail(st, 6); }
+    let bk = a.kids[b];
+    if len(bk) != 2 { return fail(st, 6); }
+    nms = push(nms, bk[0]);
+    exs = push(exs, bk[1]);
+  }
+  if !names_ok(a, nms) { return fail(st, 6); }
+  let s = st;
+  let ne0 = s.ne;
+  let nc0 = s.nc;
+  let ncp0 = s.ncp;
+  let tgs: [int] = [];
+  let vs: [int] = [];
+  for x in 0..len(exs) {
+    s = ev(a, s, exs[x], env, false);
+    if s.err != 0 { return s; }
+    tgs = push(tgs, s.rt);
+    vs = push(vs, s.rv);
+  }
+  let syms: [int] = [];
+  for x in 0..len(nms) { syms = push(syms, a.val[nms[x]]); }
+  s = bind_all(s, syms, tgs, vs, env);
+  let e = if len(syms) == 0 then env else s.ne - 1;
+  s = ev(a, s, ch[2], e, false);
+  if s.err != 0 { return s; }
+  if s.rt == 0 {
+    s.ne = ne0;
+    s.nc = nc0;
+    s.ncp = ncp0;
+  }
+  return s;
+}
+
+fn ev_begin(a: Prog, st: St, ch: [int], env: int) -> St {
+  if len(ch) < 2 { return fail(st, 6); }
+  let s = st;
+  for x in 1..len(ch) {
+    s = ev(a, s, ch[x], env, false);
+    if s.err != 0 { return s; }
+  }
+  return s;
+}
+
+fn tdiv(x: int, y: int) -> int {
+  let ax = if x < 0 then 0 - x else x;
+  let ay = if y < 0 then 0 - y else y;
+  let q = ax / ay;
+  if (x < 0 && y > 0) || (x > 0 && y < 0) { return 0 - q; }
+  return q;
+}
+
+fn builtin(st: St, id: int, tgs: [int], vs: [int]) -> St {
+  let s = st;
+  let na = len(vs);
+  if id == 6 {
+    if na != 1 && na != 2 { return fail(s, 3); }
+  } else if id == 12 {
+    if na != 1 { return fail(s, 3); }
+  } else if na != 2 {
+    return fail(s, 3);
+  }
+  for z in 0..na {
+    if tgs[z] != 0 { return fail(s, 2); }
+  }
+  let mx: int = 9223372036854775807;
+  let mn: int = 0 - mx - 1;
+  let r: int = 0;
+  if id == 12 {
+    if len(s.outp) >= 30 { return fail(s, 9); }
+    s.outp = push(s.outp, vs[0]);
+    r = vs[0];
+  } else if id == 6 && na == 1 {
+    r = 0 - vs[0];
+  } else {
+    let x = vs[0];
+    let y = vs[1];
+    if id == 5 {
+      r = x + y;
+    } else if id == 6 {
+      r = x - y;
+    } else if id == 7 {
+      r = x * y;
+    } else if id == 8 {
+      if y == 0 { return fail(s, 4); }
+      r = tdiv(x, y);
+    } else if id == 9 {
+      if y == 0 { return fail(s, 4); }
+      r = x - y * tdiv(x, y);
+    } else if id == 10 {
+      if x < y { r = 1; }
+    } else {
+      if x == y { r = 1; }
+    }
+  }
+  if r < mn || r > mx { return fail(s, 5); }
+  s.rt = 0;
+  s.rv = r;
+  return s;
+}
+
+fn ev_call(a: Prog, st: St, ch: [int], env: int) -> St {
+  let s = ev(a, st, ch[0], env, false);
+  if s.err != 0 { return s; }
+  let ft = s.rt;
+  let fv = s.rv;
+  let tgs: [int] = [];
+  let vs: [int] = [];
+  for x in 1..len(ch) {
+    s = ev(a, s, ch[x], env, false);
+    if s.err != 0 { return s; }
+    tgs = push(tgs, s.rt);
+    vs = push(vs, s.rv);
+  }
+  if ft == 0 { return fail(s, 2); }
+  if ft == 1 { return builtin(s, fv, tgs, vs); }
+  let po = s.cpo[fv];
+  let pn = s.cpn[fv];
+  if pn != len(vs) { return fail(s, 3); }
+  if s.dep >= 100 { return fail(s, 7); }
+  if s.calls >= 2000 { return fail(s, 8); }
+  s.calls = s.calls + 1;
+  s.dep = s.dep + 1;
+  let ne0 = s.ne;
+  let nc0 = s.nc;
+  let ncp0 = s.ncp;
+  let syms: [int] = [];
+  for x in 0..pn { syms = push(syms, s.cps[po + x]); }
+  let cenv = s.ce[fv];
+  s = bind_all(s, syms, tgs, vs, cenv);
+  let e = if pn == 0 then cenv else s.ne - 1;
+  s = ev(a, s, s.cb[fv], e, false);
+  if s.err != 0 { return s; }
+  s.dep = s.dep - 1;
+  if s.rt == 0 {
+    s.ne = ne0;
+    s.nc = nc0;
+    s.ncp = ncp0;
+  }
+  return s;
+}
+
+fn lisp_eval(src: [int]) -> [int]
+  requires len(src) <= 300
+  requires forall i in 0..len(src): src[i] == 10 || (32 <= src[i] && src[i] <= 126)
+{
+  let p = parse(src);
+  if p.perr >= 0 { return [-1, p.perr]; }
+  let gd: [bool] = [false; p.nsym];
+  let gt: [int] = [0; p.nsym];
+  let gv: [int] = [0; p.nsym];
+  for x in 5..13 {
+    gd[x] = true;
+    gt[x] = 1;
+    gv[x] = x;
+  }
+  let s = St { err: 0, rt: 0, rv: 0, en: [], et: [], evl: [], ep: [], cps: [], cpo: [], cpn: [], cb: [], ce: [], ne: 0, nc: 0, ncp: 0, gd: gd, gt: gt, gv: gv, outp: [], dep: 0, calls: 0 };
+  let ti = 0;
+  while ti < len(p.tops) && s.err == 0 {
+    let ne0 = s.ne;
+    let nc0 = s.nc;
+    let ncp0 = s.ncp;
+    s = ev(p, s, p.tops[ti], -1, true);
+    if s.err == 0 && s.rt == 0 {
+      s.ne = ne0;
+      s.nc = nc0;
+      s.ncp = ncp0;
+    }
+    ti = ti + 1;
+  }
+  let res: [int] = [s.err];
+  for x in 0..len(s.outp) { res = push(res, s.outp[x]); }
+  return res;
+}

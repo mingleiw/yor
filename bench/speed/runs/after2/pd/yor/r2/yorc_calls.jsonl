@@ -1,0 +1,22 @@
+{"t": 1797839876.93, "secs": 0.78, "argv": ["call", "p05.yor", "packet_rx", "--cases", "-", "--failures-only"], "exit": 0}
+{"t": 1797839877.77, "secs": 0.09, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "-", "--failures-only"], "exit": 2}
+{"t": 1797839883.62, "secs": 4.79, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "-", "--failures-only"], "exit": 0}
+{"t": 1797839916.43, "secs": 0.07, "argv": ["call", "--help"], "exit": 0}
+{"t": 1797839916.55, "secs": 0.09, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "-"], "exit": 0}
+{"t": 1797839916.68, "secs": 0.1, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "-", "--fuel", "5000000"], "exit": 0}
+{"t": 1797839916.82, "secs": 0.62, "argv": ["call", "p05.yor", "packet_rx", "--cases", "-", "--failures-only"], "exit": 0}
+{"t": 1797839917.48, "secs": 4.6, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "-", "--failures-only"], "exit": 0}
+{"t": 1797839922.14, "secs": 0.86, "argv": ["call", "p05.yor", "packet_rx", "--cases", "-", "--failures-only"], "exit": 0}
+{"t": 1797839923.06, "secs": 4.56, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "-", "--failures-only"], "exit": 0}
+{"t": 1797839933.68, "secs": 1.61, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "-", "--fuel", "50000000"], "exit": 0}
+{"t": 1797839935.33, "secs": 1.61, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "-", "--fuel", "5000000"], "exit": 0}
+{"t": 1797839936.97, "secs": 1.58, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "-", "--fuel", "2000000"], "exit": 0}
+{"t": 1797839943.08, "secs": 1.68, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "-", "--fuel", "5000000"], "exit": 0}
+{"t": 1797839944.8, "secs": 1.73, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "-", "--fuel", "1000000"], "exit": 0}
+{"t": 1797839962.64, "secs": 18.28, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "-", "--fuel", "5000000"], "exit": 1}
+{"t": 1797839981.01, "secs": 7.95, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "-", "--fuel", "2000000"], "exit": 1}
+{"t": 1797840012.22, "secs": 13.73, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "-", "--fuel", "5000000"], "exit": 1}
+{"t": 1797840026.04, "secs": 5.17, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "-", "--fuel", "2000000"], "exit": 1}
+{"t": 1797840031.27, "secs": 4.51, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "-", "--failures-only"], "exit": 0}
+{"t": 1797840035.83, "secs": 5.2, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "-", "--failures-only", "--fuel", "5000000"], "exit": 0}
+{"t": 1797840046.03, "secs": 15.67, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "-"], "exit": 0}

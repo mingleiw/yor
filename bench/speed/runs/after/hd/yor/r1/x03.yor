@@ -1,0 +1,155 @@
+struct Res { pos: int, val: int, err: int }
+
+fn tok_at(a: [int], i: int) -> int {
+  if i >= 0 && i < len(a) { return a[i]; }
+  return -1;
+}
+
+fn in64(x: int) -> bool {
+  return x >= -9223372036854775807 - 1 && x <= 9223372036854775807;
+}
+
+// floor division (b != 0); yor's / is Euclidean, which is floor when b > 0
+fn fdiv(a: int, b: int) -> int {
+  if b > 0 { return a / b; }
+  return (0 - a) / (0 - b);
+}
+
+// ---- syntax check: returns the position after the parsed part, or -1 ----
+fn p_expr(k: [int], pos: int) -> int {
+  let p = p_term(k, pos);
+  while p >= 0 && (tok_at(k, p) == 43 || tok_at(k, p) == 45) {
+    p = p_term(k, p + 1);
+  }
+  return p;
+}
+
+fn p_term(k: [int], pos: int) -> int {
+  let p = p_unary(k, pos);
+  while p >= 0 && (tok_at(k, p) == 42 || tok_at(k, p) == 47 || tok_at(k, p) == 37) {
+    p = p_unary(k, p + 1);
+  }
+  return p;
+}
+
+fn p_unary(k: [int], pos: int) -> int {
+  if tok_at(k, pos) == 45 { return p_unary(k, pos + 1); }
+  return p_primary(k, pos);
+}
+
+fn p_primary(k: [int], pos: int) -> int {
+  let t = tok_at(k, pos);
+  if t == 0 { return pos + 1; }
+  if t == 40 {
+    let q = p_expr(k, pos + 1);
+    if q >= 0 && tok_at(k, q) == 41 { return q + 1; }
+    return -1;
+  }
+  return -1;
+}
+
+// ---- evaluation of a syntactically valid token list, left to right ----
+fn e_expr(k: [int], v: [int], pos: int) -> Res {
+  let r = e_term(k, v, pos);
+  while r.err == 0 && (tok_at(k, r.pos) == 43 || tok_at(k, r.pos) == 45) {
+    let op = tok_at(k, r.pos);
+    let r2 = e_term(k, v, r.pos + 1);
+    if r2.err != 0 {
+      r = r2;
+    } else {
+      let x = r.val + r2.val;
+      if op == 45 { x = r.val - r2.val; }
+      let e = 0;
+      if !in64(x) { e = 3; }
+      r = Res { pos: r2.pos, val: x, err: e };
+    }
+  }
+  return r;
+}
+
+fn e_term(k: [int], v: [int], pos: int) -> Res {
+  let r = e_unary(k, v, pos);
+  while r.err == 0 && (tok_at(k, r.pos) == 42 || tok_at(k, r.pos) == 47 || tok_at(k, r.pos) == 37) {
+    let op = tok_at(k, r.pos);
+    let r2 = e_unary(k, v, r.pos + 1);
+    if r2.err != 0 {
+      r = r2;
+    } else if op != 42 && r2.val == 0 {
+      r = Res { pos: r2.pos, val: 0, err: 2 };
+    } else {
+      let x = r.val * r2.val;
+      if op != 42 {
+        let q = fdiv(r.val, r2.val);
+        x = q;
+        if op == 37 { x = r.val - r2.val * q; }
+      }
+      let e = 0;
+      if !in64(x) { e = 3; }
+      r = Res { pos: r2.pos, val: x, err: e };
+    }
+  }
+  return r;
+}
+
+fn e_unary(k: [int], v: [int], pos: int) -> Res {
+  if tok_at(k, pos) == 45 {
+    let r = e_unary(k, v, pos + 1);
+    if r.err != 0 { return r; }
+    let x = 0 - r.val;
+    let e = 0;
+    if !in64(x) { e = 3; }
+    return Res { pos: r.pos, val: x, err: e };
+  }
+  return e_primary(k, v, pos);
+}
+
+fn e_primary(k: [int], v: [int], pos: int) -> Res {
+  if tok_at(k, pos) == 0 {
+    let x = v[pos];
+    let e = 0;
+    if !in64(x) { e = 3; }
+    return Res { pos: pos + 1, val: x, err: e };
+  }
+  let r = e_expr(k, v, pos + 1);
+  if r.err != 0 { return r; }
+  return Res { pos: r.pos + 1, val: r.val, err: 0 };
+}
+
+fn eval_expr(s: [int]) -> [int]
+  requires len(s) <= 120
+  requires forall i in 0..len(s): 0 <= s[i] && s[i] <= 127
+{
+  let n = len(s);
+  let k: [int] = [];
+  let v: [int] = [];
+  let i = 0;
+  let bad = false;
+  while i < n && !bad {
+    let c = s[i];
+    if c == 32 {
+      i = i + 1;
+    } else if c >= 48 && c <= 57 {
+      let x = 0;
+      let j = i;
+      while j < n && tok_at(s, j) >= 48 && tok_at(s, j) <= 57 {
+        x = x * 10 + (s[j] - 48);
+        j = j + 1;
+      }
+      k = push(k, 0);
+      v = push(v, x);
+      i = j;
+    } else if c == 43 || c == 45 || c == 42 || c == 47 || c == 37 || c == 40 || c == 41 {
+      k = push(k, c);
+      v = push(v, 0);
+      i = i + 1;
+    } else {
+      bad = true;
+    }
+  }
+  if bad { return [1, 0]; }
+  if len(k) == 0 { return [1, 0]; }
+  if p_expr(k, 0) != len(k) { return [1, 0]; }
+  let r = e_expr(k, v, 0);
+  if r.err != 0 { return [r.err, 0]; }
+  return [0, r.val];
+}

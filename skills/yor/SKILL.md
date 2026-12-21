@@ -11,6 +11,33 @@ loop invariants and an effect row; yor proves it with Z3, cross-checks with
 cvc5 and a second encoding, tests it, and tries broken versions of the body
 to make sure the contract can fail. Every claim is a keyword the tools back.
 
+## Writing yor fast (coming from Python, TypeScript or Rust)
+
+Most code you would write elsewhere carries over line for line. The
+differences that cost time:
+
+- `let x = 0;` infers the type; annotate only `[]`, `{}` and i64
+  (`let out: [int] = [];`). Draft functions need no effects clause.
+- Grow an array with `out = push(out, x);` (amortized O(1) when you push onto
+  the same variable). No preallocated buffer, counter and final copy.
+- A `let` name is scoped to its block: two loops or two branches may each
+  declare `j` or `t`. Redeclaring a name that is still in scope is an error;
+  assign it instead (`x = e;`).
+- No `break`/`continue`: put the exit test in the loop condition
+  (`while i < n && !found`) or `return` from a small helper function.
+- `/` and `%` are Euclidean (the remainder is never negative). Floor or
+  truncating division needs a small helper.
+- Parameters are read-only (`let b = a;` makes a mutable copy). Arrays and
+  records are values; passing one to a function does not copy it.
+- Recursion is fine to 10,000 nested calls, so a recursive-descent parser or
+  tree walk can stay recursive. `call` and `run` allow 50,000,000 steps per
+  input: write the plain version first and don't tune for step counts.
+- Copy each input limit of the spec into a `requires` line (see "Writing a
+  function from a spec"): it costs one line and turns a bad call into a loud
+  error.
+- Test against a reference in one call: `python3 gen.py | python3 -m yorc
+  call F.yor NAME --cases - --failures-only` (see "Trying inputs").
+
 ## The loop: one command
 
 Run from the folder that contains `yorc/` (the yor repository), or set
@@ -132,14 +159,15 @@ proved fn index_of(a: [int], x: int) -> int
   `'a' <= c && c <= 'z'`. `print_text(s)` prints a `str` as characters;
   `print` prints numbers and booleans.
 - **Arrays:** `[1, 2, 3]`, `[0; n]`, `[false; n]`, `[[0; m]; n]` (a grid),
-  `[]` (takes the type it is used at), `len(a)`, `a[i]`. Build a grid row by
+  `[]` (takes the type it is used at), `len(a)`, `a[i]`, `push(a, x)` (a
+  copy of a with x appended; `a = push(a, x);` appends in place). Build a grid row by
   row (`let row: [int] = [0; m]; ... g[i] = row;`): easier to prove than
   nested writes.
 - **If-expressions:** `if c then a else b` works everywhere (code,
   contracts, invariants, pure bodies); only the taken branch is evaluated, so
   `if i < len(a) then a[i] else 0` is safe. The else branch runs to the end
   of the expression: parenthesize it when something follows.
-- **Statements:** `let x: int = e;`, `x = e;`, `a[i] = e;`, `p.f = e;`,
+- **Statements:** `let x = e;` (or `let x: int = e;`), `x = e;`, `a[i] = e;`, `p.f = e;`,
   `if c { } else if d { } else { }`, `while c invariant P decreases m { }`,
   `for i in lo..hi invariant P { }`, `return e;`, `assert P;`, `print(e);`,
   `print_text(s);`, `panic("message");`, calls as statements.
@@ -166,8 +194,8 @@ proved fn index_of(a: [int], x: int) -> int
 - A contract must be defined on every input it can see: indexes in bounds
   and divisors non-zero, guarded by a range, an implication or an
   if-expression (`len(a) > 0 ==> result == a[0]`).
-- **Rules that trip people up:** no shadowing (each `let` name is new in
-  the function); parameters are read-only (copy into a `let`); `==>`,
+- **Rules that trip people up:** no shadowing (a `let` name can't be
+  declared again while it is in scope; after its block ends it can); parameters are read-only (copy into a `let`); `==>`,
   `forall` and `exists` are for contracts only; no chained comparisons; `/`
   and `%` are Euclidean (remainder never negative); a loop in a proved
   function needs `decreases` (a `for` loop has one) unless `diverge` is in

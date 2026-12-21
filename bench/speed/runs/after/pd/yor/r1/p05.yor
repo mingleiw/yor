@@ -1,0 +1,105 @@
+fn packet_rx(stream: [int]) -> [int]
+  requires len(stream) <= 300
+  requires forall i in 0..len(stream): -1 <= stream[i] && stream[i] <= 300
+{
+  let n = len(stream);
+  let pt: [int] = [];
+  let ps: [int] = [];
+  let pn: [int] = [];
+  let pd: [int] = [];
+  let pok: [bool] = [];
+  let pos = 0;
+  let malformed = false;
+  while pos < n && !malformed {
+    if pos + 3 > n {
+      malformed = true;
+    } else {
+      let ty = stream[pos];
+      let sq = stream[pos + 1];
+      let nn = stream[pos + 2];
+      if ty < 1 || ty > 3 || sq < 0 || sq > 255 || nn < 0 || nn > 8 || (ty != 1 && nn != 0) {
+        malformed = true;
+      } else if pos + 4 + nn > n {
+        malformed = true;
+      } else {
+        let sum = ty + 2 * sq + 3 * nn;
+        let okd = true;
+        for j in 0..nn {
+          let d = stream[pos + 3 + j];
+          if d < 0 || d > 255 { okd = false; }
+          sum = sum + (j + 4) * d;
+        }
+        if !okd {
+          malformed = true;
+        } else {
+          pt = push(pt, ty);
+          ps = push(ps, sq);
+          pn = push(pn, nn);
+          pd = push(pd, pos + 3);
+          pok = push(pok, stream[pos + 3 + nn] == sum % 251);
+          pos = pos + 4 + nn;
+        }
+      }
+    }
+  }
+  if malformed { return [-1, len(pt)]; }
+  let nx = 0;
+  let buf: {int: int} = {};
+  let closed = false;
+  let cbad = 0;
+  let dup = 0;
+  let oow = 0;
+  let full = 0;
+  let late = 0;
+  let resets = 0;
+  let outb: [int] = [];
+  let acks: [int] = [];
+  for p in 0..len(pt) {
+    if closed {
+      late = late + 1;
+    } else if !pok[p] {
+      cbad = cbad + 1;
+    } else {
+      let pty = pt[p];
+      let psq = ps[p];
+      if pty == 3 {
+        buf = {};
+        nx = psq;
+        resets = resets + 1;
+      } else {
+        let off = (psq - nx) % 256;
+        if off < 8 {
+          if psq in buf {
+            dup = dup + 1;
+          } else if off > 0 && len(buf) >= 4 {
+            full = full + 1;
+          } else {
+            buf[psq] = p;
+            while (nx in buf) && !closed {
+              let q = buf[nx];
+              buf = remove(buf, nx);
+              if pt[q] == 1 {
+                for j2 in 0..pn[q] { outb = push(outb, stream[pd[q] + j2]); }
+              }
+              nx = (nx + 1) % 256;
+              if pt[q] == 2 {
+                closed = true;
+                buf = {};
+              }
+            }
+          }
+        } else if off >= 248 {
+          dup = dup + 1;
+        } else {
+          oow = oow + 1;
+        }
+      }
+      acks = push(acks, nx);
+    }
+  }
+  let r: [int] = [if closed then 1 else 0, cbad, dup, oow, full, late, resets, len(buf), len(outb)];
+  for j3 in 0..len(outb) { r = push(r, outb[j3]); }
+  r = push(r, len(acks));
+  for j4 in 0..len(acks) { r = push(r, acks[j4]); }
+  return r;
+}

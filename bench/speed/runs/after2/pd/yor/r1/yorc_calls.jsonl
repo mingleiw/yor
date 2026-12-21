@@ -1,0 +1,9 @@
+{"t": 1797839733.29, "secs": 0.15, "argv": ["call", "p05.yor", "packet_rx", "[[]]", "[[1,0,1,7,31,2]]", "[[1,0,0,1]]", "[[4,0,0,0]]"], "exit": 0}
+{"t": 1797839733.55, "secs": 0.14, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "/tmp/p06a.txt"], "exit": 2}
+{"t": 1797839786.0, "secs": 1.31, "argv": ["call", "p05.yor", "packet_rx", "--cases", "t/c05.jsonl", "--failures-only"], "exit": 0}
+{"t": 1797839787.37, "secs": 3.58, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "t/c06.jsonl", "--failures-only"], "exit": 0}
+{"t": 1797839802.33, "secs": 12.73, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "t/c06b.jsonl"], "exit": 0}
+{"t": 1797839888.88, "secs": 2.71, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "t/c06.jsonl", "--failures-only"], "exit": 0}
+{"t": 1797839891.64, "secs": 3.77, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "t/c06b.jsonl"], "exit": 0}
+{"t": 1797839908.32, "secs": 0.76, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "t/c06c.jsonl"], "exit": 1}
+{"t": 1797839931.09, "secs": 0.53, "argv": ["call", "p06.yor", "lisp_eval", "--cases", "t/fz.jsonl"], "exit": 0}

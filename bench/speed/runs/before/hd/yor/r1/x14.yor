@@ -1,0 +1,70 @@
+fn lru(cap: int, ops: [int]) -> [int]
+  requires 0 <= cap && cap <= 10
+  requires len(ops) % 3 == 0
+  requires len(ops) <= 90
+{
+  let ks: [int] = [0; 11];
+  let vs: [int] = [0; 11];
+  let cnt: int = 0;
+  let out: [int] = [0; len(ops) / 3];
+  let no: int = 0;
+  let op: int = 0;
+  let kk: int = 0;
+  let vv: int = 0;
+  let idx: int = 0;
+  let tk: int = 0;
+  let tv: int = 0;
+  for t in 0..len(ops) / 3 {
+    op = ops[3 * t];
+    kk = ops[3 * t + 1];
+    vv = ops[3 * t + 2];
+    if op == 1 || op == 2 {
+      idx = -1;
+      for j in 0..cnt {
+        if ks[j] == kk { idx = j; }
+      }
+      if op == 1 {
+        if idx < 0 {
+          out[no] = -1;
+          no = no + 1;
+        } else {
+          tk = ks[idx];
+          tv = vs[idx];
+          for j2 in idx..cnt - 1 {
+            ks[j2] = ks[j2 + 1];
+            vs[j2] = vs[j2 + 1];
+          }
+          ks[cnt - 1] = tk;
+          vs[cnt - 1] = tv;
+          out[no] = tv;
+          no = no + 1;
+        }
+      } else {
+        if idx >= 0 {
+          for j3 in idx..cnt - 1 {
+            ks[j3] = ks[j3 + 1];
+            vs[j3] = vs[j3 + 1];
+          }
+          ks[cnt - 1] = kk;
+          vs[cnt - 1] = vv;
+        } else if cap > 0 {
+          ks[cnt] = kk;
+          vs[cnt] = vv;
+          cnt = cnt + 1;
+          if cnt > cap {
+            for j4 in 0..cnt - 1 {
+              ks[j4] = ks[j4 + 1];
+              vs[j4] = vs[j4 + 1];
+            }
+            cnt = cnt - 1;
+          }
+        }
+      }
+    }
+  }
+  let res: [int] = [0; no];
+  for q in 0..no {
+    res[q] = out[q];
+  }
+  return res;
+}

@@ -402,7 +402,9 @@ class Gen:
             self.emit("rep stosq")
             self.emit("mov rax, rsi")
         else:
-            raise Unsupported(f"can't compile {type(e).__name__}", e.line)
+            what = {"CollOp": "push/add/remove", "SetLit": "a set", "MapLit": "a map"}.get(type(e).__name__,
+                                                                                         type(e).__name__)
+            raise Unsupported(f"can't compile {what}", e.line)
 
     # ---- arrays
     def alloc(self):

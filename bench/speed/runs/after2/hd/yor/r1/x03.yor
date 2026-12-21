@@ -1,0 +1,152 @@
+struct St { pos: int, val: int, err: int, syn: bool }
+
+pure fn at(s: [int], i: int) -> int =
+  if 0 <= i && i < len(s) then s[i] else -1;
+
+pure fn fits(v: int) -> bool =
+  -9223372036854775807 - 1 <= v && v <= 9223372036854775807;
+
+pure fn isdig(c: int) -> bool = 48 <= c && c <= 57;
+
+fn skip(s: [int], p: int) -> int {
+  let i = p;
+  while at(s, i) == 32 { i = i + 1; }
+  return i;
+}
+
+// floor division (quotient rounded toward negative infinity), b != 0
+fn fdiv(a: int, b: int) -> int {
+  if b > 0 { return a / b; }
+  return (0 - a) / (0 - b);
+}
+
+fn seterr(st: St, code: int) -> St {
+  let t = st;
+  if t.err == 0 { t.err = code; }
+  t.val = 0;
+  return t;
+}
+
+fn setsyn(st: St) -> St {
+  let t = st;
+  t.syn = true;
+  return t;
+}
+
+fn primary(s: [int], st: St) -> St {
+  let t = st;
+  let p = skip(s, t.pos);
+  let c = at(s, p);
+  if isdig(c) {
+    let v = 0;
+    let q = p;
+    while isdig(at(s, q)) {
+      v = v * 10 + (at(s, q) - 48);
+      q = q + 1;
+    }
+    t.pos = q;
+    if t.err == 0 {
+      if fits(v) { t.val = v; } else { t = seterr(t, 3); }
+    } else {
+      t.val = 0;
+    }
+    return t;
+  }
+  if c == 40 {
+    t.pos = p + 1;
+    t = expr(s, t);
+    if t.syn { return t; }
+    let q2 = skip(s, t.pos);
+    if at(s, q2) != 41 { return setsyn(t); }
+    t.pos = q2 + 1;
+    return t;
+  }
+  return setsyn(t);
+}
+
+fn unary(s: [int], st: St) -> St {
+  let t = st;
+  let p = skip(s, t.pos);
+  if at(s, p) == 45 {
+    t.pos = p + 1;
+    t = unary(s, t);
+    if t.syn { return t; }
+    if t.err == 0 {
+      let v = 0 - t.val;
+      if fits(v) { t.val = v; } else { t = seterr(t, 3); }
+    }
+    return t;
+  }
+  return primary(s, t);
+}
+
+fn binop(op: int, a: int, b: int, st: St) -> St {
+  let t = st;
+  if t.err != 0 {
+    t.val = 0;
+    return t;
+  }
+  let r = 0;
+  if op == 43 {
+    r = a + b;
+  } else if op == 45 {
+    r = a - b;
+  } else if op == 42 {
+    r = a * b;
+  } else {
+    if b == 0 { return seterr(t, 2); }
+    let q = fdiv(a, b);
+    if op == 47 { r = q; } else { r = a - b * q; }
+  }
+  if fits(r) { t.val = r; } else { t = seterr(t, 3); }
+  return t;
+}
+
+fn term(s: [int], st: St) -> St {
+  let t = unary(s, st);
+  if t.syn { return t; }
+  let p = skip(s, t.pos);
+  let c = at(s, p);
+  while !t.syn && (c == 42 || c == 47 || c == 37) {
+    let left = t.val;
+    t.pos = p + 1;
+    t = unary(s, t);
+    if !t.syn {
+      t = binop(c, left, t.val, t);
+      p = skip(s, t.pos);
+      c = at(s, p);
+    }
+  }
+  return t;
+}
+
+fn expr(s: [int], st: St) -> St {
+  let t = term(s, st);
+  if t.syn { return t; }
+  let p = skip(s, t.pos);
+  let c = at(s, p);
+  while !t.syn && (c == 43 || c == 45) {
+    let left = t.val;
+    t.pos = p + 1;
+    t = term(s, t);
+    if !t.syn {
+      t = binop(c, left, t.val, t);
+      p = skip(s, t.pos);
+      c = at(s, p);
+    }
+  }
+  return t;
+}
+
+fn eval_expr(s: [int]) -> [int]
+  requires len(s) <= 120
+  requires forall k in 0..len(s): 0 <= s[k] && s[k] <= 127
+{
+  let t = expr(s, St { pos: 0, val: 0, err: 0, syn: false });
+  if !t.syn {
+    if skip(s, t.pos) != len(s) { t.syn = true; }
+  }
+  if t.syn { return [1, 0]; }
+  if t.err != 0 { return [t.err, 0]; }
+  return [0, t.val];
+}

@@ -1,0 +1,55 @@
+fn cv(c: int) -> int {
+  if 'A' <= c && c <= 'Z' { return c - 'A'; }
+  if 'a' <= c && c <= 'z' { return c - 'a' + 26; }
+  if '0' <= c && c <= '9' { return c - '0' + 52; }
+  if c == '+' { return 62; }
+  if c == '/' { return 63; }
+  return -1;
+}
+
+fn b64(s: [int]) -> [int]
+  requires len(s) <= 40
+  requires forall k in 0..len(s): 0 <= s[k] && s[k] <= 127
+{
+  let n: int = len(s);
+  if n % 4 != 0 { return [-1]; }
+  if n == 0 { return []; }
+  let pad: int = 0;
+  if s[n - 1] == '=' {
+    pad = 1;
+    if s[n - 2] == '=' { pad = 2; }
+  }
+  let vals: [int] = [0; n];
+  let x: int = 0;
+  for i in 0..n - pad {
+    x = cv(s[i]);
+    if x < 0 { return [-1]; }
+    vals[i] = x;
+  }
+  let olen: int = n / 4 * 3 - pad;
+  let out: [int] = [0; olen];
+  let bits: int = 0;
+  let b0: int = 0;
+  let b1: int = 0;
+  let b2: int = 0;
+  let o: int = 0;
+  for g in 0..n / 4 {
+    bits = vals[4 * g] * 262144 + vals[4 * g + 1] * 4096 + vals[4 * g + 2] * 64 + vals[4 * g + 3];
+    b0 = bits / 65536;
+    b1 = (bits / 256) % 256;
+    b2 = bits % 256;
+    o = 3 * g;
+    if o < olen { out[o] = b0; }
+    if o + 1 < olen {
+      out[o + 1] = b1;
+    } else {
+      if b1 != 0 { return [-1]; }
+    }
+    if o + 2 < olen {
+      out[o + 2] = b2;
+    } else {
+      if b2 != 0 { return [-1]; }
+    }
+  }
+  return out;
+}

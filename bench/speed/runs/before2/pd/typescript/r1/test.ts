@@ -1,0 +1,64 @@
+declare const console: { log: (...a: unknown[]) => void };
+import { packet_rx } from './p05';
+import { lisp_eval } from './p06';
+let fails = 0;
+function eq(name: string, got: bigint[], exp: (number | bigint)[]) {
+  const e = exp.map((x) => BigInt(x));
+  if (got.length !== e.length || got.some((g, i) => g !== e[i])) { fails++; console.log('FAIL', name, 'got', got.join(','), 'exp', e.join(',')); }
+}
+function pk(t: number, s: number, d: number[], good = true): number[] {
+  let sum = t + 2 * s + 3 * d.length;
+  d.forEach((x, j) => (sum += (j + 4) * x));
+  return [t, s, d.length, ...d, good ? sum % 251 : (sum % 251) + 1];
+}
+const P = (xs: number[]) => packet_rx(xs.map((x) => BigInt(x)));
+eq('p empty', P([]), [0,0,0,0,0,0,0,0,0,0]);
+eq('p one', P([1,0,1,65,13]), [0,0,0,0,0,0,0,0,1,65,1,1]);
+eq('p badn', P([1,0,9,1]), [-1,0]);
+eq('p trunc', P([...pk(1,0,[1]), 1, 0]), [-1,1]);
+eq('p fin n', P([...pk(1,0,[1]), 2, 0, 1, 5, 0]), [-1,1]);
+eq('p type', P([...pk(1,0,[1]), 0]), [-1,1]);
+eq('p ooo', P([...pk(1,1,[2]), ...pk(1,0,[1]), ...pk(2,2,[]), ...pk(1,3,[9])]), [1,0,0,0,0,1,0,0, 2,1,2, 3,0,2,3]);
+eq('p bad', P([...pk(1,0,[1], false)]), [0,1,0,0,0,0,0,0,0,0]);
+eq('p dup', P([...pk(1,255,[1]), ...pk(1,8,[]), ...pk(1,7,[])]), [0,0,1,1,0,0,0,1,0,3,0,0,0]);
+eq('p full', P([...pk(1,1,[]), ...pk(1,2,[]), ...pk(1,3,[]), ...pk(1,4,[]), ...pk(1,5,[]), ...pk(1,1,[]), ...pk(1,0,[7])]), [0,0,1,0,1,0,0,0,1,7,7,0,0,0,0,0,0,5]);
+eq('p rst', P([...pk(1,2,[]), ...pk(3,200,[]), ...pk(1,200,[3]), ...pk(1,199,[])]), [0,0,1,0,0,0,1,0,1,3,4,0,200,201,201]);
+eq('p wrap', P([...pk(3,255,[]), ...pk(1,0,[5]), ...pk(1,255,[4])]), [0,0,0,0,0,0,1,0,2,4,5,3,255,255,1]);
+const S = (s: string) => lisp_eval([...s].map((c) => BigInt(c.charCodeAt(0))));
+eq('l1', S('(print (+ 1 2))'), [0,3]);
+eq('fib', S('(define (f n) (if (< n 2) n (+ (f (- n 1)) (f (- n 2))))) (print (f 10))'), [0,55]);
+eq('fib20', S('(define (f n) (if (< n 2) n (+ (f (- n 1)) (f (- n 2))))) (print (f 20))'), [8]);
+eq('rp', S(')'), [-1,0]);
+eq('lp', S('('), [-1,1]);
+eq('badtok', S('(print 1) abc# '), [-1,10]);
+eq('unb', S('(print 1)(print x)'), [1,1]);
+eq('div', S('(print (/ 7 -2)) (print (mod 7 -2)) (print (mod -7 2))'), [0,-3,1,-1]);
+eq('div0', S('(print (/ 1 0))'), [4]);
+eq('rec', S('(define (r n) (r n)) (r 1)'), [7]);
+eq('ovf', S('(* (* 1000000000000 1000000000000) 10)'), [5]);
+eq('neg', S('(print (- 5)) (-)'), [3,-5]);
+eq('ar', S('(print 1 2)'), [3]);
+eq('ty', S('(print +)'), [2]);
+eq('ty2', S('(1 2)'), [2]);
+eq('emp', S('()'), [6]);
+eq('if2', S('(if 1 2)'), [6]);
+eq('bdef', S('(begin (define x 1))'), [6]);
+eq('kw', S('define'), [6]);
+eq('let', S('(let ((x 1) (y 2)) (print (+ x y)))'), [0,3]);
+eq('letdup', S('(let ((x 1) (x 2)) x)'), [6]);
+eq('p31', S('(define (p n) (if (= n 0) 0 (begin (print n) (p (- n 1))))) (p 31)'), [9,31,30,29,28,27,26,25,24,23,22,21,20,19,18,17,16,15,14,13,12,11,10,9,8,7,6,5,4,3,2]);
+eq('m0', S('(print -0)'), [0,0]);
+eq('big', S('1000000000001'), [-1,0]);
+eq('bigok', S('(print -1000000000000)'), [0,-1000000000000]);
+eq('clos', S('(define (mk a) (lambda (b) (+ a b))) (define add5 (mk 5)) (print (add5 3))'), [0,8]);
+eq('cmt', S('(print 5) ; comment (\n(print 6)'), [0,5,6]);
+eq('defx', S('(define x)'), [6]);
+eq('upper', S('A'), [-1,0]);
+eq('later', S('(define (g) (print y)) (define y 4) (g)'), [0,4]);
+eq('neg2', S('(print (- (- 0 9223372036854775807 ) 1))'), [-1, 15]);
+eq('minv', S('(define m (- (- 0 1000000000000) 1)) (print (/ (- (* (* 1000000 1000000) (* 1000000 9223372)) 0) -1))'), [5]);
+eq('if fn', S('(if + 1 2)'), [2]);
+eq('shadow', S('(let ((+ 1)) (print +))'), [0,1]);
+eq('ar3', S('(define (f a) a) (f)'), [3]);
+eq('sym', S('(define -5a 3) (print -5a)'), [0,3]);
+console.log(fails === 0 ? 'ALL OK' : `${fails} failures`);

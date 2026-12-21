@@ -1,0 +1,41 @@
+fn b64val(c: int) -> int {
+  if 'A' <= c && c <= 'Z' { return c - 'A'; }
+  if 'a' <= c && c <= 'z' { return c - 'a' + 26; }
+  if '0' <= c && c <= '9' { return c - '0' + 52; }
+  if c == '+' { return 62; }
+  if c == '/' { return 63; }
+  return -1;
+}
+
+fn b64(s: [int]) -> [int]
+  requires len(s) <= 40
+{
+  let n: int = len(s);
+  if n % 4 != 0 { return [-1]; }
+  if n == 0 { return []; }
+  let pad: int = 0;
+  if s[n - 1] == '=' {
+    pad = 1;
+    if s[n - 2] == '=' { pad = 2; }
+  }
+  let vals: [int] = [0; n];
+  let ok: bool = true;
+  let d: int = 0;
+  for i in 0..n - pad {
+    d = b64val(s[i]);
+    if d < 0 { ok = false; } else { vals[i] = d; }
+  }
+  if !ok { return [-1]; }
+  if pad == 2 && vals[n - 3] % 16 != 0 { return [-1]; }
+  if pad == 1 && vals[n - 2] % 4 != 0 { return [-1]; }
+  let m: int = (n / 4) * 3 - pad;
+  let out: [int] = [0; m];
+  let bits: int = 0;
+  for gi in 0..n / 4 {
+    bits = vals[4 * gi] * 262144 + vals[4 * gi + 1] * 4096 + vals[4 * gi + 2] * 64 + vals[4 * gi + 3];
+    out[3 * gi] = bits / 65536;
+    if 3 * gi + 1 < m { out[3 * gi + 1] = (bits / 256) % 256; }
+    if 3 * gi + 2 < m { out[3 * gi + 2] = bits % 256; }
+  }
+  return out;
+}

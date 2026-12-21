@@ -1,0 +1,558 @@
+fn grow(a: [int]) -> [int] {
+  let b: [int] = [0; 2 * len(a) + 16];
+  for i in 0..len(a) { b[i] = a[i]; }
+  return b;
+}
+
+fn nsib(kind: [int], mt: [int], t: int) -> int {
+  if kind[t] == 0 { return mt[t] + 1; }
+  return t + 1;
+}
+
+fn nkids(kind: [int], mt: [int], t: int) -> int {
+  let c: int = 0;
+  let u: int = t + 1;
+  while kind[u] != 1 {
+    c = c + 1;
+    u = nsib(kind, mt, u);
+  }
+  return c;
+}
+
+// tokens lo..hi-1 are all non-keyword symbols, pairwise distinct
+fn names_ok(kind: [int], val: [int], lo: int, hi: int) -> bool {
+  let ok: bool = true;
+  let u: int = lo;
+  let w: int = 0;
+  while u < hi {
+    if kind[u] != 3 || val[u] <= 4 { ok = false; }
+    w = lo;
+    while w < u {
+      if kind[w] == 3 && kind[u] == 3 && val[w] == val[u] { ok = false; }
+      w = w + 1;
+    }
+    u = u + 1;
+  }
+  return ok;
+}
+
+fn lambda_ok(kind: [int], val: [int], mt: [int], t: int) -> bool {
+  if nkids(kind, mt, t) != 3 { return false; }
+  if kind[t + 2] != 0 { return false; }
+  return names_ok(kind, val, t + 3, mt[t + 2]);
+}
+
+fn define_ok(kind: [int], val: [int], mt: [int], t: int) -> bool {
+  if nkids(kind, mt, t) != 3 { return false; }
+  if kind[t + 2] == 3 { return val[t + 2] > 4; }
+  if kind[t + 2] != 0 { return false; }
+  if mt[t + 2] <= t + 3 { return false; }
+  if kind[t + 3] != 3 || val[t + 3] <= 4 { return false; }
+  return names_ok(kind, val, t + 4, mt[t + 2]);
+}
+
+fn let_ok(kind: [int], val: [int], mt: [int], t: int) -> bool {
+  if nkids(kind, mt, t) != 3 { return false; }
+  if kind[t + 2] != 0 { return false; }
+  let names: [int] = [0; 310];
+  let cnt: int = 0;
+  let ok: bool = true;
+  let u: int = t + 3;
+  let w: int = 0;
+  while kind[u] != 1 && ok {
+    if kind[u] != 0 {
+      ok = false;
+    } else if nkids(kind, mt, u) != 2 {
+      ok = false;
+    } else if kind[u + 1] != 3 || val[u + 1] <= 4 {
+      ok = false;
+    } else {
+      w = 0;
+      while w < cnt {
+        if names[w] == val[u + 1] { ok = false; }
+        w = w + 1;
+      }
+      names[cnt] = val[u + 1];
+      cnt = cnt + 1;
+      u = mt[u] + 1;
+    }
+  }
+  return ok;
+}
+
+// quotient rounded toward zero; y != 0
+fn tdiv(x: int, y: int) -> int {
+  let ax: int = if x < 0 then 0 - x else x;
+  let ay: int = if y < 0 then 0 - y else y;
+  let qq: int = ax / ay;
+  if (x < 0 && y > 0) || (x > 0 && y < 0) { return 0 - qq; }
+  return qq;
+}
+
+fn lisp_eval(src: [int]) -> [int]
+  requires len(src) <= 300
+  requires forall k in 0..len(src): src[k] == 10 || (32 <= src[k] && src[k] <= 126)
+{
+  let n: int = len(src);
+  let tkind: [int] = [0; 310];
+  let tval: [int] = [0; 310];
+  let tmt: [int] = [0; 310];
+  let ntok: int = 0;
+  let pstk: [int] = [0; 310];
+  let pdepth: int = 0;
+  let serr: int = -1;
+  let init: [int] = "definelambdaifletbegin+-*/mod<=print";
+  let initlen: [int] = [6, 6, 2, 3, 5, 1, 1, 1, 1, 3, 1, 1, 5];
+  let sch: [int] = [0; 700];
+  let sst: [int] = [0; 320];
+  let sln: [int] = [0; 320];
+  let nsym: int = 13;
+  let nch: int = 36;
+  let i: int = 0;
+  let c: int = 0;
+  let j: int = 0;
+  let a: int = 0;
+  let isint: bool = false;
+  let okch: bool = false;
+  let v: int = 0;
+  let sid: int = 0;
+  let s: int = 0;
+  let q: int = 0;
+  let same: bool = false;
+  let cc: int = 0;
+  let acc: int = 0;
+  for ix in 0..36 { sch[ix] = init[ix]; }
+  for iy in 0..13 {
+    sst[iy] = acc;
+    sln[iy] = initlen[iy];
+    acc = acc + initlen[iy];
+  }
+  while i < n && serr < 0 {
+    c = src[i];
+    if c == 32 || c == 10 {
+      i = i + 1;
+    } else if c == ';' {
+      while (if i < n then src[i] != 10 else false) { i = i + 1; }
+    } else if c == '(' {
+      tkind[ntok] = 0;
+      pstk[pdepth] = ntok;
+      pdepth = pdepth + 1;
+      ntok = ntok + 1;
+      i = i + 1;
+    } else if c == ')' {
+      if pdepth == 0 {
+        serr = i;
+      } else {
+        pdepth = pdepth - 1;
+        tmt[pstk[pdepth]] = ntok;
+        tkind[ntok] = 1;
+        ntok = ntok + 1;
+        i = i + 1;
+      }
+    } else {
+      j = i;
+      while (if j < n then (src[j] != 32 && src[j] != 10 && src[j] != ';' && src[j] != '(' && src[j] != ')') else false) {
+        j = j + 1;
+      }
+      a = i;
+      if src[a] == '-' { a = a + 1; }
+      isint = a < j;
+      q = a;
+      while q < j {
+        if src[q] < '0' || src[q] > '9' { isint = false; }
+        q = q + 1;
+      }
+      if isint {
+        v = 0;
+        q = a;
+        while q < j {
+          if v <= 100000000000000 { v = v * 10 + (src[q] - '0'); }
+          q = q + 1;
+        }
+        if a > i { v = 0 - v; }
+        if v > 1000000000000 || v < 0 - 1000000000000 {
+          serr = i;
+        } else {
+          tkind[ntok] = 2;
+          tval[ntok] = v;
+          ntok = ntok + 1;
+        }
+      } else {
+        okch = true;
+        q = i;
+        while q < j {
+          cc = src[q];
+          if !((cc >= 'a' && cc <= 'z') || (cc >= '0' && cc <= '9') || cc == '+' || cc == '-' || cc == '*' || cc == '/' || cc == '<' || cc == '>' || cc == '=' || cc == '?' || cc == '!' || cc == '_') {
+            okch = false;
+          }
+          q = q + 1;
+        }
+        if !okch {
+          serr = i;
+        } else {
+          sid = -1;
+          s = 0;
+          while s < nsym {
+            if sln[s] == j - i {
+              same = true;
+              q = 0;
+              while q < j - i {
+                if sch[sst[s] + q] != src[i + q] { same = false; }
+                q = q + 1;
+              }
+              if same { sid = s; }
+            }
+            s = s + 1;
+          }
+          if sid < 0 {
+            sid = nsym;
+            sst[nsym] = nch;
+            sln[nsym] = j - i;
+            q = 0;
+            while q < j - i {
+              sch[nch] = src[i + q];
+              nch = nch + 1;
+              q = q + 1;
+            }
+            nsym = nsym + 1;
+          }
+          tkind[ntok] = 3;
+          tval[ntok] = sid;
+          ntok = ntok + 1;
+        }
+      }
+      i = j;
+    }
+  }
+  if serr < 0 && pdepth > 0 { serr = n; }
+  if serr >= 0 { return [-1, serr]; }
+
+  let lo64: int = 0 - 9223372036854775807 - 1;
+  let hi64: int = 9223372036854775807;
+  let tk: [int] = [0; 1024];
+  let tn: [int] = [0; 1024];
+  let te: [int] = [0; 1024];
+  let ta: [int] = [0; 1024];
+  let tb: [int] = [0; 1024];
+  let sp: int = 0;
+  let vt: [int] = [0; 1024];
+  let vn: [int] = [0; 1024];
+  let vsp: int = 0;
+  let fpar: [int] = [0; 1024];
+  let fhead: [int] = [0; 1024];
+  let nfr: int = 1;
+  let bsym: [int] = [0; 1024];
+  let btag: [int] = [0; 1024];
+  let bnum: [int] = [0; 1024];
+  let bnext: [int] = [0; 1024];
+  let nb: int = 0;
+  let cfirst: [int] = [0; 256];
+  let cnp: [int] = [0; 256];
+  let cbody: [int] = [0; 256];
+  let cenv: [int] = [0; 256];
+  let ncl: int = 0;
+  let prints: [int] = [0; 31];
+  let npr: int = 0;
+  let err: int = 0;
+  let depth: int = 0;
+  let total: int = 0;
+  let k: int = 0;
+  let nd: int = 0;
+  let ev: int = 0;
+  let ca: int = 0;
+  let cb: int = 0;
+  let hd: int = 0;
+  let f: int = 0;
+  let b: int = 0;
+  let found: int = 0;
+  let ia: int = 0;
+  let nx: int = 0;
+  let nf: int = 0;
+  let bl: int = 0;
+  let jj: int = 0;
+  let base: int = 0;
+  let ftag: int = 0;
+  let fnum: int = 0;
+  let nargs: int = 0;
+  let x: int = 0;
+  let y: int = 0;
+  let r: int = 0;
+  let cl: int = 0;
+  let form: int = 0;
+  let defname: int = 0;
+  let arok: bool = false;
+  let allint: bool = false;
+  let isdef: bool = false;
+  fpar[0] = -1;
+  fhead[0] = -1;
+  for iz in 5..13 {
+    bsym[nb] = iz;
+    btag[nb] = 1;
+    bnum[nb] = iz;
+    bnext[nb] = fhead[0];
+    fhead[0] = nb;
+    nb = nb + 1;
+  }
+  while form < ntok && err == 0 {
+    if nb + 2 >= len(bsym) { bsym = grow(bsym); btag = grow(btag); bnum = grow(bnum); bnext = grow(bnext); }
+    if ncl + 2 >= len(cfirst) { cfirst = grow(cfirst); cnp = grow(cnp); cbody = grow(cbody); cenv = grow(cenv); }
+    sp = 0;
+    vsp = 0;
+    defname = -1;
+    isdef = false;
+    if tkind[form] == 0 {
+      if tkind[form + 1] == 3 && tval[form + 1] == 0 { isdef = true; }
+    }
+    if isdef {
+      if !define_ok(tkind, tval, tmt, form) {
+        err = 6;
+      } else if tkind[form + 2] == 3 {
+        defname = tval[form + 2];
+        tk[0] = 0; tn[0] = form + 3; te[0] = 0; ta[0] = 0; tb[0] = 0;
+        sp = 1;
+      } else {
+        cfirst[ncl] = form + 4;
+        cnp[ncl] = nkids(tkind, tmt, form + 2) - 1;
+        cbody[ncl] = nsib(tkind, tmt, form + 2);
+        cenv[ncl] = 0;
+        bsym[nb] = tval[form + 3];
+        btag[nb] = 2;
+        bnum[nb] = ncl;
+        bnext[nb] = fhead[0];
+        fhead[0] = nb;
+        nb = nb + 1;
+        ncl = ncl + 1;
+      }
+    } else {
+      tk[0] = 0; tn[0] = form; te[0] = 0; ta[0] = 0; tb[0] = 0;
+      sp = 1;
+    }
+    while sp > 0 && err == 0 {
+      if sp + 3 >= len(tk) { tk = grow(tk); tn = grow(tn); te = grow(te); ta = grow(ta); tb = grow(tb); }
+      if vsp + 3 >= len(vt) { vt = grow(vt); vn = grow(vn); }
+      if nfr + 2 >= len(fpar) { fpar = grow(fpar); fhead = grow(fhead); }
+      if nb + 320 >= len(bsym) { bsym = grow(bsym); btag = grow(btag); bnum = grow(bnum); bnext = grow(bnext); }
+      if ncl + 2 >= len(cfirst) { cfirst = grow(cfirst); cnp = grow(cnp); cbody = grow(cbody); cenv = grow(cenv); }
+      sp = sp - 1;
+      k = tk[sp];
+      nd = tn[sp];
+      ev = te[sp];
+      ca = ta[sp];
+      cb = tb[sp];
+      if k == 0 {
+        if tkind[nd] == 2 {
+          vt[vsp] = 0; vn[vsp] = tval[nd]; vsp = vsp + 1;
+        } else if tkind[nd] == 3 {
+          if tval[nd] <= 4 {
+            err = 6;
+          } else {
+            found = -1;
+            f = ev;
+            while f >= 0 && found < 0 {
+              b = fhead[f];
+              while b >= 0 && found < 0 {
+                if bsym[b] == tval[nd] { found = b; } else { b = bnext[b]; }
+              }
+              f = fpar[f];
+            }
+            if found < 0 {
+              err = 1;
+            } else {
+              vt[vsp] = btag[found]; vn[vsp] = bnum[found]; vsp = vsp + 1;
+            }
+          }
+        } else {
+          if tmt[nd] == nd + 1 {
+            err = 6;
+          } else if tkind[nd + 1] == 3 && tval[nd + 1] <= 4 {
+            hd = tval[nd + 1];
+            if hd == 0 {
+              err = 6;
+            } else if hd == 1 {
+              if !lambda_ok(tkind, tval, tmt, nd) {
+                err = 6;
+              } else {
+                cfirst[ncl] = nd + 3;
+                cnp[ncl] = nkids(tkind, tmt, nd + 2);
+                cbody[ncl] = nsib(tkind, tmt, nd + 2);
+                cenv[ncl] = ev;
+                vt[vsp] = 2; vn[vsp] = ncl; vsp = vsp + 1;
+                ncl = ncl + 1;
+              }
+            } else if hd == 2 {
+              if nkids(tkind, tmt, nd) != 4 {
+                err = 6;
+              } else {
+                tk[sp] = 1; tn[sp] = nd; te[sp] = ev; ta[sp] = 0; tb[sp] = 0; sp = sp + 1;
+                tk[sp] = 0; tn[sp] = nd + 2; te[sp] = ev; ta[sp] = 0; tb[sp] = 0; sp = sp + 1;
+              }
+            } else if hd == 3 {
+              if !let_ok(tkind, tval, tmt, nd) {
+                err = 6;
+              } else {
+                tk[sp] = 2; tn[sp] = nd; te[sp] = ev; ta[sp] = nd + 3; tb[sp] = 0; sp = sp + 1;
+              }
+            } else {
+              if nkids(tkind, tmt, nd) < 2 {
+                err = 6;
+              } else {
+                tk[sp] = 3; tn[sp] = nd; te[sp] = ev; ta[sp] = nd + 2; tb[sp] = 0; sp = sp + 1;
+              }
+            }
+          } else {
+            tk[sp] = 4; tn[sp] = nd; te[sp] = ev; ta[sp] = nd + 1; tb[sp] = 0; sp = sp + 1;
+          }
+        }
+      } else if k == 1 {
+        vsp = vsp - 1;
+        if vt[vsp] != 0 {
+          err = 2;
+        } else {
+          ia = nsib(tkind, tmt, nd + 2);
+          if vn[vsp] != 0 {
+            tk[sp] = 0; tn[sp] = ia; te[sp] = ev; ta[sp] = 0; tb[sp] = 0; sp = sp + 1;
+          } else {
+            tk[sp] = 0; tn[sp] = nsib(tkind, tmt, ia); te[sp] = ev; ta[sp] = 0; tb[sp] = 0; sp = sp + 1;
+          }
+        }
+      } else if k == 2 {
+        if tkind[ca] != 1 {
+          tk[sp] = 2; tn[sp] = nd; te[sp] = ev; ta[sp] = nsib(tkind, tmt, ca); tb[sp] = cb + 1; sp = sp + 1;
+          tk[sp] = 0; tn[sp] = ca + 2; te[sp] = ev; ta[sp] = 0; tb[sp] = 0; sp = sp + 1;
+        } else {
+          nf = nfr;
+          nfr = nfr + 1;
+          fpar[nf] = ev;
+          fhead[nf] = -1;
+          bl = nd + 3;
+          jj = 0;
+          while jj < cb {
+            bsym[nb] = tval[bl + 1];
+            btag[nb] = vt[vsp - cb + jj];
+            bnum[nb] = vn[vsp - cb + jj];
+            bnext[nb] = fhead[nf];
+            fhead[nf] = nb;
+            nb = nb + 1;
+            bl = nsib(tkind, tmt, bl);
+            jj = jj + 1;
+          }
+          vsp = vsp - cb;
+          tk[sp] = 0; tn[sp] = nsib(tkind, tmt, nd + 2); te[sp] = nf; ta[sp] = 0; tb[sp] = 0; sp = sp + 1;
+        }
+      } else if k == 3 {
+        if cb == 1 { vsp = vsp - 1; }
+        nx = nsib(tkind, tmt, ca);
+        if tkind[nx] == 1 {
+          tk[sp] = 0; tn[sp] = ca; te[sp] = ev; ta[sp] = 0; tb[sp] = 0; sp = sp + 1;
+        } else {
+          tk[sp] = 3; tn[sp] = nd; te[sp] = ev; ta[sp] = nx; tb[sp] = 1; sp = sp + 1;
+          tk[sp] = 0; tn[sp] = ca; te[sp] = ev; ta[sp] = 0; tb[sp] = 0; sp = sp + 1;
+        }
+      } else if k == 4 {
+        if tkind[ca] != 1 {
+          tk[sp] = 4; tn[sp] = nd; te[sp] = ev; ta[sp] = nsib(tkind, tmt, ca); tb[sp] = cb + 1; sp = sp + 1;
+          tk[sp] = 0; tn[sp] = ca; te[sp] = ev; ta[sp] = 0; tb[sp] = 0; sp = sp + 1;
+        } else {
+          base = vsp - cb;
+          ftag = vt[base];
+          fnum = vn[base];
+          nargs = cb - 1;
+          if ftag == 0 {
+            err = 2;
+          } else if ftag == 1 {
+            arok = if fnum == 6 then (nargs == 1 || nargs == 2) else (if fnum == 12 then nargs == 1 else nargs == 2);
+            if !arok {
+              err = 3;
+            } else {
+              allint = true;
+              jj = 1;
+              while jj <= nargs {
+                if vt[base + jj] != 0 { allint = false; }
+                jj = jj + 1;
+              }
+              if !allint {
+                err = 2;
+              } else {
+                x = vn[base + 1];
+                y = if nargs == 2 then vn[base + 2] else 0;
+                r = 0;
+                if fnum == 5 {
+                  r = x + y;
+                } else if fnum == 6 {
+                  r = if nargs == 1 then 0 - x else x - y;
+                } else if fnum == 7 {
+                  r = x * y;
+                } else if fnum == 8 {
+                  if y == 0 { err = 4; } else { r = tdiv(x, y); }
+                } else if fnum == 9 {
+                  if y == 0 { err = 4; } else { r = x - y * tdiv(x, y); }
+                } else if fnum == 10 {
+                  r = if x < y then 1 else 0;
+                } else if fnum == 11 {
+                  r = if x == y then 1 else 0;
+                } else {
+                  if npr >= 30 {
+                    err = 9;
+                  } else {
+                    prints[npr] = x;
+                    npr = npr + 1;
+                    r = x;
+                  }
+                }
+                if err == 0 && (r < lo64 || r > hi64) { err = 5; }
+                if err == 0 {
+                  vsp = base;
+                  vt[vsp] = 0; vn[vsp] = r; vsp = vsp + 1;
+                }
+              }
+            }
+          } else {
+            cl = fnum;
+            if cnp[cl] != nargs {
+              err = 3;
+            } else if depth >= 100 {
+              err = 7;
+            } else if total >= 2000 {
+              err = 8;
+            } else {
+              total = total + 1;
+              depth = depth + 1;
+              nf = nfr;
+              nfr = nfr + 1;
+              fpar[nf] = cenv[cl];
+              fhead[nf] = -1;
+              jj = 0;
+              while jj < nargs {
+                bsym[nb] = tval[cfirst[cl] + jj];
+                btag[nb] = vt[base + 1 + jj];
+                bnum[nb] = vn[base + 1 + jj];
+                bnext[nb] = fhead[nf];
+                fhead[nf] = nb;
+                nb = nb + 1;
+                jj = jj + 1;
+              }
+              vsp = base;
+              tk[sp] = 5; tn[sp] = 0; te[sp] = 0; ta[sp] = 0; tb[sp] = 0; sp = sp + 1;
+              tk[sp] = 0; tn[sp] = cbody[cl]; te[sp] = nf; ta[sp] = 0; tb[sp] = 0; sp = sp + 1;
+            }
+          }
+        }
+      } else {
+        depth = depth - 1;
+      }
+    }
+    if err == 0 && defname >= 0 {
+      bsym[nb] = defname;
+      btag[nb] = vt[0];
+      bnum[nb] = vn[0];
+      bnext[nb] = fhead[0];
+      fhead[0] = nb;
+      nb = nb + 1;
+    }
+    form = nsib(tkind, tmt, form);
+  }
+  let res: [int] = [0; npr + 1];
+  res[0] = err;
+  for iw in 0..npr { res[iw + 1] = prints[iw]; }
+  return res;
+}

@@ -1,0 +1,40 @@
+{
+ "yor/r1": {
+  "pass": 2,
+  "of": 2,
+  "failed": {},
+  "lines": 632,
+  "contract_lines": 4,
+  "requires": 4,
+  "claims": {
+   "draft": 27
+  },
+  "yorc_calls": 9,
+  "yorc_secs": 25.7,
+  "yorc_by_cmd": {
+   "call": [
+    9,
+    25.6
+   ]
+  }
+ },
+ "yor/r2": {
+  "pass": 2,
+  "of": 2,
+  "failed": {},
+  "lines": 688,
+  "contract_lines": 4,
+  "requires": 4,
+  "claims": {
+   "draft": 18
+  },
+  "yorc_calls": 22,
+  "yorc_secs": 95.3,
+  "yorc_by_cmd": {
+   "call": [
+    22,
+    95.5
+   ]
+  }
+ }
+}

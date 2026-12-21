@@ -1,0 +1,167 @@
+fn packet_rx(stream: [int]) -> [int]
+  requires len(stream) <= 300
+  requires forall qi in 0..len(stream): -1 <= stream[qi] && stream[qi] <= 300
+{
+  let total_len: int = len(stream);
+  let ptype: [int] = [0; 80];
+  let pseq: [int] = [0; 80];
+  let pstart: [int] = [0; 80];
+  let pn: [int] = [0; 80];
+  let pok: [bool] = [false; 80];
+  let k: int = 0;
+  let pos: int = 0;
+  let badf: bool = false;
+  let t: int = 0;
+  let q: int = 0;
+  let n: int = 0;
+  let j: int = 0;
+  let cs: int = 0;
+  let d: int = 0;
+  while pos < total_len && !badf {
+    if pos + 2 >= total_len {
+      badf = true;
+    } else {
+      t = stream[pos];
+      q = stream[pos + 1];
+      n = stream[pos + 2];
+      if t < 1 || t > 3 || q < 0 || q > 255 || n < 0 || n > 8 || (t != 1 && n != 0) {
+        badf = true;
+      } else if pos + 3 + n >= total_len {
+        badf = true;
+      } else {
+        cs = t + 2 * q + 3 * n;
+        j = 0;
+        while j < n {
+          d = stream[pos + 3 + j];
+          if d < 0 || d > 255 {
+            badf = true;
+          }
+          cs = cs + (j + 4) * d;
+          j = j + 1;
+        }
+        if !badf {
+          ptype[k] = t;
+          pseq[k] = q;
+          pn[k] = n;
+          pstart[k] = pos + 3;
+          pok[k] = stream[pos + 3 + n] == cs % 251;
+          k = k + 1;
+          pos = pos + 4 + n;
+        }
+      }
+    }
+  }
+  if badf {
+    return [-1, k];
+  }
+  let nxt: int = 0;
+  let bufp: [int] = [0; 16];
+  let bc: int = 0;
+  let closed: bool = false;
+  let cbad: int = 0;
+  let cdup: int = 0;
+  let coow: int = 0;
+  let cfull: int = 0;
+  let clate: int = 0;
+  let cres: int = 0;
+  let outb: [int] = [0; 320];
+  let oc: int = 0;
+  let acks: [int] = [0; 80];
+  let ac: int = 0;
+  let off: int = 0;
+  let found: bool = false;
+  let bi: int = 0;
+  let going: bool = false;
+  let fidx: int = 0;
+  let q2: int = 0;
+  let j2: int = 0;
+  for p in 0..k {
+    if closed {
+      clate = clate + 1;
+    } else if !pok[p] {
+      cbad = cbad + 1;
+    } else {
+      if ptype[p] == 3 {
+        bc = 0;
+        nxt = pseq[p];
+        cres = cres + 1;
+      } else {
+        off = (pseq[p] - nxt) % 256;
+        if off < 8 {
+          found = false;
+          bi = 0;
+          while bi < bc {
+            if pseq[bufp[bi]] == pseq[p] {
+              found = true;
+            }
+            bi = bi + 1;
+          }
+          if found {
+            cdup = cdup + 1;
+          } else if off > 0 && bc >= 4 {
+            cfull = cfull + 1;
+          } else {
+            bufp[bc] = p;
+            bc = bc + 1;
+            going = true;
+            while going {
+              fidx = -1;
+              bi = 0;
+              while bi < bc {
+                if pseq[bufp[bi]] == nxt {
+                  fidx = bi;
+                }
+                bi = bi + 1;
+              }
+              if fidx < 0 {
+                going = false;
+              } else {
+                q2 = bufp[fidx];
+                bufp[fidx] = bufp[bc - 1];
+                bc = bc - 1;
+                if ptype[q2] == 1 {
+                  j2 = 0;
+                  while j2 < pn[q2] {
+                    outb[oc] = stream[pstart[q2] + j2];
+                    oc = oc + 1;
+                    j2 = j2 + 1;
+                  }
+                }
+                nxt = (nxt + 1) % 256;
+                if ptype[q2] == 2 {
+                  closed = true;
+                  bc = 0;
+                  going = false;
+                }
+              }
+            }
+          }
+        } else if off >= 248 {
+          cdup = cdup + 1;
+        } else {
+          coow = coow + 1;
+        }
+      }
+      acks[ac] = nxt;
+      ac = ac + 1;
+    }
+  }
+  let res: [int] = [0; 10 + oc + ac];
+  res[0] = if closed then 1 else 0;
+  res[1] = cbad;
+  res[2] = cdup;
+  res[3] = coow;
+  res[4] = cfull;
+  res[5] = clate;
+  res[6] = cres;
+  res[7] = bc;
+  res[8] = oc;
+  for u in 0..oc {
+    res[9 + u] = outb[u];
+  }
+  res[9 + oc] = ac;
+  for w in 0..ac {
+    res[10 + oc + w] = acks[w];
+  }
+  return res;
+}

@@ -1,0 +1,142 @@
+struct R { err: int, val: int, pos: int }
+
+fn at(s: [int], p: int) -> int {
+  if p >= 0 && p < len(s) { return s[p]; }
+  return -1;
+}
+
+fn skipsp(s: [int], p0: int) -> int {
+  let p: int = p0;
+  while at(s, p) == 32 { p = p + 1; }
+  return p;
+}
+
+fn isdig(c: int) -> bool { return '0' <= c && c <= '9'; }
+
+fn maxv() -> int { return 9223372036854775807; }
+
+fn minv() -> int { return 0 - 9223372036854775807 - 1; }
+
+fn chk(v: int) -> R {
+  if v > maxv() || v < minv() { return R { err: 3, val: 0, pos: 0 }; }
+  return R { err: 0, val: v, pos: 0 };
+}
+
+fn binop(op: int, a: int, b: int) -> R {
+  if op == '+' { return chk(a + b); }
+  if op == '-' { return chk(a - b); }
+  if op == '*' { return chk(a * b); }
+  if b == 0 { return R { err: 2, val: 0, pos: 0 }; }
+  let q: int = if b > 0 then a / b else (0 - a) / (0 - b);
+  if op == '/' { return chk(q); }
+  return chk(a - b * q);
+}
+
+fn unary(s: [int], p0: int) -> R {
+  let p: int = skipsp(s, p0);
+  let k: int = 0;
+  while at(s, p) == '-' {
+    k = k + 1;
+    p = skipsp(s, p + 1);
+  }
+  let c: int = at(s, p);
+  let r: R = R { err: 1, val: 0, pos: p };
+  if isdig(c) {
+    let v: int = 0;
+    while isdig(at(s, p)) {
+      v = v * 10 + (at(s, p) - 48);
+      p = p + 1;
+    }
+    if v > maxv() { r = R { err: 3, val: 0, pos: p }; } else { r = R { err: 0, val: v, pos: p }; }
+  } else if c == '(' {
+    let e: R = expr(s, p + 1);
+    if e.err == 1 { return e; }
+    let q: int = skipsp(s, e.pos);
+    if at(s, q) != ')' { return R { err: 1, val: 0, pos: q }; }
+    r = R { err: e.err, val: e.val, pos: q + 1 };
+  } else {
+    return R { err: 1, val: 0, pos: p };
+  }
+  if r.err != 0 { return r; }
+  let w: int = r.val;
+  let ovf: bool = false;
+  for i in 0..k {
+    w = 0 - w;
+    if w > maxv() { ovf = true; }
+  }
+  if ovf { return R { err: 3, val: 0, pos: r.pos }; }
+  return R { err: 0, val: w, pos: r.pos };
+}
+
+fn isop2(c: int) -> bool { return c == '*' || c == '/' || c == '%'; }
+
+fn isop1(c: int) -> bool { return c == '+' || c == '-'; }
+
+fn term(s: [int], p0: int) -> R {
+  let l: R = unary(s, p0);
+  if l.err == 1 { return l; }
+  let err: int = l.err;
+  let v: int = l.val;
+  let pos: int = l.pos;
+  let q: int = skipsp(s, pos);
+  let c: int = at(s, q);
+  let r: R = R { err: 0, val: 0, pos: 0 };
+  let b: R = R { err: 0, val: 0, pos: 0 };
+  while isop2(c) {
+    r = unary(s, q + 1);
+    if r.err == 1 { return r; }
+    if err == 0 {
+      if r.err != 0 {
+        err = r.err;
+      } else {
+        b = binop(c, v, r.val);
+        err = b.err;
+        v = b.val;
+      }
+    }
+    pos = r.pos;
+    q = skipsp(s, pos);
+    c = at(s, q);
+  }
+  return R { err: err, val: v, pos: pos };
+}
+
+fn expr(s: [int], p0: int) -> R {
+  let l: R = term(s, p0);
+  if l.err == 1 { return l; }
+  let err: int = l.err;
+  let v: int = l.val;
+  let pos: int = l.pos;
+  let q: int = skipsp(s, pos);
+  let c: int = at(s, q);
+  let r: R = R { err: 0, val: 0, pos: 0 };
+  let b: R = R { err: 0, val: 0, pos: 0 };
+  while isop1(c) {
+    r = term(s, q + 1);
+    if r.err == 1 { return r; }
+    if err == 0 {
+      if r.err != 0 {
+        err = r.err;
+      } else {
+        b = binop(c, v, r.val);
+        err = b.err;
+        v = b.val;
+      }
+    }
+    pos = r.pos;
+    q = skipsp(s, pos);
+    c = at(s, q);
+  }
+  return R { err: err, val: v, pos: pos };
+}
+
+fn eval_expr(s: [int]) -> [int]
+  requires len(s) <= 120
+{
+  let r: R = expr(s, 0);
+  if r.err == 1 { return [1, 0]; }
+  let q: int = skipsp(s, r.pos);
+  if q != len(s) { return [1, 0]; }
+  if r.err != 0 { return [r.err, 0]; }
+  return [0, r.val];
+}

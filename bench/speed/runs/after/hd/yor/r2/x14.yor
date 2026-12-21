@@ -1,0 +1,56 @@
+fn find(a: [int], x: int) -> int {
+  let i = 0;
+  while i < len(a) {
+    if a[i] == x { return i; }
+    i = i + 1;
+  }
+  return -1;
+}
+
+fn without(a: [int], j: int) -> [int] {
+  let r: [int] = [];
+  for i in 0..len(a) {
+    if i != j { r = push(r, a[i]); }
+  }
+  return r;
+}
+
+fn lru(cap: int, ops: [int]) -> [int]
+  requires 0 <= cap && cap <= 10
+  requires len(ops) % 3 == 0
+  requires len(ops) <= 90
+{
+  let ks: [int] = [];
+  let vs: [int] = [];
+  let out: [int] = [];
+  let t = 0;
+  while t + 2 < len(ops) {
+    let op = ops[t];
+    let key = ops[t + 1];
+    let vl = ops[t + 2];
+    let idx = find(ks, key);
+    if op == 1 {
+      if idx < 0 {
+        out = push(out, -1);
+      } else {
+        let x = vs[idx];
+        out = push(out, x);
+        ks = push(without(ks, idx), key);
+        vs = push(without(vs, idx), x);
+      }
+    } else if op == 2 {
+      if idx >= 0 {
+        ks = without(ks, idx);
+        vs = without(vs, idx);
+      }
+      ks = push(ks, key);
+      vs = push(vs, vl);
+      if len(ks) > cap {
+        ks = without(ks, 0);
+        vs = without(vs, 0);
+      }
+    }
+    t = t + 3;
+  }
+  return out;
+}

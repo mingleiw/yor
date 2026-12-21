@@ -159,6 +159,9 @@ class Values:
 
     # ---- maps and sets
     def insert(self, ty, c, k, v=None):
+        if is_arr(ty):              # push(a, x)
+            arr, n = c
+            return (z3.Store(arr, n, self.pack(ty.elem, k)), n + 1)
         dom, size = c[0], c[1]
         new = (z3.Store(dom, k, True), size + z3.If(z3.Select(dom, k), 0, 1))
         if is_map(ty):
